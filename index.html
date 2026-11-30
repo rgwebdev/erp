@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D124_M39_S27";</script>
+<script>window.LIFE_BUILD = "D125_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -7355,7 +7355,8 @@ window.LifePageStyleCss = `
         <button class="ui-btn sm ${cfg('tracksDays') === '14' ? 'on' : ''}" data-act="n" data-n="14">14 дн.</button><button class="ui-btn sm ${cfg('tracksDays') === '28' ? 'on' : ''}" data-act="n" data-n="28">28 дн.</button></div>`;
       if (K.state !== 'ready') return h + `<div class="ov-empty">${K.state === 'error' ? esc(K.note) : 'Загрузка…'}</div></section>`;
       const nDays = +cfg('tracksDays'), tkind = cfg('tracksKind'), days = []; for (let i = nDays - 1; i >= 0; i--) days.push(TK.shiftDay(today, -i));
-      let rows = K.D.tracks.filter(t => (t.status === 'new' || t.status === 'cur') && (tkind === 'all' || (tkind === 'money') === (t.kind !== 'habit')));
+      const hidLocal = new Set(((core.store.get('lifeerp-tracks-ui', null) || {}).hidden) || []); /* скрытие как в модуле «Треки»: в базе, а без столбца — на устройстве */
+      let rows = K.D.tracks.filter(t => !(K.hasHidden ? t.hidden : hidLocal.has(t.id)) && (t.status === 'new' || t.status === 'cur') && (tkind === 'all' || (tkind === 'money') === (t.kind !== 'habit')));
       const tso = cfg('tracksSort'), lastDay = t => Object.keys(K.byDay(t.id)).sort().pop() || '', inGroup = tso === 'name' ? (a, b) => a.name.localeCompare(b.name, 'ru') : tso === 'recent' ? (a, b) => lastDay(b).localeCompare(lastDay(a)) : (a, b) => (a.sort_order || 0) - (b.sort_order || 0);
       rows.sort((a, b) => TK.groupOf(a) - TK.groupOf(b) || inGroup(a, b));
       if (!rows.length) return h + '<div class="ov-empty">Нет активных треков</div></section>';
