@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D123_M39_S26";</script>
+<script>window.LIFE_BUILD = "D124_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2036,6 +2036,7 @@
     { id: 'plan', title: 'Деньги', rail: 'Деньги', icon: 'coin' },
     { id: 'time', title: 'Время', rail: 'Время', icon: 'clock' },
     { id: 'diary', title: 'Дневник', rail: 'Дневник', icon: 'book' },
+    { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
   const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
@@ -5182,6 +5183,375 @@ window.LifePlanCss = `
 
 </script>
 <script>
+/* ---- modules/board-model.js ---- */
+/* «Доска»: расчёты без экрана (размеры текстов, попадание курсора с учётом поворота, шапка файла). window.LifeBoardModel */
+(function (global) {
+  'use strict';
+  const W = 1600, H = 900;
+  const FONTS = [
+    { id: 'hand', label: 'Рукописный', css: '"Segoe Print","Bradley Hand","Marker Felt","Comic Sans MS",cursive' },
+    { id: 'sans', label: 'Печатный', css: 'system-ui,"Segoe UI",Roboto,Arial,sans-serif' },
+    { id: 'mono', label: 'Моно', css: '"Courier New",ui-monospace,Menlo,monospace' }
+  ];
+  const COLORS = ['#1a1a1a', '#d93025', '#e8579a', '#f9ab00', '#188038', '#1a73e8', '#9334e6', '#8a5a2b'];
+  const fontCss = id => (FONTS.find(f => f.id === id) || FONTS[0]).css;
+  const lines = t => String(t == null ? '' : t).split('\n');
+  const LH = 1.25;
+  /* ширина и высота блока текста (до поворота); ctx — любой 2d-контекст */
+  function size(ctx, t) {
+    ctx.font = t.size + 'px ' + fontCss(t.font);
+    const ls = lines(t.text); let w = 0; ls.forEach(l => { w = Math.max(w, ctx.measureText(l).width); });
+    return { w: Math.max(w, t.size * 0.6), h: ls.length * t.size * LH };
+  }
+  /* точка мира → система координат текста (начало в центре, без поворота) */
+  function toLocal(t, m, px, py) {
+    const cx = t.x + m.w / 2, cy = t.y + m.h / 2, c = Math.cos(-t.rot || 0), s = Math.sin(-t.rot || 0), dx = px - cx, dy = py - cy;
+    return { x: dx * c - dy * s, y: dx * s + dy * c };
+  }
+  const toWorld = (t, m, lx, ly) => { const cx = t.x + m.w / 2, cy = t.y + m.h / 2, c = Math.cos(t.rot || 0), s = Math.sin(t.rot || 0); return { x: cx + lx * c - ly * s, y: cy + lx * s + ly * c }; };
+  const HANDLE_GAP = 28;
+  const handlePos = (t, m) => toWorld(t, m, 0, -m.h / 2 - HANDLE_GAP);
+  /* попал ли курсор в текст (с запасом pad) */
+  function hit(t, m, px, py, pad) { const p = toLocal(t, m, px, py); pad = pad || 0; return Math.abs(p.x) <= m.w / 2 + pad && Math.abs(p.y) <= m.h / 2 + pad; }
+  /* задевает ли круг ластика (центр, радиус) текст */
+  function hitCircle(t, m, cx, cy, r) { const p = toLocal(t, m, cx, cy), dx = Math.max(Math.abs(p.x) - m.w / 2, 0), dy = Math.max(Math.abs(p.y) - m.h / 2, 0); return dx * dx + dy * dy <= r * r; }
+  const pad2 = n => String(n).padStart(2, '0');
+  const titleOf = d => 'Доска ' + pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  global.LifeBoardModel = { W, H, FONTS, COLORS, fontCss, lines, LH, size, toLocal, toWorld, handlePos, HANDLE_GAP, hit, hitCircle, titleOf, clamp };
+})(window);
+
+</script>
+<script>
+/* ---- modules/board-css.js ---- */
+/* «Доска»: стили. window.LifeBoardCss */
+window.LifeBoardCss = `
+.bd-app{--line:var(--ui-line);color:var(--ui-text);display:flex;flex-direction:column;gap:10px}
+.bd-app *{box-sizing:border-box}.bd-app button{font:inherit;color:inherit;cursor:pointer}
+.bd-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);padding:8px 12px;box-shadow:var(--ui-shadow)}
+.bd-grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.bd-end{margin-left:auto}
+.bd-tool,.bd-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 10px}
+.bd-tool:hover,.bd-btn:hover:not(:disabled){background:var(--ui-soft)}.bd-tool.on{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}
+.bd-btn.primary{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}.bd-btn:disabled{opacity:.4;cursor:default}.bd-btn.warn{background:var(--ui-bad);color:#fff;border-color:var(--ui-bad)}.bd-btn.sm{padding:3px 8px;font-size:12px}
+.bd-sw{width:22px;height:22px;border-radius:50%;border:2px solid var(--ui-card);box-shadow:0 0 0 1px var(--ui-line);padding:0}.bd-sw.on{box-shadow:0 0 0 2px var(--ui-main)}
+.bd-cp{width:30px;height:26px;padding:0;border:1px solid var(--ui-line);border-radius:6px;background:none}
+.bd-lb{display:inline-flex;gap:6px;align-items:center;font-size:13px}.bd-lb input[type=range]{width:120px}.bd-sz{min-width:26px;text-align:right}
+.bd-sel{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:4px 6px}.bd-sel:disabled{opacity:.45}
+.bd-msg{height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ui-mut)}
+.bd-stage{position:relative;width:100%;max-width:1600px;aspect-ratio:16/9;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);box-shadow:var(--ui-shadow);overflow:hidden;touch-action:none}
+.bd-cv{display:block;width:100%;height:100%;touch-action:none;user-select:none}
+.bd-ta{position:absolute;margin:0;padding:0;border:1px dashed #1a73e8;background:rgba(255,255,255,.6);outline:none;resize:none;overflow:hidden;white-space:pre;z-index:2}
+.bd-gal{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);padding:10px 12px;box-shadow:var(--ui-shadow)}
+.bd-gh{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}.bd-gn{font-size:12px;color:var(--ui-mut)}
+.bd-gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.bd-it{margin:0;border:1px solid var(--ui-line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;background:var(--ui-card)}
+.bd-it img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#fff;border:1px solid var(--ui-line)}
+.bd-it figcaption{font-size:12px;color:var(--ui-mut)}.bd-ia{display:flex;gap:6px;justify-content:space-between}
+.bd-empty{font-size:13px;color:var(--ui-mut);padding:4px 0}
+`;
+
+</script>
+<script>
+/* ---- modules/board-store.js ---- */
+/* «Доска»: список сохранённых картинок и запись в базу (таблица board_images, SQL 0018). LifeBoardStore.create(core) → S.
+   Список (без самих картинок, только превью) кешируется на устройстве; картинка целиком читается из базы по запросу. */
+(function (global) {
+  'use strict';
+  const CACHE = 'board', MOD = 'board';
+  function create(core) {
+    const S = { list: [], state: 'loading', note: '', onChange: null, hasTable: true };
+    const mem = {};                                   /* картинки, сохранённые в этом сеансе (пока очередь записи не ушла) */
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const byNew = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+    S.load = async function () {
+      if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const rows = await core.select('board_images', { filters: ['deleted_at=is.null'], columns: 'id,title,w,h,thumb,created_at,updated_at' });
+        S.list = rows.sort(byNew); S.hasTable = true; core.cache.set(CACHE, S.list); S.state = 'ready'; S.note = '';
+      } catch (e) {
+        if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
+        const c = core.cache.get(CACHE);
+        if (e.status === 404 || /board_images|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Сохранение картинок заработает после SQL 0018 (миграция «Доска»).'; }
+        else if (c && e.net) { S.list = (c.data || []).slice().sort(byNew); S.state = 'ready'; S.note = 'Нет связи с базой: показан список с этого устройства.'; }
+        else { S.state = 'error'; S.note = e.net ? 'нет связи с базой' : (e.message || 'ошибка чтения'); }
+      }
+      changed();
+    };
+    /* сохранить картинку: {title, w, h, data (PNG data-URL), thumb (JPEG data-URL)} → {ok, id} */
+    S.save = function (o) {
+      if (!S.hasTable) return { ok: false, msg: S.note };
+      const now = core.now(), id = 'bd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const row = { id, title: String(o.title || ''), w: o.w, h: o.h, data: o.data, thumb: o.thumb || '', created_at: now, updated_at: now, deleted_at: null };
+      mem[id] = o.data; S.list.unshift({ id, title: row.title, w: row.w, h: row.h, thumb: row.thumb, created_at: now, updated_at: now });
+      saveCache();
+      try { core.commit({ writes: [{ table: 'board_images', rows: [row] }], journal: [{ op: 'create', module: MOD, entity_kind: 'image', entity_id: id, summary: 'Картинка с доски «' + row.title + '», ' + Math.round(o.data.length / 1024) + ' КБ' }] }); }
+      catch (e) { S.list.shift(); delete mem[id]; changed(); return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      changed(); return { ok: true, id };
+    };
+    function saveCache() { try { core.cache.set(CACHE, S.list); } catch (e) { /* кеш необязателен */ } }
+    /* картинка целиком (data-URL) */
+    S.fetch = async function (id) {
+      if (mem[id]) return mem[id];
+      const r = await core.select('board_images', { filters: ['id=eq.' + id], columns: 'data' });
+      if (!r.length) throw new Error('Картинка не найдена'); return r[0].data;
+    };
+    /* убрать из списка (в базе — пометка удаления; строка уходит целиком, как у всех таблиц) */
+    S.remove = async function (id) {
+      const it = S.list.find(x => x.id === id); if (!it) return { ok: false, msg: 'Не найдено' };
+      let data; try { data = await S.fetch(id); } catch (e) { return { ok: false, msg: 'Не удалось прочитать картинку: ' + (e.message || e) }; }
+      const now = core.now(), row = { id, title: it.title, w: it.w, h: it.h, data, thumb: it.thumb || '', created_at: it.created_at, updated_at: now, deleted_at: now };
+      S.list = S.list.filter(x => x.id !== id); delete mem[id]; saveCache();
+      try { core.commit({ writes: [{ table: 'board_images', rows: [row] }], journal: [{ op: 'delete', module: MOD, entity_kind: 'image', entity_id: id, summary: 'Удалена картинка доски «' + it.title + '»' }] }); }
+      catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
+      changed(); return { ok: true };
+    };
+    return S;
+  }
+  global.LifeBoardStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/board.js ---- */
+/* «Доска»: большое маркерное поле. Перо, текст (цвет, размер, один из трёх шрифтов, перенос, поворот), ластик (рисунок и тексты),
+   дискета — сохранить картинкой в базу. Сохранённую картинку можно загрузить на доску и рисовать поверх: загруженное стереть нельзя.
+   Данные и запись — board-store.js, расчёты — board-model.js, стили — board-css.js. Точка входа: LifeModules.board.mount(el, {core, onAuthLost}). */
+(function (global) {
+  'use strict';
+  const BM = global.LifeBoardModel, W = BM.W, H = BM.H;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mkCanvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  /* Незавершённая доска живёт, пока открыта страница: переключение вкладок её не теряет */
+  const Draft = { ink: null, base: null, texts: [], dirty: false, pen: 4, eraser: 36, tsize: 40, color: '#1a1a1a', font: 'hand' };
+  const ICON = {
+    pen: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>',
+    text: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
+    eraser: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20h12M5 15l9-9 5 5-7 7H8z"/><path d="M9 11l5 5"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></svg>',
+    save: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><rect x="8" y="14" width="8" height="6"/></svg>'
+  };
+
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {};
+    const core = ctxIn.core || global.LifeCore, S = global.LifeBoardStore.create(core);
+    if (!document.getElementById('bd-css')) { const s = document.createElement('style'); s.id = 'bd-css'; s.textContent = global.LifeBoardCss; document.head.appendChild(s); }
+    let alive = true, tool = 'pen', sel = null, editing = null, drag = null, hov = null, undo = [], msg = '', msgT = 0, askClear = false, askLoad = null, askDel = null, raf = 0, lastClick = { t: 0, id: null };
+    if (!Draft.ink) Draft.ink = mkCanvas();
+    const D = Draft;
+    el.innerHTML = `<div class="bd-app">
+      <div class="bd-bar" role="toolbar" aria-label="Инструменты доски">
+        <div class="bd-grp" data-g="tools"><button type="button" class="bd-tool" data-tool="pen" title="Перо">${ICON.pen}<span>Перо</span></button><button type="button" class="bd-tool" data-tool="text" title="Текст: клик по доске — новая надпись; клик по надписи — выбрать, двигать, вращать за кружок; двойной клик — править">${ICON.text}<span>Текст</span></button><button type="button" class="bd-tool" data-tool="eraser" title="Ластик: стирает рисунок и надписи (загруженную картинку не стирает)">${ICON.eraser}<span>Ластик</span></button></div>
+        <div class="bd-grp" data-g="colors" aria-label="Цвет">${BM.COLORS.map(c => `<button type="button" class="bd-sw" data-color="${c}" style="background:${c}" title="${c}" aria-label="Цвет ${c}"></button>`).join('')}<input type="color" class="bd-cp" data-f="color" title="Другой цвет" aria-label="Другой цвет"></div>
+        <div class="bd-grp"><label class="bd-lb">Размер <input type="range" data-f="size" min="2" max="120" step="1" aria-label="Размер"><b class="bd-sz"></b></label></div>
+        <div class="bd-grp"><label class="bd-lb">Шрифт <select data-f="font" class="bd-sel" aria-label="Шрифт надписи">${BM.FONTS.map(f => `<option value="${f.id}">${esc(f.label)}</option>`).join('')}</select></label></div>
+        <div class="bd-grp bd-end"><button type="button" class="bd-btn" data-act="undo" title="Отменить (Ctrl+Z)">${ICON.undo}</button><button type="button" class="bd-btn" data-act="clear" title="Очистить всю доску">Очистить</button><button type="button" class="bd-btn primary" data-act="save" title="Сохранить доску картинкой в базу">${ICON.save}<span>Сохранить</span></button></div>
+      </div>
+      <div class="bd-msg" role="status" aria-live="polite"></div>
+      <div class="bd-stage"><canvas class="bd-cv" width="${W}" height="${H}" aria-label="Доска для рисования"></canvas><textarea class="bd-ta" hidden spellcheck="false" aria-label="Текст надписи"></textarea></div>
+      <section class="bd-gal" aria-label="Сохранённые картинки"><div class="bd-gh"><b>Сохранённые картинки</b><span class="bd-gn"></span></div><div class="bd-gl"></div></section>
+    </div>`;
+    const $ = s => el.querySelector(s), cv = $('.bd-cv'), ctx = cv.getContext('2d'), ink = D.ink, ictx = ink.getContext('2d'), ta = $('.bd-ta'), stage = $('.bd-stage');
+    const rect = () => cv.getBoundingClientRect(), scale = () => rect().width / W;
+    const pt = e => { const r = rect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+    const metr = t => BM.size(ctx, t);
+    const say = (m, ms) => { msg = m; clearTimeout(msgT); paintMsg(); if (m) msgT = setTimeout(() => { msg = ''; paintMsg(); }, ms || 4000); };
+    const paintMsg = () => { const n = $('.bd-msg'); if (n) n.textContent = msg; };
+
+    /* ---------- отрисовка ---------- */
+    function paint(forSave) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      if (D.base) ctx.drawImage(D.base, 0, 0);
+      ctx.drawImage(ink, 0, 0);
+      D.texts.forEach(t => { if (editing && editing.t === t) return; drawText(ctx, t); });
+      if (forSave) return;
+      const t = sel && D.texts.find(x => x.id === sel);
+      if (t && !(editing && editing.t === t)) {
+        const m = metr(t), c = BM.toWorld(t, m, 0, 0), hp = BM.handlePos(t, m);
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(t.rot || 0); ctx.strokeStyle = '#1a73e8'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.strokeRect(-m.w / 2 - 6, -m.h / 2 - 4, m.w + 12, m.h + 8); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(0, -m.h / 2 - 4); ctx.lineTo(0, -m.h / 2 - BM.HANDLE_GAP); ctx.stroke(); ctx.restore();
+        ctx.beginPath(); ctx.arc(hp.x, hp.y, 9, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#1a73e8'; ctx.lineWidth = 3; ctx.stroke();
+      }
+      if (hov && (tool === 'pen' || tool === 'eraser')) { const r = (tool === 'pen' ? D.pen : D.eraser) / 2; ctx.beginPath(); ctx.arc(hov.x, hov.y, Math.max(r, 2), 0, Math.PI * 2); ctx.strokeStyle = tool === 'pen' ? D.color : '#888'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    }
+    function drawText(c, t) {
+      const m = BM.size(c, t), p = BM.toWorld(t, m, 0, 0), ls = BM.lines(t.text);
+      c.save(); c.translate(p.x, p.y); c.rotate(t.rot || 0); c.font = t.size + 'px ' + BM.fontCss(t.font); c.fillStyle = t.color; c.textBaseline = 'top'; c.textAlign = 'left';
+      ls.forEach((l, i) => c.fillText(l, -m.w / 2, -m.h / 2 + i * t.size * BM.LH)); c.restore();
+    }
+    const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (alive) paint(); }); };
+
+    /* ---------- отмена ---------- */
+    function snap() {
+      const c = mkCanvas(); c.getContext('2d').drawImage(ink, 0, 0); undo.push({ ink: c, texts: JSON.stringify(D.texts) }); if (undo.length > 10) undo.shift(); D.dirty = true; syncBar();
+    }
+    function doUndo() {
+      commitEditor(); const u = undo.pop(); if (!u) { say('Отменять нечего.'); return; }
+      ictx.globalCompositeOperation = 'source-over'; ictx.clearRect(0, 0, W, H); ictx.drawImage(u.ink, 0, 0); D.texts = JSON.parse(u.texts); if (sel && !D.texts.some(t => t.id === sel)) sel = null; D.dirty = true; syncBar(); redraw();
+    }
+
+    /* ---------- панель ---------- */
+    const curText = () => sel && D.texts.find(t => t.id === sel);
+    function syncBar() {
+      el.querySelectorAll('.bd-tool').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+      const t = curText(), col = t ? t.color : D.color;
+      el.querySelectorAll('.bd-sw').forEach(b => b.classList.toggle('on', b.dataset.color.toLowerCase() === String(col).toLowerCase()));
+      $('[data-f=color]').value = /^#[0-9a-f]{6}$/i.test(col) ? col : '#1a1a1a';
+      const sz = $('[data-f=size]'), v = t ? t.size : tool === 'eraser' ? D.eraser : tool === 'text' ? D.tsize : D.pen;
+      sz.min = tool === 'text' || t ? 14 : 2; sz.max = tool === 'eraser' ? 120 : tool === 'text' || t ? 200 : 40; sz.value = v; $('.bd-sz').textContent = v;
+      $('[data-f=font]').value = t ? t.font : D.font; $('[data-f=font]').disabled = !(tool === 'text' || t);
+      $('[data-f=color]').disabled = tool === 'eraser';
+      const un = $('[data-act=undo]'); un.disabled = !undo.length;
+      const cl = $('[data-act=clear]'); cl.textContent = askClear ? 'Точно очистить?' : 'Очистить'; cl.classList.toggle('warn', askClear);
+      cv.style.cursor = tool === 'text' ? 'text' : 'none';
+    }
+
+    /* ---------- рисование и ластик ---------- */
+    let pts = null;
+    function penTo(p) {
+      ictx.globalCompositeOperation = 'source-over'; ictx.strokeStyle = D.color; ictx.fillStyle = D.color; ictx.lineWidth = D.pen; ictx.lineCap = 'round'; ictx.lineJoin = 'round';
+      pts.push(p); const n = pts.length;
+      if (n === 1) { ictx.beginPath(); ictx.arc(p.x, p.y, D.pen / 2, 0, Math.PI * 2); ictx.fill(); return; }
+      const a = pts[n - 2], b = p, m0 = n > 2 ? { x: (pts[n - 3].x + a.x) / 2, y: (pts[n - 3].y + a.y) / 2 } : a, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      ictx.beginPath(); ictx.moveTo(m0.x, m0.y); ictx.quadraticCurveTo(a.x, a.y, m1.x, m1.y); ictx.stroke();
+    }
+    function eraseAt(p, from) {
+      const r = D.eraser / 2;
+      ictx.globalCompositeOperation = 'destination-out'; ictx.lineCap = 'round'; ictx.lineWidth = D.eraser; ictx.strokeStyle = '#000'; ictx.fillStyle = '#000';
+      if (from) { ictx.beginPath(); ictx.moveTo(from.x, from.y); ictx.lineTo(p.x, p.y); ictx.stroke(); } else { ictx.beginPath(); ictx.arc(p.x, p.y, r, 0, Math.PI * 2); ictx.fill(); }
+      ictx.globalCompositeOperation = 'source-over';
+      /* надписи: ластик убирает целиком ту, которой коснулся (вдоль отрезка берём несколько точек) */
+      const steps = from ? Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / Math.max(4, r / 2))) : 1;
+      for (let i = 1; i <= steps; i++) {
+        const q = from ? { x: from.x + (p.x - from.x) * i / steps, y: from.y + (p.y - from.y) * i / steps } : p;
+        const n0 = D.texts.length; D.texts = D.texts.filter(t => !BM.hitCircle(t, metr(t), q.x, q.y, r)); if (D.texts.length !== n0 && sel && !D.texts.some(t => t.id === sel)) sel = null;
+      }
+    }
+
+    /* ---------- надписи ---------- */
+    function openEditor(t, isNew) {
+      commitEditor(); sel = t.id; editing = { t, isNew: !!isNew, before: isNew ? null : JSON.stringify(D.texts) };
+      ta.hidden = false; ta.value = t.text; placeEditor(); ta.focus(); ta.select(); syncBar(); redraw();
+    }
+    function placeEditor() {
+      if (!editing) return; const t = editing.t, k = scale(), live = { text: ta.value || ' ', size: t.size, font: t.font }, m = BM.size(ctx, Object.assign({}, t, live)); t.text = ta.value;
+      const c = BM.toWorld(Object.assign({}, t, { text: ta.value || ' ' }), m, 0, 0);
+      Object.assign(ta.style, { font: (t.size * k) + 'px ' + BM.fontCss(t.font), color: t.color, lineHeight: String(BM.LH), width: Math.max(60, (m.w + t.size) * k) + 'px', height: (m.h * k + 6) + 'px', left: ((c.x - m.w / 2) * k - 2) + 'px', top: ((c.y - m.h / 2) * k - 2) + 'px', transform: 'rotate(' + (t.rot || 0) + 'rad)', transformOrigin: ((m.w / 2) * k + 2) + 'px ' + ((m.h / 2) * k + 2) + 'px' });
+    }
+    function commitEditor() {
+      if (!editing) return; const e = editing, t = e.t; editing = null; ta.hidden = true;
+      const txt = ta.value.replace(/\s+$/, '');
+      if (!txt) { D.texts = D.texts.filter(x => x !== t); sel = null; if (!e.isNew) { /* пустую правку считаем удалением */ } }
+      else { t.text = txt; }
+      if (e.isNew && txt) { undo.push({ ink: snapInk(), texts: JSON.stringify(D.texts.filter(x => x !== t)) }); if (undo.length > 10) undo.shift(); D.dirty = true; }
+      else if (!e.isNew && e.before !== null && JSON.stringify(D.texts) !== e.before) { undo.push({ ink: snapInk(), texts: e.before }); if (undo.length > 10) undo.shift(); D.dirty = true; }
+      syncBar(); redraw();
+    }
+    const snapInk = () => { const c = mkCanvas(); c.getContext('2d').drawImage(ink, 0, 0); return c; };
+    ta.addEventListener('input', () => { placeEditor(); redraw(); });
+    ta.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { commitEditor(); } });
+    ta.addEventListener('blur', () => { if (editing) commitEditor(); });
+    const topHit = p => { for (let i = D.texts.length - 1; i >= 0; i--) { const t = D.texts[i]; if (BM.hit(t, metr(t), p.x, p.y, 8)) return t; } return null; };
+
+    /* ---------- указатель ---------- */
+    cv.addEventListener('pointerdown', e => {
+      if (e.button !== undefined && e.button !== 0) return; e.preventDefault(); const p = pt(e);
+      if (editing) commitEditor();
+      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* не критично */ }
+      if (tool === 'pen') { snap(); pts = []; drag = { k: 'pen' }; penTo(p); redraw(); return; }
+      if (tool === 'eraser') { snap(); drag = { k: 'erase', last: p }; eraseAt(p, null); redraw(); return; }
+      /* текст / выбор */
+      const cur = curText();
+      if (cur) { const hp = BM.handlePos(cur, metr(cur)); if (Math.hypot(p.x - hp.x, p.y - hp.y) <= 16) { snap(); drag = { k: 'rot', t: cur }; return; } }
+      const t = topHit(p), now = Date.now();
+      if (t) {
+        const dbl = lastClick.id === t.id && now - lastClick.t < 380; lastClick = { t: now, id: t.id };
+        sel = t.id; if (dbl) { drag = null; openEditor(t, false); return; }
+        D.color = D.color; syncBar(); snap(); drag = { k: 'move', t, dx: p.x - t.x, dy: p.y - t.y, moved: false }; redraw(); return;
+      }
+      lastClick = { t: 0, id: null }; sel = null;
+      const t2 = { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), x: p.x, y: p.y - D.tsize * 0.6, text: '', size: D.tsize, font: D.font, color: D.color, rot: 0 };
+      D.texts.push(t2); openEditor(t2, true);
+    });
+    cv.addEventListener('pointermove', e => {
+      const p = pt(e); hov = p;
+      if (drag) {
+        if (drag.k === 'pen') penTo(p);
+        else if (drag.k === 'erase') { eraseAt(p, drag.last); drag.last = p; }
+        else if (drag.k === 'move') { drag.t.x = p.x - drag.dx; drag.t.y = p.y - drag.dy; drag.moved = true; }
+        else if (drag.k === 'rot') { const m = metr(drag.t), c = BM.toWorld(drag.t, m, 0, 0); let a = Math.atan2(p.y - c.y, p.x - c.x) + Math.PI / 2; if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); drag.t.rot = a; }
+        D.dirty = true;
+      }
+      redraw();
+    });
+    const endDrag = () => { if (drag && drag.k === 'move' && !drag.moved) { undo.pop(); syncBar(); } drag = null; pts = null; syncBar(); redraw(); };
+    cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('pointerleave', () => { hov = null; redraw(); });
+
+    /* ---------- органы управления ---------- */
+    el.addEventListener('click', async e => {
+      const tb = e.target.closest('.bd-tool'); if (tb) { commitEditor(); tool = tb.dataset.tool; if (tool !== 'text') sel = null; askClear = false; syncBar(); redraw(); return; }
+      const sw = e.target.closest('.bd-sw'); if (sw) { setColor(sw.dataset.color); return; }
+      const act = e.target.closest('[data-act]'); if (!act) return; const a = act.dataset.act;
+      if (a === 'undo') { doUndo(); return; }
+      if (a === 'clear') { if (!askClear) { askClear = true; syncBar(); setTimeout(() => { askClear = false; if (alive) syncBar(); }, 4000); return; } askClear = false; commitEditor(); snap(); ictx.clearRect(0, 0, W, H); D.texts = []; D.base = null; sel = null; syncBar(); redraw(); say('Доска очищена. «Отменить» вернёт.'); return; }
+      if (a === 'save') { await saveBoard(); return; }
+      if (a === 'load') { await loadImage(act.dataset.id); return; }
+      if (a === 'del') { const id = act.dataset.id; if (askDel !== id) { askDel = id; renderGallery(); setTimeout(() => { if (askDel === id) { askDel = null; if (alive) renderGallery(); } }, 4000); return; } askDel = null; const r = await S.remove(id); say(r.ok ? 'Картинка удалена из списка.' : r.msg); renderGallery(); }
+    });
+    function setColor(c) { const t = curText(); if (t) { t.color = c; D.dirty = true; } if (tool !== 'eraser') D.color = c; syncBar(); if (editing) placeEditor(); redraw(); }
+    el.addEventListener('input', e => {
+      const f = e.target.dataset && e.target.dataset.f; if (!f) return; const v = e.target.value, t = curText();
+      if (f === 'color') setColor(v);
+      else if (f === 'size') { const n = +v; if (t) { t.size = n; D.dirty = true; if (editing) placeEditor(); } else if (tool === 'eraser') D.eraser = n; else if (tool === 'text') D.tsize = n; else D.pen = n; $('.bd-sz').textContent = n; redraw(); }
+      else if (f === 'font') { if (t) { t.font = v; D.dirty = true; if (editing) placeEditor(); } D.font = v; redraw(); }
+    });
+    const onKey = e => {
+      if (!alive) return; const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && /^[zя]$/i.test(e.key)) { e.preventDefault(); doUndo(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); snap(); D.texts = D.texts.filter(t => t.id !== sel); sel = null; syncBar(); redraw(); return; }
+      if (e.key === 'Escape') { sel = null; syncBar(); redraw(); }
+    };
+    document.addEventListener('keydown', onKey);
+    const onRs = () => { if (editing) placeEditor(); }; window.addEventListener('resize', onRs);
+
+    /* ---------- сохранение и загрузка ---------- */
+    async function saveBoard() {
+      commitEditor(); sel = null; paint(true);
+      let data, thumb; try {
+        data = cv.toDataURL('image/png'); const th = document.createElement('canvas'); th.width = 320; th.height = 180; th.getContext('2d').drawImage(cv, 0, 0, 320, 180); thumb = th.toDataURL('image/jpeg', 0.72);
+      } catch (e) { say('Не удалось получить картинку: ' + (e.message || e)); redraw(); return; }
+      const r = S.save({ title: BM.titleOf(new Date()), w: W, h: H, data, thumb });
+      if (r.ok) { D.dirty = false; say('Сохранено в базу (' + Math.round(data.length / 1024) + ' КБ). Картинка в списке ниже.'); } else say(r.msg, 7000);
+      renderGallery(); syncBar(); redraw();
+    }
+    async function loadImage(id) {
+      if (D.dirty && askLoad !== id) { askLoad = id; renderGallery(); say('На доске есть несохранённое. Нажмите «Загрузить» ещё раз — оно будет заменено.', 5000); setTimeout(() => { if (askLoad === id) { askLoad = null; if (alive) renderGallery(); } }, 5000); return; }
+      askLoad = null; commitEditor(); say('Загружаю…', 8000);
+      try {
+        const data = await S.fetch(id), img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('картинка повреждена')); i.src = data; });
+        const b = mkCanvas(), bc = b.getContext('2d'); bc.fillStyle = '#fff'; bc.fillRect(0, 0, W, H); bc.drawImage(img, 0, 0, W, H);
+        D.base = b; ictx.clearRect(0, 0, W, H); D.texts = []; sel = null; undo = []; D.dirty = false; say('Картинка на доске. Рисуйте и пишите поверх: загруженное стереть нельзя.'); syncBar(); renderGallery(); redraw();
+      } catch (e) { say('Не удалось загрузить: ' + (e.message || e), 7000); }
+    }
+    function renderGallery() {
+      const gl = $('.bd-gl'), gn = $('.bd-gn'); if (!gl) return;
+      gn.textContent = S.state === 'loading' ? 'загрузка…' : S.list.length ? S.list.length + ' шт.' : '';
+      if (!S.hasTable) { gl.innerHTML = `<div class="bd-empty">${esc(S.note)}</div>`; return; }
+      if (S.state === 'error') { gl.innerHTML = `<div class="bd-empty">${esc(S.note)}</div>`; return; }
+      gl.innerHTML = (S.note ? `<div class="bd-empty" style="grid-column:1/-1">${esc(S.note)}</div>` : '') + (S.list.length ? S.list.map(it => `<figure class="bd-it"><img ${'src'}="${esc(it.thumb)}" alt="${esc(it.title)}" loading="lazy"><figcaption>${esc(it.title)}</figcaption><div class="bd-ia"><button type="button" class="bd-btn sm ${askLoad === it.id ? 'warn' : ''}" data-act="load" data-id="${esc(it.id)}">${askLoad === it.id ? 'Заменить доску' : 'Загрузить'}</button><button type="button" class="bd-btn sm ${askDel === it.id ? 'warn' : ''}" data-act="del" data-id="${esc(it.id)}" title="Убрать картинку из списка">${askDel === it.id ? 'Точно?' : '×'}</button></div></figure>`).join('') : '<div class="bd-empty">Пока ничего не сохранено. Нарисуйте что-нибудь и нажмите дискету.</div>');
+    }
+    S.onChange = () => { if (alive) renderGallery(); };
+    syncBar(); paint(); renderGallery(); S.load();
+    return {
+      reload: () => S.load(),
+      unmount() { alive = false; commitEditor(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onRs); cancelAnimationFrame(raf); clearTimeout(msgT); }
+    };
+  }
+  global.LifeModules = global.LifeModules || {}; global.LifeModules.board = { mount, draft: Draft };
+})(window);
+
+</script>
+<script>
 /* ---- modules/state-model.js ---- */
 /* «Состояние» (компьютер): чистые расчёты без экрана и без базы. window.LifeStateModel.
    Данные те же, что у телефонной вкладки «Эмоции»: отметка (mood_marks) = момент, сила −5…5, комментарий, чувства (mood_tags).
@@ -7607,6 +7977,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     bars: svg('<path d="M6 20V11"/><path d="M12 20V5"/><path d="M18 20v-6"/>'),
     coin: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.5 9.5c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 2.3 5 1.2 5 3.6 0 1.1-1.1 1.8-2.5 1.8-1 0-2-.4-2.6-1.200"/>'),
     clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    board: svg('<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20l2-3.5M16 20l-2-3.5"/><path d="M7 13l3-3 2.500 2.500L16 8"/>'),
     book: svg('<path d="M5 4.5h11a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'),
     heart: svg('<path d="M12 20s-7.5-4.500-7.5-10A4.3 4.3 0 0112 7.5 4.3 4.3 0 0119.500 10c0 5.5-7.5 10-7.5 10z"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500V21M3 12h2.5M18.500 12H21M5.600 5.600l1.8 1.8M16.600 16.600l1.8 1.8M5.600 18.400l1.8-1.8M16.600 7.400l1.8-1.8"/>')
@@ -7685,6 +8056,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       { id: 'plan', title: 'Деньги', rail: 'Деньги', icon: 'coin', mount: (box, ctx) => global.LifeModules.money.mount(box, ctx) },
       { id: 'time', title: 'Время', rail: 'Время', icon: 'clock', mount: (box, ctx) => global.LifeModules.treport.mount(box, ctx) },
       { id: 'diary', title: 'Дневник', rail: 'Дневник', icon: 'book', mount: (box, ctx) => global.LifeModules.diary.mount(box, ctx) },
+      { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board', mount: (box, ctx) => global.LifeModules.board.mount(box, ctx) },
       { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart', mount: (box, ctx) => global.LifeModules.state.mount(box, ctx) },
       { id: 'settings', title: 'Настройки', menu: true, mount: (box, ctx) => global.LifeModules.settings.mount(box, ctx) },
       { id: 'data', title: 'Данные', menu: true, mount: (box, ctx) => global.LifeModules.data.mount(box, ctx) },
