@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D121_M39_S26";</script>
+<script>window.LIFE_BUILD = "D122_M39_S26";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2496,6 +2496,7 @@ window.LifeDiaryCss = `
 .dy-hit{background:transparent;color:#000!important;font-weight:800;animation:dyHit .5s ease-in-out 6 both}
 @keyframes dyHit{50%{opacity:.1}}
 @media (prefers-reduced-motion:reduce){.dy-e.found::before,.dy-hit,.dy-nudge,.dy-qhid{animation:none}}
+.dy-eye{display:inline-flex;align-items:center;padding:5px 9px}
 .dy-lk{border:0;background:none;padding:0 2px;margin-left:6px;vertical-align:-2px;color:#8a8a8a;opacity:.45;cursor:pointer}.dy-lk:hover,.dy-lk.on{opacity:1}
 .dy-blur{filter:blur(5px);user-select:none;pointer-events:none}.dy-e.locked{cursor:pointer}.dy-e.armed{outline:1px dashed var(--ui-main);outline-offset:2px;border-radius:4px}
 .dy-hint{font-size:11px;color:var(--ui-mut);margin-left:8px}
@@ -2811,6 +2812,8 @@ window.LifeDiaryCss += `
     const lockCode = () => String(SS.get('modules.diary.opt.lockCode') || '');
     const LK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
     const UL = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 7V5a3 3 0 0 1 5.6-1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+    const EYE = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/></svg>';
+    const EYE_OFF = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/><path d="M3 17L17 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     const hidden = e => !!e.is_protected && !reveal[e.id];
     const disarm = () => { armed = null; buf = ''; clearTimeout(armT); };
     const arm = id => { armed = id; buf = ''; clearTimeout(armT); armT = setTimeout(() => { if (armed === id) { disarm(); render(); } }, 20000); };
@@ -2849,10 +2852,10 @@ window.LifeDiaryCss += `
       const cur = vis.find(d => d.id === bk.dy) || vis[0]; bk.dy = cur.id;
       const pgs = M.pages(D.entries.filter(e => e.diary_id === cur.id), chars0), nsp = Math.max(1, Math.ceil(pgs.length / 2));
       let sp = bk.sp == null ? nsp - 1 : Math.max(0, Math.min(nsp - 1, bk.sp)); bk.sp = sp === nsp - 1 && bk.sp == null ? null : sp;
-      const tabs = vis.map(d => { const c = diaryColor(d), on = d.id === cur.id; return `<button class="dy-tab ${on ? 'on' : ''}" data-act="tab" data-id="${esc(d.id)}" style="background:${c};color:${M.inkOn(c)}" title="${esc(d.name)}" aria-label="Дневник ${esc(d.name)}" aria-pressed="${on}">${esc((String(d.name).trim()[0] || '?').toUpperCase())}</button>`; }).join('');
+      const tabs = vis.map(d => { const c = diaryColor(d), on = d.id === cur.id; return `<button class="dy-tab ${on ? 'on' : ''}" data-act="tab" data-id="${esc(d.id)}" style="background:${c};color:${M.inkOn(c)}" title="${esc(d.name)}" aria-label="Дневник ${esc(d.name)}" aria-pressed="${on}">${on ? esc(String(d.name).trim() || '?') : esc((String(d.name).trim()[0] || '?').toUpperCase())}</button>`; }).join('');
       const page = (pg, cls) => pg ? `<div class="dy-pg ${cls}"><div class="dy-ph">${esc(M.pageHead(pg))}</div>${pg.map(x => segHtml(x, cur)).join('')}</div>` : `<div class="dy-pg ${cls} blank">${!pgs.length && cls === 'l' ? '<div class="dy-mut">Записей пока нет.</div>' : ''}</div>`;
       const c = diaryColor(cur);
-      return `${bmsg ? `<div class="dy-warn" role="status">${esc(bmsg)}</div>` : ''}<div class="dy-book" data-dd-book="${esc(cur.id)}"><div class="dy-tabs" role="tablist">${tabs}<span class="dy-bn" style="color:${c}">${esc(cur.name)}</span></div><div class="dy-spread" style="border-color:${c}">${page(pgs[sp * 2], 'l')}${page(pgs[sp * 2 + 1], 'r')}<button class="dy-flip l" data-act="flip" data-d="-1" ${sp <= 0 ? 'disabled' : ''} aria-label="Назад к более ранним записям">‹</button><span class="dy-pn">${pgs.length ? 'стр. ' + (sp * 2 + 1) + (pgs[sp * 2 + 1] ? '–' + (sp * 2 + 2) : '') + ' из ' + pgs.length : ''}</span><button class="dy-flip r" data-act="flip" data-d="1" ${sp >= nsp - 1 ? 'disabled' : ''} aria-label="Вперёд к более новым записям">›</button></div></div>`;
+      return `${bmsg ? `<div class="dy-warn" role="status">${esc(bmsg)}</div>` : ''}<div class="dy-book" data-dd-book="${esc(cur.id)}"><div class="dy-tabs" role="tablist">${tabs}</div><div class="dy-spread" style="border-color:${c}">${page(pgs[sp * 2], 'l')}${page(pgs[sp * 2 + 1], 'r')}<button class="dy-flip l" data-act="flip" data-d="-1" ${sp <= 0 ? 'disabled' : ''} aria-label="Назад к более ранним записям">‹</button><span class="dy-pn">${pgs.length ? 'стр. ' + (sp * 2 + 1) + (pgs[sp * 2 + 1] ? '–' + (sp * 2 + 2) : '') + ' из ' + pgs.length : ''}</span><button class="dy-flip r" data-act="flip" data-d="1" ${sp >= nsp - 1 ? 'disabled' : ''} aria-label="Вперёд к более новым записям">›</button></div></div>`;
     }
 
     /* Поиск по дневникам: ищет по тексту записей видимых дневников (защищённые не ищутся), найденные записи мигают рамкой до клика или 30 секунд */
@@ -2882,10 +2885,10 @@ window.LifeDiaryCss += `
       const keep = { y: window.scrollY }; const ae0 = document.activeElement; const focusF = ae0 && root.contains(ae0) && ae0.dataset && ae0.dataset.f ? ae0.dataset.f : null;
       const ds = D.diaries.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)), vis = ds.filter(d => visible(d.id));
       const noteBad = S.state === 'error' || /Нет связи|неотправленные/.test(S.note);
-      let h = `<div class="dy-search"><input class="dy-in dy-q" type="search" data-f="q" placeholder="Поиск по дневникам…" value="${esc(q.text)}" autocomplete="off" aria-label="Поиск по дневникам"><button class="dy-btn" data-act="qgo-search">Найти</button></div>${qRes(vis)}<div class="dy-bar"><span class="dy-note ${noteBad ? 'warn' : ''}" role="status">${S.state === 'loading' ? 'Загрузка…' : esc(S.note)}</span><button class="dy-btn" data-act="new">+ Запись</button><button class="dy-btn" data-act="reload">Обновить</button></div>`;
+      let h = `<div class="dy-search"><input class="dy-in dy-q" type="search" data-f="q" placeholder="Поиск по дневникам…" value="${esc(q.text)}" autocomplete="off" aria-label="Поиск по дневникам"><button class="dy-btn" data-act="qgo-search">Найти</button></div>${qRes(vis)}<div class="dy-bar"><span class="dy-note ${noteBad ? 'warn' : ''}" role="status">${S.state === 'loading' ? 'Загрузка…' : esc(S.note)}</span><button class="dy-btn" data-act="new">+ Запись</button><button class="dy-btn" data-act="reload">Обновить</button>${D.diaries.length ? (allOn => `<button class="dy-btn dy-eye" data-act="all-toggle" title="${allOn ? 'Скрыть все дневники' : 'Показать все дневники'}" aria-label="${allOn ? 'Скрыть все дневники' : 'Показать все дневники'}">${allOn ? EYE_OFF : EYE}</button>`)(D.diaries.every(d => visible(d.id))) : ''}</div>`;
       if (S.state === 'error' && !D.diaries.length && !D.entries.length) h += `<div class="dy-empty">${esc(S.note)}</div>`;
       else {
-        h += ds.length ? `<div class="dy-chips"><span class="dy-mut">Дневники:</span>${ds.map(d => { const on = visible(d.id); return `<button class="dy-chip ${on ? 'on' : ''} ${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? 'dy-nudge' : ''}" data-act="chip" data-id="${esc(d.id)}" style="${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? `animation-delay:-${Math.min((Date.now() - q.t0) / 1000, 3).toFixed(2)}s;` : ''}border-color:${on ? diaryColor(d) : 'var(--line)'};color:${on ? diaryColor(d) : '#777'}" title="${on ? 'Скрыть' : 'Показать'} записи дневника">${esc(d.name)}</button>`; }).join('')}<button class="dy-btn sm" data-act="all-on">Показать все</button><button class="dy-btn sm" data-act="all-off">Скрыть все</button></div>${vis.length ? '' : '<div class="dy-mut">Выберите дневник, чтобы увидеть его записи на календаре и в тетради.</div>'}`
+        h += ds.length ? `<div class="dy-chips"><span class="dy-mut">Дневники:</span>${ds.map(d => { const on = visible(d.id); return `<button class="dy-chip ${on ? 'on' : ''} ${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? 'dy-nudge' : ''}" data-act="chip" data-id="${esc(d.id)}" style="${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? `animation-delay:-${Math.min((Date.now() - q.t0) / 1000, 3).toFixed(2)}s;` : ''}border-color:${on ? diaryColor(d) : 'var(--line)'};color:${on ? diaryColor(d) : '#777'}" title="${on ? 'Скрыть' : 'Показать'} записи дневника">${esc(d.name)}</button>`; }).join('')}</div>${vis.length ? '' : '<div class="dy-mut">Выберите дневник, чтобы увидеть его записи на календаре и в тетради.</div>'}`
           : '<div class="dy-empty">Дневников пока нет. Нажмите «+ Запись», там же можно создать первый дневник.</div>';
         const month = (yy, mm, first) => {
           const g = M.monthGrid(yy, mm), cnt = M.counts(D.entries, visible, g.prefix);
@@ -2942,6 +2945,7 @@ window.LifeDiaryCss += `
         const r0 = S.setProtected(id, true); if (!r0.ok) { say(r0.msg); return; } delete reveal[id]; render(); return; }
       if (a === 'unprot') { const r0 = S.setProtected(id, false); if (!r0.ok) say(r0.msg); delete reveal[id]; render(); return; }
       if (a === 'chip') { const on = (ui.on === null ? allIds() : ui.on.slice()), k = on.indexOf(id); if (k >= 0) { on.splice(k, 1); } else on.push(id); setUi(on); render(); return; }
+      if (a === 'all-toggle') { setUi(allIds().every(i => visible(i)) ? [] : allIds()); render(); return; }
       if (a === 'all-on') { setUi(allIds()); render(); return; }
       if (a === 'all-off') { setUi([]); render(); return; }
       if (a === 'prev' || a === 'next') { mo += a === 'next' ? 1 : -1; if (mo < 0) { mo = 11; y--; } if (mo > 11) { mo = 0; y++; } render(); return; }
