@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D119_M39_S26";</script>
+<script>window.LIFE_BUILD = "D120_M39_S26";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2443,8 +2443,8 @@
 /* ---- modules/diary-css.js ---- */
 /* «Дневник»: стили (общий стиль интерфейса, светлая и тёмная тема). window.LifeDiaryCss */
 window.LifeDiaryCss = `
-.dy-app{--line:var(--ui-line);font:inherit;color:var(--ui-text);padding:0;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:920px}
-.dy-app>*{margin:0!important}
+.dy-app{--line:var(--ui-line);font:inherit;color:var(--ui-text);padding:0;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:952px}
+.dy-app>*{margin:0!important}.dy-card{display:flex;flex-direction:column;gap:var(--ui-gap)}.dy-card>*{margin:0!important}
 .dy-app *{box-sizing:border-box}.dy-app button{font:inherit;color:inherit;cursor:pointer}
 .dy-bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .dy-note{flex:1;font-size:12px;opacity:.75;min-width:120px}.dy-note.warn{color:var(--ui-bad);opacity:1}
@@ -2487,10 +2487,13 @@ window.LifeDiaryCss = `
 .dy-pg .dy-stamp{color:#8a8a8a!important}.dy-pg .dy-e.cont{border-top:0;padding-top:0}.dy-pg .dy-e{border-top:1px dashed var(--ui-line);padding:6px 0}.dy-pg .dy-e:first-of-type{border-top:0}
 .dy-flip{position:absolute;bottom:4px;width:36px;height:28px;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;font-size:20px;line-height:1;padding:0}
 .dy-flip.l{left:6px}.dy-flip.r{right:6px}.dy-flip:hover:not(:disabled){background:var(--ui-soft)}.dy-flip:disabled{opacity:.3;cursor:default}
-.dy-search{display:flex;gap:8px;align-items:center;margin-bottom:8px}.dy-q{flex:1;max-width:520px}.dy-qres{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
-.dy-e.found{outline:2px solid #e8a317;outline-offset:2px;border-radius:4px;animation:dyBlink 1s ease-in-out infinite}
-@keyframes dyBlink{50%{outline-color:transparent;box-shadow:0 0 0 0 transparent}}
-@media (prefers-reduced-motion:reduce){.dy-e.found{animation:none}}
+.dy-search{display:flex;gap:8px;align-items:center;margin-bottom:8px}.dy-q{flex:1;max-width:none;min-width:0}.dy-qres{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+.dy-e.found{position:relative;isolation:isolate;border-radius:4px}
+.dy-e.found::before{content:'';position:absolute;inset:-2px -4px;z-index:-1;border-radius:4px;pointer-events:none;background:repeating-linear-gradient(135deg,rgba(150,225,70,.6) 0 6px,rgba(150,225,70,.22) 6px 12px);animation:dyBlink 1s ease-in-out infinite;animation-delay:var(--dly,0s)}
+@keyframes dyBlink{50%{opacity:.3}}
+.dy-hit{background:transparent;color:#000!important;font-weight:800;animation:dyHit .5s ease-in-out 6 both}
+@keyframes dyHit{50%{opacity:.1}}
+@media (prefers-reduced-motion:reduce){.dy-e.found::before,.dy-hit{animation:none}}
 .dy-lk{border:0;background:none;padding:0 2px;margin-left:6px;vertical-align:-2px;color:#8a8a8a;opacity:.45;cursor:pointer}.dy-lk:hover,.dy-lk.on{opacity:1}
 .dy-blur{filter:blur(5px);user-select:none;pointer-events:none}.dy-e.locked{cursor:pointer}.dy-e.armed{outline:1px dashed var(--ui-main);outline-offset:2px;border-radius:4px}
 .dy-hint{font-size:11px;color:var(--ui-mut);margin-left:8px}
@@ -2764,7 +2767,7 @@ window.LifeDiaryCss += `
     const ui = (() => { const u = core.store.get(UI_KEY, null) || {}; return { on: Array.isArray(u.on) ? u.on : null }; })();
     const saveUi = () => core.store.set(UI_KEY, { on: ui.on });
     const t0 = S.today(), p0 = M.dayParts(t0);
-    let y = p0.y, mo = p0.m, bk = { dy: null, sp: null }, chars0 = 0, q = { text: '', ids: new Set(), res: null, tm: null, deb: null }, reveal = {}, revT = {}, armed = null, buf = '', armT = null, bmsg = '', form = null, editing = null, delAsk = null, open = {}, mk = null, alive = true, imp = { text: '', busy: false, confirm: false };
+    let y = p0.y, mo = p0.m, bk = { dy: null, sp: null }, chars0 = 0, q = { text: '', term: '', t0: 0, ids: new Set(), res: null, tm: null, deb: null }, reveal = {}, revT = {}, armed = null, buf = '', armT = null, bmsg = '', form = null, editing = null, delAsk = null, open = {}, mk = null, alive = true, imp = { text: '', busy: false, confirm: false };
     const visible = id => ui.on === null ? true : ui.on.indexOf(id) >= 0;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const diaryColor = d => (d && M.validColor(d.color) ? d.color : '#404040');
@@ -2823,6 +2826,12 @@ window.LifeDiaryCss += `
     }
     document.addEventListener('keydown', onKey);
 
+    /* искомое слово в найденной записи: жирный чёрный, мерцает вдвое быстрее рамки ровно 3 секунды (с учётом уже прошедшего времени при перерисовке) */
+    function hlText(text) {
+      const el = (Date.now() - q.t0) / 1000, re = new RegExp(q.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      let out = '', i = 0, m; while ((m = re.exec(text)) && m[0]) { out += esc(text.slice(i, m.index)) + `<mark class="dy-hit" style="animation-delay:-${Math.min(el, 3).toFixed(2)}s">${esc(m[0])}</mark>`; i = m.index + m[0].length; }
+      return out + esc(text.slice(i));
+    }
     /* кусок записи на странице тетради; запись, перенесённая с другой страницы, идёт без метки времени */
     function segHtml(x, dr) {
       const e = x.e, c = diaryColor(dr), ed = editing && editing.id === e.id, id = esc(dr && dr.id), hid = hidden(e);
@@ -2830,7 +2839,7 @@ window.LifeDiaryCss += `
       const btns = x.last && open[e.id] && !hid ? `<div class="dy-row"><button class="dy-btn sm" data-act="edit" data-id="${esc(e.id)}">Исправить</button><button class="dy-btn sm" data-act="del" data-id="${esc(e.id)}">${delAsk === e.id ? 'Точно удалить?' : 'Удалить'}</button>${e.is_protected ? `<button class="dy-btn sm" data-act="unprot" data-id="${esc(e.id)}">Снять защиту</button>` : ''}</div>` : '';
       const lock = x.first ? `<button class="dy-lk ${e.is_protected ? 'on' : ''}" data-act="lock" data-id="${esc(e.id)}" title="${e.is_protected ? (hid ? 'Защищена: клик и ввод кода' : 'Защищена: скрыть снова') : 'Защитить запись'}" aria-label="Защита записи">${e.is_protected ? LK : UL}</button>` : '';
       const text = hid ? x.text.replace(/\S/g, 'о') : x.text;
-      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${esc(text)}</div>${btns}</div>`;
+      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${btns}</div>`;
     }
     /* «Тетрадка»: вкладки видимых дневников, разворот из двух страниц, листание стрелками в нижних углах */
     function book(vis) {
@@ -2846,14 +2855,14 @@ window.LifeDiaryCss += `
 
     /* Поиск по дневникам: ищет по тексту записей видимых дневников (защищённые не ищутся), найденные записи мигают рамкой до клика или 30 секунд */
     const spreadOf = (dyId, entId) => { const pgs = M.pages(D.entries.filter(e => e.diary_id === dyId), chars0), i = pgs.findIndex(pg => pg.some(x => x.first && x.e.id === entId)); return Math.max(0, Math.floor(i / 2)); };
-    function clearFound() { clearTimeout(q.tm); q.ids = new Set(); q.res = null; }
+    function clearFound() { clearTimeout(q.tm); q.ids = new Set(); q.res = null; q.term = ''; }
     function search() {
       clearFound(); const t = q.text.trim().toLowerCase();
       if (t.length < 2) { q.res = t ? { msg: 'Введите хотя бы два знака.' } : null; render(); return; }
       const vis = D.diaries.filter(d => visible(d.id)), vids = new Set(vis.map(d => d.id));
       const hit = D.entries.filter(e => !e.is_protected && String(e.body).toLowerCase().includes(t)), shown = hit.filter(e => vids.has(e.diary_id));
       q.res = { total: shown.length, hidden: hit.length - shown.length, per: vis.map(d => [d.id, shown.filter(e => e.diary_id === d.id).length]).filter(x => x[1]) };
-      shown.forEach(e => q.ids.add(e.id));
+      shown.forEach(e => q.ids.add(e.id)); q.term = t; q.t0 = Date.now();
       if (shown.length) { const top = shown.slice().sort(M.byTsDesc)[0]; hideAll(); bk = { dy: top.diary_id, sp: spreadOf(top.diary_id, top.id) }; q.tm = setTimeout(() => { clearFound(); if (alive) render(); }, 30000); }
       render(); const b = root.querySelector('.dy-book'); if (shown.length && b) b.scrollIntoView({ block: 'nearest' });
     }
@@ -2894,7 +2903,7 @@ window.LifeDiaryCss += `
         h += book(vis);
         h += `<details class="dy-det"><summary>Перенос из старой системы</summary><div class="dy-row"><span class="dy-mut">Вставьте файл «Данные браузера» (JSON) или выберите его. Уже существующие записи не перезаписываются, повторный перенос безопасен.</span></div><div class="dy-row"><input type="file" accept=".json,application/json" data-f="impfile"></div><textarea class="dy-ta" data-f="imp" style="min-height:70px" placeholder="JSON выгрузки">${esc(imp.text)}</textarea><div class="dy-row"><button class="dy-btn" data-act="imp-go" ${imp.busy ? 'disabled' : ''}>${imp.confirm ? 'Точно перенести?' : 'Перенести'}</button></div><div class="dy-mut" data-f="impinfo" role="status">${esc(imp.info || '')}</div></details>`;
       }
-      root.innerHTML = h;
+      root.innerHTML = `<section class="ui-card dy-card">${h}</section>`;
       if (focusF) { const n = root.querySelector('[data-f="' + focusF + '"]'); if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (e) { /* поле без выделения */ } } }
       applyType(); fitBook(); window.scrollTo(0, keep.y);
     }
