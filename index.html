@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D122_M39_S26";</script>
+<script>window.LIFE_BUILD = "D123_M39_S26";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -6415,6 +6415,9 @@ window.LifeOverviewCss = `
 .ov-pop{position:absolute;right:0;top:100%;margin-top:6px;width:340px;max-width:90vw;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r);box-shadow:0 8px 28px rgba(31,42,36,.16);padding:12px;z-index:40;display:flex;flex-direction:column;gap:8px}
 .ov-pop textarea{min-height:90px;resize:vertical}
 .ov-tiles{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:var(--ui-gap)}
+.ov-eyed{position:relative}.ov-eye{position:absolute;top:6px;right:6px;z-index:3;width:24px;height:24px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ui-mut);opacity:.45;cursor:pointer}.ov-eye:hover,.ov-blur>.ov-eye{opacity:1;background:var(--ui-soft)}
+.ov-eyed>.ov-ch{padding-right:28px}.ov-tile.ov-eyed .t{padding-right:20px}
+.ov-blur>:not(.ov-eye){filter:blur(9px);user-select:none;pointer-events:none}
 .ov-tile{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r);padding:12px 16px;box-shadow:var(--ui-shadow);min-width:0}
 .ov-tile .t{font-size:12px;color:var(--ui-mut)}.ov-tile .v{font-size:24px;font-weight:700;margin:2px 0;white-space:nowrap}.ov-tile .s{font-size:11px;color:var(--ui-mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ov-tile .v.in{color:var(--ui-in)}.ov-tile .v.out{color:var(--ui-out)}
@@ -6867,7 +6870,7 @@ window.LifePageStyleCss = `
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     const cfg = k => SS.get('overview.' + k);
     const u0 = core.store.get(UI_KEY, null) || {}, today0 = TM.dayKey(Date.now(), TZ);
-    const ui = { col: u0.col && typeof u0.col === 'object' ? u0.col : {}, diary: u0.diary || null, year: +u0.year >= 2000 ? +u0.year : +today0.slice(0, 4) };
+    const ui = { col: u0.col && typeof u0.col === 'object' ? u0.col : {}, diary: u0.diary || null, year: +u0.year >= 2000 ? +u0.year : +today0.slice(0, 4), blur: u0.blur && typeof u0.blur === 'object' ? u0.blur : {} };
     const saveUi = () => core.store.set(UI_KEY, ui);
     const offSS = SS.subscribe ? SS.subscribe(() => { if (alive) sched(); }) : null;
     const SP = { raw: null, state: 'loading', note: '' };
@@ -7074,7 +7077,23 @@ window.LifePageStyleCss = `
       side.hidden = !cfg('side').some(id => !cfg('sideHidden').includes(id));
       side.innerHTML = sideCards(now, today);
       const run = T.D.runs[0], slot = head.querySelector('[data-run]'); if (slot) slot.innerHTML = run ? runPill(run) : '';
+      decorate();
     }
+    /* «Глаз» в правом верхнем углу каждой карточки: размывает её содержимое от посторонних взглядов (не блокировка). Состояние помнит устройство. */
+    const EYE = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.5" fill="currentColor"/></svg>';
+    const EYE_OFF = EYE.replace('</svg>', '<path d="M3 17L17 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>');
+    const cardKey = c => { const n = c.matches('.ov-tile') ? c.querySelector('.t') : c.querySelector('h2'); return n ? n.textContent.trim() : ''; };
+    function paintEye(c, on) { c.classList.toggle('ov-blur', on); const b = c.querySelector(':scope > .ov-eye'); if (b) { b.innerHTML = on ? EYE : EYE_OFF; b.title = on ? 'Показать карточку' : 'Размыть карточку'; b.setAttribute('aria-pressed', String(on)); } }
+    function decorate() {
+      el.querySelectorAll('.ov-tile, .ui-card').forEach(c => {
+        const k = cardKey(c); if (!k || c.querySelector(':scope > .ov-eye')) return;
+        c.classList.add('ov-eyed'); const b = document.createElement('button'); b.type = 'button'; b.className = 'ov-eye'; b.dataset.key = k; b.setAttribute('aria-label', 'Размыть карточку «' + k + '»'); c.appendChild(b); paintEye(c, !!ui.blur[k]);
+      });
+    }
+    el.addEventListener('click', e => {
+      const b = e.target.closest('.ov-eye'); if (!b) return; e.stopImmediatePropagation(); e.preventDefault();
+      const k = b.dataset.key, on = !ui.blur[k]; if (on) ui.blur[k] = true; else delete ui.blur[k]; saveUi(); paintEye(b.parentElement, on);
+    }, true);
     let rt = 0; const sched = () => { clearTimeout(rt); rt = setTimeout(render, 0); };
     stores.forEach(s => { s.onChange = () => { if (alive) sched(); }; });
     const tick = setInterval(() => {
