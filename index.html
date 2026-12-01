@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D129_M39_S27";</script>
+<script>window.LIFE_BUILD = "D130_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -913,8 +913,8 @@
     return { now, idx, thById, kids, roots, groupRoots, calc, own, status, hasRed, get: id => idx[id] };
   }
 
-  /* Снежная шапка на заголовке сферы: чем дольше в сфере нет работы, тем толще снег. До 2 дней снега нет, дальше растёт до 22 px к 30-му дню. */
-  const snowDepth = days => (days == null || days <= 2 ? 0 : Math.round(6 + 16 * Math.min(1, (days - 2) / 28)));
+  /* Снежная шапка на заголовке сферы: чем дольше в сфере нет работы, тем толще снег. До 2 дней снега нет, дальше растёт до 30 px у сферы и до 16 px у дела к 30-му дню. */
+  const snowDepth = (days, max) => { max = max || 30; return days == null || days <= 2 ? 0 : Math.round(max * 0.27 + max * 0.73 * Math.min(1, (days - 2) / 28)); };
   const snowBase = d => Math.round(d * 0.45);
   function rng(str) { let h = 1779033703 ^ String(str).length; for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } let a = h >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   /* SVG-шапка: сплошной слой высотой snowBase и 10 «сугробов» (две капли длиннее); рисунок свой у каждой сферы (по id), но стабильный */
@@ -948,7 +948,7 @@
 .d-fc{white-space:nowrap}.d-fc.fm{cursor:pointer;color:#ef6c00;margin-left:18px}.d-fc.ft{color:#a66bd0}
 .d-board{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding:14px}
 .d-col{flex:1 0 auto;min-width:285px;background:var(--ui-soft);border-radius:9px;overflow:hidden}
-.d-colh{padding:9px 11px;position:relative}.d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none}.d-snow .s1{fill:#f6f9fc}.d-snow .s2{fill:#9db8d2}.d-colh>.d-colt,.d-colh>.d-cols{position:relative}.d-colt{display:flex;align-items:center;gap:6px}.d-colname{font-weight:600;font-size:15px;white-space:nowrap}
+.d-colh{padding:9px 11px;position:relative}.d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none;z-index:1}.d-card{position:relative}.d-card>.d-snow{left:0;top:0;border-radius:6px 6px 0 0}.d-snow .s1{fill:#f6f9fc}.d-snow .s2{fill:#9db8d2}.d-colt{display:flex;align-items:center;gap:6px}.d-colname{font-weight:600;font-size:15px;white-space:nowrap}
 .d-cols{font-size:12px;margin-top:3px;white-space:nowrap}
 .d-fold{border:0;background:color-mix(in srgb,var(--ui-card) 35%,transparent);color:inherit !important;border-radius:4px;padding:1px 7px;font-size:11px;margin-left:8px}.d-fold:hover{background:color-mix(in srgb,var(--ui-card) 55%,transparent)}
 .d-colb{padding:8px;min-height:50px}.d-empty{padding:40px 20px;text-align:center;flex:1}
@@ -1816,6 +1816,7 @@
       else if (st.k === 'done') { col = '#5e9a6e'; mix = 8; cls = 'st-done'; }
       else if (st.k === 'blocked') { col = '#9a9a9a'; mix = 12; cls = 'st-blocked' + (st.own ? ' own' : ''); }
       const run = !!it.timerStart;
+      const cidle = (st.k === 'done' || run) ? null : (() => { const last = t.last || it.created; return last ? Math.max(0, Math.floor((c.now - last) / 864e5)) : null; })(), csnow = snowDepth(cidle, 16);
       const timerBtn = `<button class="d-sm d-tmb ${run ? 'tm-on' : ''}" data-act="timer" data-id="${esc(it.id)}" title="${run ? 'Остановить таймер' : 'Запустить таймер'}">${run ? '■ <span data-live="clock" data-id="' + esc(it.id) + '">' + fmtClock((c.now - it.timerStart) / 1000) + '</span>' : '▶\uFE0E'}</button>`;
             const timer = timerBtn.replace(' d-tmb', '');
       let actLine = '';
@@ -1826,8 +1827,8 @@
         else actLine = `<div class="d-act">порог ${it.actDays} дн${it.actMin ? ' / ' + it.actMin + ' мин' : ''}${t.last ? ' · последняя работа ' + fmtDT(t.last).slice(0, 10) : ''}</div>`;
       }
       const eid = esc(it.id), menuBtn = (cl, ti) => `<button class="d-sm ${cl}" data-act="menu" data-kind="item" data-id="${eid}" title="Изменить, завершить, удалить">···</button>`;
-      return `<div class="d-card ${cls} ${run ? 'running' : ''}" style="--c:${col};--mix:${mix}%" draggable="true" data-dk="item" data-did="${eid}" data-card="${eid}">
-    <div class="d-ct">
+      return `<div class="d-card ${cls} ${run ? 'running' : ''}" style="--c:${col};--mix:${mix}%" draggable="true" data-dk="item" data-did="${eid}" data-card="${eid}" data-snow="${csnow}">${snowSvg(it.id, csnow)}
+    <div class="d-ct"${csnow ? ` style="padding-top:${snowBase(csnow)}px" title="Без работы ${cidle} дн. — снег"` : ''}>
       ${kids.length ? `<button class="d-tog" data-act="toggle" data-id="${esc(it.id)}" title="Свернуть/развернуть">${isCol(it.id) ? '+' : '−'}</button>` : ''}
        ${isProj ? '' : timerBtn}<span class="d-imp i${it.imp || 0}" data-act="imp"  data-id="${eid}" title="Метка важности: клик меняет">${IMP[it.imp || 0]}</span>
       <div class="d-title ${isProj ? 'proj' : ''} tlink${c.hasRed(it.id) ? ' redkid' : ''}" data-act="details" data-id="${esc(it.id)}" title="Комментарии, записи времени и расходов">${esc(it.title)}${(it.comments || []).length ? ' <span class="d-cml">смотреть комментарии</span>' : ''}${(!isProj && it.thingId && c.thById[it.thingId]) ? ' <span class="d-lnk">(вещица)</span>' : ''}</div>
@@ -1870,7 +1871,7 @@
       const grs = S.groups.filter(g => g.sphereId === sp.id);
       const foldable = withKids.length || grs.length, anyOpen = withKids.some(i => !isCol(i.id)) || grs.some(g => !isCol(g.id));
       return `<section class="d-col" data-col="${esc(sp.id)}">
-    <header class="d-colh" style="background:${sp.color};color:${tc}${snow ? `;padding-top:${9 + snowBase(snow) + 3}px` : ''}" draggable="true" data-dk="sphere" data-did="${esc(sp.id)}" data-snow="${snow}">${snowSvg(sp.id, snow)}
+    <header class="d-colh" style="background:${sp.color};color:${tc}${snow ? `;padding-top:${9 + snowBase(snow)}px` : ''}" draggable="true" data-dk="sphere" data-did="${esc(sp.id)}" data-snow="${snow}">${snowSvg(sp.id, snow)}
       <div class="d-colt"><span class="d-colname"${snow ? ` title="Без работы ${idle} дн. — снег на шапке"` : ''}>${esc(sp.name)}</span>${foldable ? `<button class="d-fold" data-act="sp-fold" data-id="${esc(sp.id)}" title="Свернуть или развернуть все проекты и группы этой сферы">${anyOpen ? 'Свернуть' : 'Развернуть'}</button>` : ''}<span class="d-grow"></span>
         <button class="d-ib" data-act="menu" data-kind="sphere" data-id="${esc(sp.id)}" title="Изменить, удалить">···</button></div>
       <div class="d-cols"><span data-live="stime" data-sid="${esc(sp.id)}">${fmtDur(t.sec)}</span> / ${fmtMin(t.planMin)} · ${fmtMoney(t.money)} / ${fmtPlanMoney(t.planMoney)}</div>
