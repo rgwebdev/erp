@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D128_M39_S27";</script>
+<script>window.LIFE_BUILD = "D129_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -913,7 +913,18 @@
     return { now, idx, thById, kids, roots, groupRoots, calc, own, status, hasRed, get: id => idx[id] };
   }
 
-  global.LifeSpheresModel = { IMP, PALETTE0, pad, esc, fmtDT, fmtDur, fmtClock, fmtMoney, fmtCur, fmtMin, fmtPlanMoney, textOn, hexToHsl, shadeOf, tsOf, buildModel, buildCtx };
+  /* Снежная шапка на заголовке сферы: чем дольше в сфере нет работы, тем толще снег. До 2 дней снега нет, дальше растёт до 22 px к 30-му дню. */
+  const snowDepth = days => (days == null || days <= 2 ? 0 : Math.round(6 + 16 * Math.min(1, (days - 2) / 28)));
+  const snowBase = d => Math.round(d * 0.45);
+  function rng(str) { let h = 1779033703 ^ String(str).length; for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } let a = h >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  /* SVG-шапка: сплошной слой высотой snowBase и 10 «сугробов» (две капли длиннее); рисунок свой у каждой сферы (по id), но стабильный */
+  function snowSvg(seed, d) {
+    if (!(d > 0)) return '';
+    const r = rng(String(seed)), base = snowBase(d), bump = d - base, drips = new Set([Math.floor(r() * 10), Math.floor(r() * 10)]);
+    let path = 'M0,0H200V' + base; for (let i = 9; i >= 0; i--) { const ry = (bump * (drips.has(i) ? 0.95 + 0.05 * r() : 0.4 + 0.4 * r())).toFixed(1); path += 'A10 ' + ry + ' 0 0 1 ' + (i * 20) + ' ' + base; } path += 'Z';
+    return '<svg class="d-snow" viewBox="0 0 200 ' + (d + 2) + '" preserveAspectRatio="none" style="height:' + (d + 2) + 'px" aria-hidden="true" focusable="false"><path class="s2" transform="translate(0 1.5)" d="' + path + '"/><path class="s1" d="' + path + '"/></svg>';
+  }
+  global.LifeSpheresModel = { snowDepth, snowBase, snowSvg, IMP, PALETTE0, pad, esc, fmtDT, fmtDur, fmtClock, fmtMoney, fmtCur, fmtMin, fmtPlanMoney, textOn, hexToHsl, shadeOf, tsOf, buildModel, buildCtx };
 })(window);
 
 
@@ -937,7 +948,7 @@
 .d-fc{white-space:nowrap}.d-fc.fm{cursor:pointer;color:#ef6c00;margin-left:18px}.d-fc.ft{color:#a66bd0}
 .d-board{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding:14px}
 .d-col{flex:1 0 auto;min-width:285px;background:var(--ui-soft);border-radius:9px;overflow:hidden}
-.d-colh{padding:9px 11px}.d-colt{display:flex;align-items:center;gap:6px}.d-colname{font-weight:600;font-size:15px;white-space:nowrap}
+.d-colh{padding:9px 11px;position:relative}.d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none}.d-snow .s1{fill:#f6f9fc}.d-snow .s2{fill:#9db8d2}.d-colh>.d-colt,.d-colh>.d-cols{position:relative}.d-colt{display:flex;align-items:center;gap:6px}.d-colname{font-weight:600;font-size:15px;white-space:nowrap}
 .d-cols{font-size:12px;margin-top:3px;white-space:nowrap}
 .d-fold{border:0;background:color-mix(in srgb,var(--ui-card) 35%,transparent);color:inherit !important;border-radius:4px;padding:1px 7px;font-size:11px;margin-left:8px}.d-fold:hover{background:color-mix(in srgb,var(--ui-card) 55%,transparent)}
 .d-colb{padding:8px;min-height:50px}.d-empty{padding:40px 20px;text-align:center;flex:1}
@@ -1732,7 +1743,7 @@
 (function (global) {
   'use strict';
   const MOD = 'spheres', UI_KEY = 'lifeerp-spheres-ui', DEF_USD = 455;
-  const { IMP, PALETTE0, pad, esc, fmtDT, fmtDur, fmtClock, fmtMoney, fmtCur, fmtMin, fmtPlanMoney, textOn, shadeOf, tsOf, buildModel, buildCtx } = global.LifeSpheresModel;
+  const { IMP, PALETTE0, pad, esc, fmtDT, fmtDur, fmtClock, fmtMoney, fmtCur, fmtMin, fmtPlanMoney, textOn, shadeOf, tsOf, buildModel, buildCtx, snowDepth, snowBase, snowSvg } = global.LifeSpheresModel;
   const CSS = global.LifeSpheresCss;
 
   function mount(el, ctxIn) {
@@ -1846,14 +1857,21 @@
       <button class="d-sm d-more" data-act="menu" data-kind="group" data-id="${gid}" title="Переименовать, удалить">···</button></div>
     ${isCol(g.id) ? `<div class="d-gsum" style="margin:0 0 6px 14px">${fmtDur(sec)} · ${fmtMoney(money)} · дел: ${list.length}</div>` : flat(list, c).map(r => cardHtml(r, c, sp)).join('')}</div>`;
     }
+    /* сколько дней в сфере нет работы (по последней записи времени и таймеру; без записей — по созданию дел); null — дел нет */
+    function idleDays(c, spId) {
+      const list = (c.roots[spId] || []).slice(); S.groups.filter(g => g.sphereId === spId).forEach(g => list.push(...(c.groupRoots[g.id] || [])));
+      let last = 0; list.forEach(r => { const x = c.calc(r.id).last; if (x > last) last = x; });
+      if (!last) S.items.forEach(i => { if (i.sphereId === spId && i.created > last) last = i.created; });
+      return last ? Math.max(0, Math.floor((c.now - last) / 864e5)) : null;
+    }
     function colHtml(sp, c) {
-      const t = sphereTotals(c, sp.id), tc = textOn(sp.color);
+      const t = sphereTotals(c, sp.id), tc = textOn(sp.color), idle = idleDays(c, sp.id), snow = snowDepth(idle);
       const withKids = S.items.filter(i => i.sphereId === sp.id && (c.kids[i.id] || []).length);
       const grs = S.groups.filter(g => g.sphereId === sp.id);
       const foldable = withKids.length || grs.length, anyOpen = withKids.some(i => !isCol(i.id)) || grs.some(g => !isCol(g.id));
       return `<section class="d-col" data-col="${esc(sp.id)}">
-    <header class="d-colh" style="background:${sp.color};color:${tc}" draggable="true" data-dk="sphere" data-did="${esc(sp.id)}">
-      <div class="d-colt"><span class="d-colname">${esc(sp.name)}</span>${foldable ? `<button class="d-fold" data-act="sp-fold" data-id="${esc(sp.id)}" title="Свернуть или развернуть все проекты и группы этой сферы">${anyOpen ? 'Свернуть' : 'Развернуть'}</button>` : ''}<span class="d-grow"></span>
+    <header class="d-colh" style="background:${sp.color};color:${tc}${snow ? `;padding-top:${9 + snowBase(snow) + 3}px` : ''}" draggable="true" data-dk="sphere" data-did="${esc(sp.id)}" data-snow="${snow}">${snowSvg(sp.id, snow)}
+      <div class="d-colt"><span class="d-colname"${snow ? ` title="Без работы ${idle} дн. — снег на шапке"` : ''}>${esc(sp.name)}</span>${foldable ? `<button class="d-fold" data-act="sp-fold" data-id="${esc(sp.id)}" title="Свернуть или развернуть все проекты и группы этой сферы">${anyOpen ? 'Свернуть' : 'Развернуть'}</button>` : ''}<span class="d-grow"></span>
         <button class="d-ib" data-act="menu" data-kind="sphere" data-id="${esc(sp.id)}" title="Изменить, удалить">···</button></div>
       <div class="d-cols"><span data-live="stime" data-sid="${esc(sp.id)}">${fmtDur(t.sec)}</span> / ${fmtMin(t.planMin)} · ${fmtMoney(t.money)} / ${fmtPlanMoney(t.planMoney)}</div>
     </header>
