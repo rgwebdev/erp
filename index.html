@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D130_M39_S27";</script>
+<script>window.LIFE_BUILD = "D132_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -935,13 +935,13 @@
 (function (global) {
   'use strict';
   const CSS = `
-.d-app{--text:var(--ui-text);--line:var(--ui-line);--bg:transparent;--panel:var(--ui-card);--dark:var(--ui-main);font:inherit;line-height:1.35;color:var(--text);background:transparent;padding-bottom:40px}
+.d-app{--text:var(--ui-text);--line:var(--ui-line);--bg:transparent;--panel:var(--ui-card);--dark:var(--ui-main);font:inherit;line-height:1.35;color:var(--text);background:transparent;padding-bottom:40px;position:relative}
 .d-app *{box-sizing:border-box}.d-app button{font:inherit;cursor:pointer;color:var(--text)}.d-app [hidden]{display:none !important}
 .d-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .d-top h1{margin:0;font-size:17px;font-weight:600;letter-spacing:.5px}.d-grow{flex:1}.d-muted{font-size:12px}
 .d-btn{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:6px 12px}.d-btn:hover{background:var(--ui-soft)}
 .d-sync{font-size:12px;opacity:.75}.d-sync.warn{color:var(--ui-bad);opacity:1}
-.d-note1{background:color-mix(in srgb,var(--ui-out) 14%,var(--ui-card));border-bottom:1px solid color-mix(in srgb,var(--ui-out) 50%,var(--ui-line));padding:6px 14px;font-size:13px;color:var(--ui-text)}
+.d-note1{position:absolute;right:0;top:-24px;height:16px;line-height:16px;font-size:12px;color:var(--ui-mut);white-space:nowrap}
 .d-warn{background:var(--ui-soft);padding:6px 14px;font-size:13px}
 .d-flt{border:0;background:transparent;padding:0 1px;font:inherit;text-decoration:underline dotted;cursor:pointer}
 .d-flt.off{text-decoration:line-through;opacity:.45}.d-flt.i1{color:var(--ui-bad)}.d-flt.i2{color:#ef6c00}.d-flt.i0{color:var(--ui-mut)}
@@ -962,7 +962,7 @@
 .d-ct{display:flex;align-items:baseline;gap:4px}
 .d-tog{width:10px;height:10px;font-size:7px;line-height:1;border:0;background:transparent;padding:0;flex:none}
 .d-imp{flex:none;font-size:9px;user-select:none;margin-right:2px}.d-imp.i0{color:var(--ui-mut)}.d-imp.i1{color:var(--ui-bad);font-weight:600}.d-imp.i2{color:#ef6c00;font-weight:600}
-.d-title{font-weight:400;flex:1;min-width:0;white-space:nowrap}.d-title.proj{font-weight:600}.d-cml{font-size:11px;font-weight:400;color:var(--ui-mut);opacity:.8;margin-left:6px;white-space:nowrap}.d-cm{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--ui-soft)}.d-cmh{font-weight:600;font-size:13px;margin-bottom:6px}.d-cmf{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.d-cmf input,.d-cmf textarea{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--ui-card);color:var(--text);width:100%;resize:vertical}.d-cmbt{display:flex;gap:6px}.d-cme{border-top:1px solid var(--line);padding:6px 0}.d-cme.editing{background:color-mix(in srgb,var(--ui-main) 10%,transparent)}.d-cmm{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px}.d-cmm .d-muted{font-size:11px}.d-cmx{font-size:13px;white-space:pre-wrap;word-break:break-word;margin-top:3px}.d-title.tlink{cursor:pointer}.d-title.tlink:hover{text-decoration:underline}.d-title.redkid{color:var(--ui-bad)}
+.d-title{font-weight:400;flex:1;min-width:0;white-space:nowrap}.d-title.proj{font-weight:600}.d-cml{font-size:11px;font-weight:400;color:var(--ui-mut);opacity:.8;margin-left:6px;white-space:nowrap}.d-cm{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--ui-soft)}.d-cmh{font-weight:600;font-size:13px;margin-bottom:6px}.d-cmtg{display:block;width:100%;text-align:left;border:0;background:none;padding:0;margin:0;cursor:pointer}.d-cmtg:hover{text-decoration:underline}.d-cm:has(.d-cmtg[aria-expanded=false]) .d-cmh{margin-bottom:0}.d-cmf{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.d-cmf input,.d-cmf textarea{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--ui-card);color:var(--text);width:100%;resize:vertical}.d-cmbt{display:flex;gap:6px}.d-cme{border-top:1px solid var(--line);padding:6px 0}.d-cme.editing{background:color-mix(in srgb,var(--ui-main) 10%,transparent)}.d-cmm{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px}.d-cmm .d-muted{font-size:11px}.d-cmx{font-size:13px;white-space:pre-wrap;word-break:break-word;margin-top:3px}.d-title.tlink{cursor:pointer}.d-title.tlink:hover{text-decoration:underline}.d-title.redkid{color:var(--ui-bad)}
 .d-lnk{color:var(--ui-mut);font-weight:400}
 .d-sts{flex:none;text-align:right;font-size:9.4px;white-space:nowrap;margin-left:10px;opacity:.5}.d-sts .nw{display:block;line-height:1.2;white-space:nowrap}
 .d-sts .fact{color:#4a90e2}.d-sts .plan{color:#a66bd0}
@@ -1677,6 +1677,7 @@
   function install(env, E) {
     const { core, root, MOD } = env, { tx, rawRow, newId, getItem, pathOf } = E;
     const draft = { id: null, item: null, title: '', body: '' };
+    let openId = null; /* у какого дела раскрыт блок комментариев: по умолчанию свёрнут */
     const iso = ms => new Date(ms).toISOString();
     const reset = id => { draft.id = null; draft.item = id; draft.title = ''; draft.body = ''; };
     const mine = id => (env.raw.comments || []).find(r => r.id === id);
@@ -1685,7 +1686,10 @@
       if (draft.item !== it.id) reset(it.id);
       const list = it.comments || [], editing = draft.id && list.find(c => c.id === draft.id);
       if (draft.id && !editing) reset(it.id);
-      let h = `<div class="d-cm" data-cm-box><div class="d-cmh">Комментарии${list.length ? ' · ' + list.length : ''}</div>`
+      const open = openId === it.id;
+      let h = `<div class="d-cm" data-cm-box><button type="button" class="d-cmh d-cmtg" data-act="cm-toggle" data-id="${esc(it.id)}" aria-expanded="${open}">${open ? '▾' : '▸'} Комментарии${list.length ? ' · ' + list.length : ''}</button>`;
+      if (!open) return h + '</div>';
+      h += ``
         + `<div class="d-cmf"><input class="d-cmt" type="text" maxlength="200" placeholder="Название комментария" value="${esc(draft.title)}">`
         + `<textarea class="d-cmb" rows="3" placeholder="Текст комментария">${esc(draft.body)}</textarea>`
         + `<div class="d-cmbt"><button class="d-btn primary" data-act="cm-save" data-id="${esc(it.id)}">${draft.id ? 'Сохранить' : 'Добавить'}</button>${draft.id ? `<button class="d-btn" data-act="cm-cancel" data-id="${esc(it.id)}">Отмена</button>` : ''}</div></div>`;
@@ -1718,7 +1722,9 @@
       }
       reset(id); T.commit();
     }
-    function edit(id, cid) { const c = (getItem(id).comments || []).find(x => x.id === cid); if (!c) return; draft.id = cid; draft.item = id; draft.title = c.title; draft.body = c.body; env.render(); const t = root.querySelector('.d-cmt'); if (t) t.focus(); }
+    function edit(id, cid) { openId = id; const c = (getItem(id).comments || []).find(x => x.id === cid); if (!c) return; draft.id = cid; draft.item = id; draft.title = c.title; draft.body = c.body; env.render(); const t = root.querySelector('.d-cmt'); if (t) t.focus(); }
+    function toggle(id) { openId = openId === id ? null : id; env.render(); if (openId === id) { const t = root.querySelector('.d-cmt'); if (t) t.focus(); } }
+    const collapse = () => { openId = null; };
     function cancel(id) { reset(id); env.render(); }
     function del(id, cid, btn) {
       if (!btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = 'Точно?'; return; }
@@ -1726,7 +1732,7 @@
       const T = tx(); T.del('sphere_comments', r); T.log('delete', 'item', id, 'Комментарий удалён', pathOf(it), r.title || ''); if (draft.id === cid) reset(id); T.commit();
     }
     function focusBox() { const b = root.querySelector('[data-cm-box]'); if (b) b.scrollIntoView({ block: 'start' }); }
-    return { html, save, edit, cancel, del, focusBox, reset };
+    return { html, save, edit, cancel, del, focusBox, reset, toggle, collapse };
   }
   global.LifeSpheresComments = { install };
 })(window);
@@ -1831,7 +1837,7 @@
     <div class="d-ct"${csnow ? ` style="padding-top:${snowBase(csnow)}px" title="Без работы ${cidle} дн. — снег"` : ''}>
       ${kids.length ? `<button class="d-tog" data-act="toggle" data-id="${esc(it.id)}" title="Свернуть/развернуть">${isCol(it.id) ? '+' : '−'}</button>` : ''}
        ${isProj ? '' : timerBtn}<span class="d-imp i${it.imp || 0}" data-act="imp"  data-id="${eid}" title="Метка важности: клик меняет">${IMP[it.imp || 0]}</span>
-      <div class="d-title ${isProj ? 'proj' : ''} tlink${c.hasRed(it.id) ? ' redkid' : ''}" data-act="details" data-id="${esc(it.id)}" title="Комментарии, записи времени и расходов">${esc(it.title)}${(it.comments || []).length ? ' <span class="d-cml">смотреть комментарии</span>' : ''}${(!isProj && it.thingId && c.thById[it.thingId]) ? ' <span class="d-lnk">(вещица)</span>' : ''}</div>
+      <div class="d-title ${isProj ? 'proj' : ''} tlink${c.hasRed(it.id) ? ' redkid' : ''}" data-act="details" data-id="${esc(it.id)}" title="Комментарии, записи времени и расходов">${esc(it.title)}${(!isProj && it.thingId && c.thById[it.thingId]) ? ' <span class="d-lnk">(вещица)</span>' : ''}</div>
       <div class="d-sts"><span class="nw fact" title="Факт: время · деньги"><b data-live="time" data-id="${eid}">${fmtDur(t.sec)}</b> · <b>${fmtMoney(t.money)}</b></span><span class="nw plan" title="План: время · деньги">${fmtMin(t.planMin)} · ${fmtPlanMoney(t.planMoney)}</span></div>
       ${isProj ? '' : menuBtn('d-more d-more-t')}
     </div>
@@ -1928,7 +1934,7 @@
         + ` · <button class="d-flt" data-act="f-expand" title="Раскрыть все свёрнутые списки (проекты и группы)">раскрыть все списки</button>`
         + ` · <span class="d-fc fm" data-act="f-cur" title="Прогноз денег по всем сферам. Клик: тг / $"><b data-fc="money">—</b></span> · <span class="d-fc ft" title="Прогноз времени по всем сферам"><b data-fc="time">—</b></span></span>`
         + `<span class="d-grow"></span><span class="d-sync"></span>${state === 'ready' ? '<button class="d-btn" data-act="sp-add">+ Сфера</button>' : ''}<button class="d-btn" data-act="reload">Обновить</button></div>`
-        + `<div class="d-note1">Здесь можно создавать и править дела, группы и сферы, переставлять их перетаскиванием, отмечать выполненными и удалять. Таймеры, записи времени и расходов, связь с вещицами пока только в старой системе (вкладка рядом). Пока старая система не заменена, вносите правки дел в одном месте, не в обоих.</div>`
+        + `<div class="d-note1">Здесь можно создавать и править дела, группы и сферы, переставлять их перетаскиванием, отмечать выполненными и удалять.</div>`
         + (note ? `<div class="d-warn">${esc(note)}</div>` : '');
       let body;
       if (state === 'loading') body = '<div class="d-empty">Загрузка…</div>';
@@ -1966,7 +1972,8 @@
         case 'f-done': ui.showDone = !ui.showDone; uiSave(); render(); break;
         case 'f-imp': ui.imp[+b.dataset.v] = !ui.imp[+b.dataset.v]; uiSave(); render(); break;
         case 'f-cur': ui.usd = !ui.usd; uiSave(); render(); break;
-        case 'details': detailsId = id; render(); if (b.classList.contains('tlink') && (getItem(id).comments || []).length) Cm.focusBox(); break;
+        case 'details': Cm.collapse(); detailsId = id; render(); break;
+        case 'cm-toggle': Cm.toggle(id); break;
         case 'cm-save': Cm.save(id); break;
         case 'cm-edit': Cm.edit(id, b.dataset.cid); break;
         case 'cm-cancel': Cm.cancel(id); break;
