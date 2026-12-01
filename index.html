@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D133_M39_S27";</script>
+<script>window.LIFE_BUILD = "D134_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5265,7 +5265,9 @@ window.LifeBoardCss = `
 .bd-sel{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:4px 6px}.bd-sel:disabled{opacity:.45}
 .bd-msg{height:16px;line-height:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ui-mut)}
 .bd-keys{position:absolute;right:0;top:-24px;height:16px;line-height:16px;font-size:12px;color:var(--ui-mut);white-space:nowrap}.bd-al{min-width:34px;text-align:right}
-.bd-stage{position:relative;width:100%;aspect-ratio:16/9;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);box-shadow:var(--ui-shadow);overflow:hidden;touch-action:none}
+.bd-wrap{container-type:inline-size;width:100%}
+.bd-stage{position:relative;width:100%;max-height:56.25cqw;overflow:auto;background:var(--ui-soft,#eee);border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);box-shadow:var(--ui-shadow);touch-action:none}
+.bd-sheet{position:relative;width:calc(var(--z,1) * 100%);aspect-ratio:16/9;background:#fff;margin:0 auto}
 .bd-cv{display:block;width:100%;height:100%;touch-action:none;user-select:none}
 .bd-ta{position:absolute;margin:0;padding:0;border:1px dashed #1a73e8;background:rgba(255,255,255,.6);outline:none;resize:none;overflow:hidden;white-space:pre;z-index:2}
 .bd-gal{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);padding:10px 12px;box-shadow:var(--ui-shadow)}
@@ -5350,8 +5352,10 @@ window.LifeBoardCss = `
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const mkCanvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   /* Незавершённая доска живёт, пока открыта страница: переключение вкладок её не теряет */
-  const Draft = { ink: null, base: null, texts: [], dirty: false, pen: 4, eraser: 36, tsize: 40, color: '#1a1a1a', font: 'hand', alpha: 1 };
+  const Draft = { ink: null, base: null, texts: [], dirty: false, pen: 4, eraser: 36, tsize: 40, color: '#1a1a1a', font: 'hand', alpha: 1, zoom: 1 };
+  const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const ICON = {
+    select: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 3"/><path d="M10 10l7 3-3 1-1 3z" fill="currentColor"/></svg>',
     pen: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>',
     line: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><circle cx="19" cy="5" r="1.6" fill="currentColor"/></svg>',
     text: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
@@ -5369,32 +5373,67 @@ window.LifeBoardCss = `
     const D = Draft;
     el.innerHTML = `<div class="bd-app">
       <div class="bd-bar" role="toolbar" aria-label="Инструменты доски">
-        <div class="bd-grp" data-g="tools"><button type="button" class="bd-tool" data-tool="pen" title="Перо — свободное рисование">${ICON.pen}<span>Перо</span></button><button type="button" class="bd-tool" data-tool="line" title="Ровная линия: потяните от начала до конца; с Shift — под углом кратным 15°">${ICON.line}<span>Линия</span></button><button type="button" class="bd-tool" data-tool="text" title="Текст: клик по доске — новая надпись; клик по надписи — выбрать, двигать, вращать за кружок; двойной клик — править">${ICON.text}<span>Текст</span></button><button type="button" class="bd-tool" data-tool="eraser" title="Ластик: стирает рисунок и надписи (загруженную картинку не стирает)">${ICON.eraser}<span>Ластик</span></button></div>
+        <div class="bd-grp" data-g="tools"><button type="button" class="bd-tool" data-tool="pen" title="Перо — свободное рисование">${ICON.pen}<span>Перо</span></button><button type="button" class="bd-tool" data-tool="line" title="Ровная линия: потяните от начала до конца; с Shift — под углом кратным 15°">${ICON.line}<span>Линия</span></button><button type="button" class="bd-tool" data-tool="text" title="Текст: клик по доске — новая надпись; клик по надписи — выбрать, двигать, вращать за кружок; двойной клик — править">${ICON.text}<span>Текст</span></button><button type="button" class="bd-tool" data-tool="select" title="Выбор: обведите рамкой часть доски — выделятся рисунок и надписи внутри; перетаскивайте вместе. Клик вне рамки — отпустить; Delete — удалить выделенное">${ICON.select}<span>Выбор</span></button><button type="button" class="bd-tool" data-tool="eraser" title="Ластик: стирает рисунок и надписи (загруженную картинку не стирает)">${ICON.eraser}<span>Ластик</span></button></div>
         <div class="bd-grp" data-g="colors" aria-label="Цвет">${BM.COLORS.map(c => `<button type="button" class="bd-sw" data-color="${c}" style="background:${c}" title="${c}" aria-label="Цвет ${c}"></button>`).join('')}<input type="color" class="bd-cp" data-f="color" title="Другой цвет" aria-label="Другой цвет"></div>
         <div class="bd-grp"><label class="bd-lb">Размер <input type="range" data-f="size" min="2" max="120" step="1" aria-label="Размер"><b class="bd-sz"></b></label></div>
         <div class="bd-grp"><label class="bd-lb">Прозрачность <input type="range" data-f="alpha" min="10" max="100" step="5" aria-label="Прозрачность"><b class="bd-al"></b></label></div>
         <div class="bd-grp"><label class="bd-lb">Шрифт <select data-f="font" class="bd-sel" aria-label="Шрифт надписи">${BM.FONTS.map(f => `<option value="${f.id}">${esc(f.label)}</option>`).join('')}</select></label></div>
-        <div class="bd-grp bd-end"><button type="button" class="bd-btn" data-act="undo" title="Отменить (Ctrl+Z)">${ICON.undo}</button><button type="button" class="bd-btn" data-act="clear" title="Очистить всю доску">Очистить</button><button type="button" class="bd-btn primary" data-act="save" title="Сохранить доску картинкой в базу">${ICON.save}<span>Сохранить</span></button></div>
+        <div class="bd-grp bd-end">${ctxIn.header ? '' : '<button type="button" class="bd-btn" data-act="zout" title="Уменьшить масштаб">−</button><button type="button" class="bd-btn" data-act="zin" title="Увеличить масштаб">+</button>'}<button type="button" class="bd-btn" data-act="undo" title="Отменить (Ctrl+Z)">${ICON.undo}</button><button type="button" class="bd-btn" data-act="clear" title="Очистить всю доску">Очистить</button><button type="button" class="bd-btn primary" data-act="save" title="Сохранить доску картинкой в базу">${ICON.save}<span>Сохранить</span></button></div>
       </div>
       <div class="bd-msg" role="status" aria-live="polite"></div>
-      <div class="bd-keys">Tab — следующий инструмент (Shift+Tab — назад) · Ctrl в тексте — шрифт · Ctrl+S — цвет</div>
-      <div class="bd-stage"><canvas class="bd-cv" width="${W}" height="${H}" aria-label="Доска для рисования"></canvas><textarea class="bd-ta" hidden spellcheck="false" aria-label="Текст надписи"></textarea></div>
+      <div class="bd-keys">Tab — следующий инструмент (Shift+Tab — назад) · − / + в шапке — масштаб · Ctrl в тексте — шрифт · Ctrl+S — цвет</div>
+      <div class="bd-wrap"><div class="bd-stage"><div class="bd-sheet"><canvas class="bd-cv" width="${W}" height="${H}" aria-label="Доска для рисования"></canvas><textarea class="bd-ta" hidden spellcheck="false" aria-label="Текст надписи"></textarea></div></div></div>
       <section class="bd-gal" aria-label="Сохранённые картинки"><div class="bd-gh"><b>Сохранённые картинки</b><span class="bd-gn"></span></div><div class="bd-gl"></div></section>
     </div>`;
-    const $ = s => el.querySelector(s), cv = $('.bd-cv'), ctx = cv.getContext('2d'), ink = D.ink, ictx = ink.getContext('2d'), ta = $('.bd-ta'), stage = $('.bd-stage');
+    const $ = s => el.querySelector(s), cv = $('.bd-cv'), ctx = cv.getContext('2d'), ink = D.ink, ictx = ink.getContext('2d'), ta = $('.bd-ta'), stage = $('.bd-stage'), sheet = $('.bd-sheet');
     const rect = () => cv.getBoundingClientRect(), scale = () => rect().width / W;
     const pt = e => { const r = rect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
     const metr = t => BM.size(ctx, t);
     const say = (m, ms) => { msg = m; clearTimeout(msgT); paintMsg(); if (m) msgT = setTimeout(() => { msg = ''; paintMsg(); }, ms || 4000); };
+    /* ---------- масштаб: поле всегда на всю ширину, при уменьшении высота сжимается, при увеличении — прокрутка ---------- */
+    let zbtn = null;
+    function applyZoom(z, keepCenter) {
+      const old = sheet.getBoundingClientRect(), fx = old.width ? (stage.scrollLeft + stage.clientWidth / 2) / old.width : 0.5, fy = old.height ? (stage.scrollTop + stage.clientHeight / 2) / old.height : 0.5;
+      D.zoom = z; sheet.style.setProperty('--z', String(z));
+      if (keepCenter) { const nw = sheet.getBoundingClientRect(); stage.scrollLeft = fx * nw.width - stage.clientWidth / 2; stage.scrollTop = fy * nw.height - stage.clientHeight / 2; }
+      if (zbtn) { zbtn[0].disabled = z <= ZOOMS[0]; zbtn[1].disabled = z >= ZOOMS[ZOOMS.length - 1]; }
+      const b1 = el.querySelector('[data-act=zout]'), b2 = el.querySelector('[data-act=zin]'); if (b1) { b1.disabled = z <= ZOOMS[0]; b2.disabled = z >= ZOOMS[ZOOMS.length - 1]; }
+      if (editing) placeEditor(); redraw();
+    }
+    function zoomBy(dir) { const i = Math.max(0, ZOOMS.findIndex(v => v >= D.zoom - 1e-6)), n = Math.min(ZOOMS.length - 1, Math.max(0, i + dir)); if (ZOOMS[n] === D.zoom) return; applyZoom(ZOOMS[n], true); say('Масштаб ' + Math.round(ZOOMS[n] * 100) + '%', 1500); }
+    if (ctxIn.header) zbtn = ctxIn.header.set([{ text: '−', title: 'Уменьшить масштаб доски', onClick: () => zoomBy(-1) }, { text: '+', title: 'Увеличить масштаб доски', onClick: () => zoomBy(1) }]);
+
+    /* ---------- выбор: рамка, перенос рисунка и надписей вместе ---------- */
+    let selBox = null, selTexts = [], selFloat = null;
+    const aabb = t => { const m = metr(t), c = BM.toWorld(t, m, 0, 0), cs = Math.abs(Math.cos(t.rot || 0)), sn = Math.abs(Math.sin(t.rot || 0)), hw = (m.w * cs + m.h * sn) / 2, hh = (m.w * sn + m.h * cs) / 2; return { x: c.x - hw, y: c.y - hh, w: hw * 2, h: hh * 2 }; };
+    const hasSel = () => !!selBox;
+    const inBox = (b, p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    function liftSel() {
+      if (selFloat || !selBox) return;
+      const x = Math.max(0, Math.round(selBox.x)), y = Math.max(0, Math.round(selBox.y)), w = Math.min(W - x, Math.round(selBox.w)), h = Math.min(H - y, Math.round(selBox.h));
+      if (w < 1 || h < 1) { selFloat = { c: null, dx: 0, dy: 0 }; return; }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(ink, x, y, w, h, 0, 0, w, h); ictx.clearRect(x, y, w, h); selFloat = { c, ox: x, oy: y, dx: 0, dy: 0 };
+    }
+    function dropSel() { /* вклеить поднятый рисунок на новое место и снять выделение */
+      if (selFloat && selFloat.c) { ictx.globalCompositeOperation = 'source-over'; ictx.drawImage(selFloat.c, selFloat.ox + selFloat.dx, selFloat.oy + selFloat.dy); }
+      selFloat = null; selBox = null; selTexts = []; redraw();
+    }
+    function deleteSel() { snap(); if (!selFloat && selBox) ictx.clearRect(selBox.x, selBox.y, selBox.w, selBox.h); selFloat = null; D.texts = D.texts.filter(t => !selTexts.includes(t)); selBox = null; selTexts = []; D.dirty = true; syncBar(); redraw(); }
     const paintMsg = () => { const n = $('.bd-msg'); if (n) n.textContent = msg; };
 
     /* ---------- отрисовка ---------- */
     function paint(forSave) {
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
       if (D.base) ctx.drawImage(D.base, 0, 0);
-      ctx.drawImage(ink, 0, 0);
+      ctx.drawImage(ink, 0, 0); if (selFloat && selFloat.c) ctx.drawImage(selFloat.c, selFloat.ox + selFloat.dx, selFloat.oy + selFloat.dy);
       D.texts.forEach(t => { if (editing && editing.t === t) return; drawText(ctx, t); });
       if (forSave) return;
+      if (tool === 'select') {
+        ctx.save(); ctx.strokeStyle = '#1a73e8'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+        if (drag && drag.k === 'marq') { const r = drag.r; if (r) { ctx.fillStyle = 'rgba(26,115,232,.08)'; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeRect(r.x, r.y, r.w, r.h); } }
+        else if (selBox) { ctx.fillStyle = 'rgba(26,115,232,.06)'; ctx.fillRect(selBox.x, selBox.y, selBox.w, selBox.h); ctx.strokeRect(selBox.x, selBox.y, selBox.w, selBox.h); }
+        ctx.restore();
+      }
       const t = sel && D.texts.find(x => x.id === sel);
       if (t && !(editing && editing.t === t)) {
         const m = metr(t), c = BM.toWorld(t, m, 0, 0), hp = BM.handlePos(t, m);
@@ -5415,7 +5454,7 @@ window.LifeBoardCss = `
       const c = mkCanvas(); c.getContext('2d').drawImage(ink, 0, 0); undo.push({ ink: c, texts: JSON.stringify(D.texts) }); if (undo.length > 10) undo.shift(); D.dirty = true; syncBar();
     }
     function doUndo() {
-      commitEditor(); const u = undo.pop(); if (!u) { say('Отменять нечего.'); return; }
+      commitEditor(); if (hasSel()) dropSel(); const u = undo.pop(); if (!u) { say('Отменять нечего.'); return; }
       ictx.globalCompositeOperation = 'source-over'; ictx.clearRect(0, 0, W, H); ictx.drawImage(u.ink, 0, 0); D.texts = JSON.parse(u.texts); if (sel && !D.texts.some(t => t.id === sel)) sel = null; D.dirty = true; syncBar(); redraw();
     }
 
@@ -5433,7 +5472,7 @@ window.LifeBoardCss = `
       const al = t ? (t.alpha == null ? 1 : t.alpha) : D.alpha, ai = $('[data-f=alpha]'); ai.value = Math.round(al * 100); ai.disabled = tool === 'eraser' && !t; $('.bd-al').textContent = Math.round(al * 100) + '%';
       const un = $('[data-act=undo]'); un.disabled = !undo.length;
       const cl = $('[data-act=clear]'); cl.textContent = askClear ? 'Точно очистить?' : 'Очистить'; cl.classList.toggle('warn', askClear);
-      cv.style.cursor = tool === 'text' ? 'text' : 'none';
+      cv.style.cursor = tool === 'text' ? 'text' : tool === 'select' ? 'crosshair' : 'none';
     }
 
     /* ---------- рисование и ластик ---------- */
@@ -5499,7 +5538,12 @@ window.LifeBoardCss = `
       try { cv.setPointerCapture(e.pointerId); } catch (x) { /* не критично */ }
       if (tool === 'pen' || tool === 'line') { snap(); pts = [p]; drag = { k: 'pen', line: tool === 'line', a: p, b: p, base: undo[undo.length - 1].ink }; strokeNow(e.shiftKey); redraw(); return; }
       if (tool === 'eraser') { snap(); drag = { k: 'erase', last: p }; eraseAt(p, null); redraw(); return; }
-      /* текст / выбор */
+      if (tool === 'select') {
+        if (selBox && inBox(selBox, p)) { snap(); liftSel(); drag = { k: 'selmove', sx: p.x, sy: p.y, o: { x: selBox.x, y: selBox.y, fx: selFloat ? selFloat.dx : 0, fy: selFloat ? selFloat.dy : 0 }, ts: selTexts.map(t => ({ t, x: t.x, y: t.y })), moved: false }; redraw(); return; }
+        if (selBox) dropSel();
+        drag = { k: 'marq', a: p, r: null }; redraw(); return;
+      }
+      /* текст */
       const cur = curText();
       if (cur) { const hp = BM.handlePos(cur, metr(cur)); if (Math.hypot(p.x - hp.x, p.y - hp.y) <= 16) { snap(); drag = { k: 'rot', t: cur }; return; } }
       const t = topHit(p), now = Date.now();
@@ -5518,12 +5562,22 @@ window.LifeBoardCss = `
         if (drag.k === 'pen') { pts.push(p); drag.b = p; strokeNow(e.shiftKey); }
         else if (drag.k === 'erase') { eraseAt(p, drag.last); drag.last = p; }
         else if (drag.k === 'move') { drag.t.x = p.x - drag.dx; drag.t.y = p.y - drag.dy; drag.moved = true; }
+        else if (drag.k === 'marq') { const a = drag.a; drag.r = { x: Math.max(0, Math.min(a.x, p.x)), y: Math.max(0, Math.min(a.y, p.y)), w: Math.min(W, Math.max(a.x, p.x)) - Math.max(0, Math.min(a.x, p.x)), h: Math.min(H, Math.max(a.y, p.y)) - Math.max(0, Math.min(a.y, p.y)) }; }
+        else if (drag.k === 'selmove') { const dx = p.x - drag.sx, dy = p.y - drag.sy; if (Math.abs(dx) + Math.abs(dy) > 0) drag.moved = true; selBox.x = drag.o.x + dx; selBox.y = drag.o.y + dy; if (selFloat) { selFloat.dx = drag.o.fx + dx; selFloat.dy = drag.o.fy + dy; } drag.ts.forEach(o => { o.t.x = o.x + dx; o.t.y = o.y + dy; }); }
         else if (drag.k === 'rot') { const m = metr(drag.t), c = BM.toWorld(drag.t, m, 0, 0); let a = Math.atan2(p.y - c.y, p.x - c.x) + Math.PI / 2; if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); drag.t.rot = a; }
         D.dirty = true;
       }
       redraw();
     });
-    const endDrag = () => { if (drag && drag.k === 'move' && !drag.moved) { undo.pop(); syncBar(); } drag = null; pts = null; syncBar(); redraw(); };
+    const endDrag = () => {
+      if (drag && drag.k === 'move' && !drag.moved) { undo.pop(); syncBar(); }
+      if (drag && drag.k === 'selmove' && !drag.moved) { undo.pop(); syncBar(); }
+      if (drag && drag.k === 'marq') {
+        const r = drag.r;
+        if (r && r.w >= 6 && r.h >= 6) { selBox = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) }; selTexts = D.texts.filter(t => { const b = aabb(t); return b.x < selBox.x + selBox.w && b.x + b.w > selBox.x && b.y < selBox.y + selBox.h && b.y + b.h > selBox.y; }); say('Выделено надписей: ' + selTexts.length + '. Тащите внутри рамки; Delete — удалить; клик вне рамки — отпустить.', 3500); }
+        else if (drag.a) { const t = topHit(drag.a); if (t) { const b = aabb(t); selBox = { x: b.x, y: b.y, w: b.w, h: b.h }; selTexts = [t]; selFloat = { c: null, dx: 0, dy: 0 }; } }
+      }
+      drag = null; pts = null; syncBar(); redraw(); };
     cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
     cv.addEventListener('pointerleave', () => { hov = null; redraw(); });
 
@@ -5533,12 +5587,14 @@ window.LifeBoardCss = `
       const sw = e.target.closest('.bd-sw'); if (sw) { setColor(sw.dataset.color); return; }
       const act = e.target.closest('[data-act]'); if (!act) return; const a = act.dataset.act;
       if (a === 'undo') { doUndo(); return; }
-      if (a === 'clear') { if (!askClear) { askClear = true; syncBar(); setTimeout(() => { askClear = false; if (alive) syncBar(); }, 4000); return; } askClear = false; commitEditor(); snap(); ictx.clearRect(0, 0, W, H); D.texts = []; D.base = null; sel = null; syncBar(); redraw(); say('Доска очищена. «Отменить» вернёт.'); return; }
+      if (a === 'zout') { zoomBy(-1); return; }
+      if (a === 'zin') { zoomBy(1); return; }
+      if (a === 'clear') { if (!askClear) { askClear = true; syncBar(); setTimeout(() => { askClear = false; if (alive) syncBar(); }, 4000); return; } askClear = false; commitEditor(); if (hasSel()) dropSel(); snap(); ictx.clearRect(0, 0, W, H); D.texts = []; D.base = null; sel = null; syncBar(); redraw(); say('Доска очищена. «Отменить» вернёт.'); return; }
       if (a === 'save') { await saveBoard(); return; }
       if (a === 'load') { await loadImage(act.dataset.id); return; }
       if (a === 'del') { const id = act.dataset.id; if (askDel !== id) { askDel = id; renderGallery(); setTimeout(() => { if (askDel === id) { askDel = null; if (alive) renderGallery(); } }, 4000); return; } askDel = null; const r = await S.remove(id); say(r.ok ? 'Картинка удалена из списка.' : r.msg); renderGallery(); }
     });
-    function setTool(n) { commitEditor(); tool = n; if (tool !== 'text') sel = null; askClear = false; syncBar(); redraw(); }
+    function setTool(n) { commitEditor(); if (hasSel()) dropSel(); tool = n; if (tool !== 'text') sel = null; askClear = false; syncBar(); redraw(); }
     function setColor(c) { const t = curText(); if (t) { t.color = c; D.dirty = true; } if (tool !== 'eraser') D.color = c; syncBar(); if (editing) placeEditor(); redraw(); }
     el.addEventListener('input', e => {
       const f = e.target.dataset && e.target.dataset.f; if (!f) return; const v = e.target.value, t = curText();
@@ -5549,7 +5605,7 @@ window.LifeBoardCss = `
     });
     /* быстрые клавиши (по коду клавиши — работают и в русской раскладке) */
     function cycleColor(back) { const t = curText(), cur = String(t ? t.color : D.color).toLowerCase(), i = BM.COLORS.findIndex(c => c === cur), n = BM.COLORS.length; if (tool === 'eraser') setTool('pen'); setColor(BM.COLORS[((i < 0 ? (back ? 0 : -1) : i) + (back ? -1 : 1) + n) % n]); }
-    function cycleVariant(back) { const o = ['pen', 'line', 'text', 'eraser'], n = o.length, i = Math.max(0, o.indexOf(tool)); setTool(o[(i + (back ? -1 : 1) + n) % n]); say({ pen: 'Перо', line: 'Линия', text: 'Текст', eraser: 'Ластик' }[tool], 1500); }
+    function cycleVariant(back) { const o = ['pen', 'line', 'text', 'eraser', 'select'], n = o.length, i = Math.max(0, o.indexOf(tool)); setTool(o[(i + (back ? -1 : 1) + n) % n]); say({ pen: 'Перо', line: 'Линия', text: 'Текст', eraser: 'Ластик', select: 'Выбор' }[tool], 1500); }
     function cycleFont() {
       const t = curText(), cur = t ? t.font : D.font, n = BM.FONTS.length, i = Math.max(0, BM.FONTS.findIndex(f => f.id === cur)), f = BM.FONTS[(i + 1) % n].id;
       if (t) { t.font = f; D.dirty = true; if (editing) placeEditor(); } D.font = f; syncBar(); redraw(); say('Шрифт: ' + BM.FONTS.find(x => x.id === f).label, 1500);
@@ -5572,15 +5628,16 @@ window.LifeBoardCss = `
       if (!alive) return; if (hot(e)) return; const ae = document.activeElement; if (ae && (/^(TEXTAREA|SELECT)$/.test(ae.tagName) || (ae.tagName === 'INPUT' && !/^(range|color)$/.test(ae.type)))) return;
       if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) { e.preventDefault(); cycleVariant(e.shiftKey); return; }
       if ((e.ctrlKey || e.metaKey) && /^[zя]$/i.test(e.key)) { e.preventDefault(); doUndo(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && hasSel()) { e.preventDefault(); deleteSel(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); snap(); D.texts = D.texts.filter(t => t.id !== sel); sel = null; syncBar(); redraw(); return; }
-      if (e.key === 'Escape') { sel = null; syncBar(); redraw(); }
+      if (e.key === 'Escape') { if (hasSel()) dropSel(); sel = null; syncBar(); redraw(); }
     };
     document.addEventListener('keydown', onKey);
     const onRs = () => { if (editing) placeEditor(); }; window.addEventListener('resize', onRs);
 
     /* ---------- сохранение и загрузка ---------- */
     async function saveBoard() {
-      commitEditor(); sel = null; paint(true);
+      commitEditor(); if (hasSel()) dropSel(); sel = null; paint(true);
       let data, thumb; try {
         data = cv.toDataURL('image/png'); const th = document.createElement('canvas'); th.width = 320; th.height = 180; th.getContext('2d').drawImage(cv, 0, 0, 320, 180); thumb = th.toDataURL('image/jpeg', 0.72);
       } catch (e) { say('Не удалось получить картинку: ' + (e.message || e)); redraw(); return; }
@@ -5590,7 +5647,7 @@ window.LifeBoardCss = `
     }
     async function loadImage(id) {
       if (D.dirty && askLoad !== id) { askLoad = id; renderGallery(); say('На доске есть несохранённое. Нажмите «Загрузить» ещё раз — оно будет заменено.', 5000); setTimeout(() => { if (askLoad === id) { askLoad = null; if (alive) renderGallery(); } }, 5000); return; }
-      askLoad = null; commitEditor(); say('Загружаю…', 8000);
+      askLoad = null; commitEditor(); if (hasSel()) dropSel(); say('Загружаю…', 8000);
       try {
         const data = await S.fetch(id), img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('картинка повреждена')); i.src = data; });
         const b = mkCanvas(), bc = b.getContext('2d'); bc.fillStyle = '#fff'; bc.fillRect(0, 0, W, H); bc.drawImage(img, 0, 0, W, H);
@@ -5605,10 +5662,10 @@ window.LifeBoardCss = `
       gl.innerHTML = (S.note ? `<div class="bd-empty" style="grid-column:1/-1">${esc(S.note)}</div>` : '') + (S.list.length ? S.list.map(it => `<figure class="bd-it"><img ${'src'}="${esc(it.thumb)}" alt="${esc(it.title)}" loading="lazy"><figcaption>${esc(it.title)}</figcaption><div class="bd-ia"><button type="button" class="bd-btn sm ${askLoad === it.id ? 'warn' : ''}" data-act="load" data-id="${esc(it.id)}">${askLoad === it.id ? 'Заменить доску' : 'Загрузить'}</button><button type="button" class="bd-btn sm ${askDel === it.id ? 'warn' : ''}" data-act="del" data-id="${esc(it.id)}" title="Убрать картинку из списка">${askDel === it.id ? 'Точно?' : '×'}</button></div></figure>`).join('') : '<div class="bd-empty">Пока ничего не сохранено. Нарисуйте что-нибудь и нажмите дискету.</div>');
     }
     S.onChange = () => { if (alive) renderGallery(); };
-    syncBar(); paint(); renderGallery(); S.load();
+    applyZoom(D.zoom, false); syncBar(); paint(); renderGallery(); S.load();
     return {
       reload: () => S.load(),
-      unmount() { alive = false; commitEditor(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onKeyCap, true); document.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('resize', onRs); cancelAnimationFrame(raf); clearTimeout(msgT); }
+      unmount() { alive = false; commitEditor(); if (hasSel()) dropSel(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onKeyCap, true); document.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('resize', onRs); cancelAnimationFrame(raf); clearTimeout(msgT); }
     };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.board = { mount, draft: Draft };
@@ -7876,6 +7933,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
 .sh-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
 .sh-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 24px 0}
 .sh-top[hidden]{display:none}
+.sh-tools{display:contents}.sh-tb{font-size:22px;font-weight:600;line-height:1}.sh-tb:disabled{opacity:.35;cursor:default}
 .sh-top h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.01em}
 .sh-top small{display:block;color:var(--ui-mut);font-size:12px}
 .sh-top small.sh-ver{font-size:11px;opacity:.55;letter-spacing:.02em;user-select:all}
@@ -8059,7 +8117,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       <div class="sh-menu" hidden><div class="sh-who"></div><label class="sh-view" hidden>Данные: <select></select></label><hr>
         <button type="button" data-tab="settings">Настройки: профиль, оформление, модули</button><button type="button" data-tab="data">Данные: выгрузка и восстановление</button><button type="button" data-tab="legacy">Старая система (состояние, дневник)</button><button type="button" data-lockset>Замок экрана: пароль и автоблокировка</button><hr><button type="button" class="sh-out">Выйти</button></div></aside>
       <div class="sh-col"><header class="sh-top" hidden><div><h1></h1><small></small><small class="sh-ver" title="Версия сборки: D — компьютер, M — телефон, S — SQL"></small></div><span class="sh-fill"></span><span class="sh-sync"></span>
-        <button type="button" class="ui-btn sh-pgb" data-pagestyle aria-pressed="false" title="Оформление этой страницы: цвета, шрифт, масштаб" aria-label="Оформление этой страницы" hidden>${PALETTE_SVG}</button><button type="button" class="ui-btn sh-lock" data-lock title="Заблокировать экран (Ctrl+Alt+L)" aria-label="Заблокировать экран">${ICON.lock}</button><button type="button" class="ui-btn sh-phone" data-phone aria-pressed="false" title="Телефонная версия: Таймеры, Покупки, Эмоции (правая колонка)" aria-label="Телефонная версия">${PHONE_SVG}</button></header>
+        <span class="sh-tools"></span><button type="button" class="ui-btn sh-pgb" data-pagestyle aria-pressed="false" title="Оформление этой страницы: цвета, шрифт, масштаб" aria-label="Оформление этой страницы" hidden>${PALETTE_SVG}</button><button type="button" class="ui-btn sh-lock" data-lock title="Заблокировать экран (Ctrl+Alt+L)" aria-label="Заблокировать экран">${ICON.lock}</button><button type="button" class="ui-btn sh-phone" data-phone aria-pressed="false" title="Телефонная версия: Таймеры, Покупки, Эмоции (правая колонка)" aria-label="Телефонная версия">${PHONE_SVG}</button></header>
       <div class="sh-banner" hidden></div><div class="sh-body"><main class="sh-main"></main></div></div><aside class="sh-dock" hidden aria-label="Телефонная версия: Таймеры, Покупки, Эмоции"></aside></div>`;
     const $ = s => el.querySelector(s), top = $('.sh-top'), rail = $('.sh-rail'), menu = $('.sh-menu'), main = $('.sh-main'), banner = $('.sh-banner'), sel = $('.sh-view select'), dock = $('.sh-dock');
 
@@ -8149,7 +8207,10 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     }
     global.addEventListener('resize', () => applyDock());
 
-    function unmountModule() { if (mod) { try { mod.unmount(); } catch (e) { /* окно уже убрано */ } mod = null; } main.innerHTML = ''; }
+    /* Кнопки модуля в шапке (рядом с палитрой и замком): ctx.header.set([{text, title, onClick}]) → массив кнопок; при смене модуля убираются */
+    const toolsBox = $('.sh-tools');
+    const headerApi = { set(list) { toolsBox.innerHTML = ''; return (list || []).map(b => { const x = document.createElement('button'); x.type = 'button'; x.className = 'ui-btn sh-pgb sh-tb'; x.textContent = b.text; x.title = b.title || ''; x.setAttribute('aria-label', b.title || b.text); x.addEventListener('click', b.onClick); toolsBox.appendChild(x); return x; }); } };
+    function unmountModule() { if (mod) { try { mod.unmount(); } catch (e) { /* окно уже убрано */ } mod = null; } main.innerHTML = ''; toolsBox.innerHTML = ''; }
     function updateBanner() {
       const m = modules.find(x => x.id === tab), other = core.viewUser() !== core.me();
       if (m.own && other) { banner.hidden = false; banner.textContent = 'Старая система всегда показывает только ваши данные, выбор пользователя на неё не действует.'; }
@@ -8164,7 +8225,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       top.hidden = false; rail.hidden = false; paintLogo(); $('.sh-who').textContent = core.email();
       renderTabs(); updateBanner(); applyDock(); applyTheme();
       const m = modules.find(x => x.id === tab);
-      mod = m.mount(main, { core, onAuthLost: show, go, phone: setPhone, settings: ST, profile: { name: myName, saveName }, onPage: () => { if (PS) PS.refresh(pageMod(), mod); } });
+      mod = m.mount(main, { core, onAuthLost: show, go, header: headerApi, phone: setPhone, settings: ST, profile: { name: myName, saveName }, onPage: () => { if (PS) PS.refresh(pageMod(), mod); } });
       PS.refresh(pageMod(), mod); syncPg();
       loadProfiles();
     }
