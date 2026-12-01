@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D125_M39_S27";</script>
+<script>window.LIFE_BUILD = "D126_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5238,7 +5238,8 @@ window.LifeBoardCss = `
 .bd-lb{display:inline-flex;gap:6px;align-items:center;font-size:13px}.bd-lb input[type=range]{width:120px}.bd-sz{min-width:26px;text-align:right}
 .bd-sel{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:4px 6px}.bd-sel:disabled{opacity:.45}
 .bd-msg{height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ui-mut)}
-.bd-stage{position:relative;width:100%;max-width:1600px;aspect-ratio:16/9;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);box-shadow:var(--ui-shadow);overflow:hidden;touch-action:none}
+.bd-keys{font-size:12px;color:var(--ui-mut)}.bd-al{min-width:34px;text-align:right}
+.bd-stage{position:relative;width:100%;aspect-ratio:16/9;background:#fff;border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);box-shadow:var(--ui-shadow);overflow:hidden;touch-action:none}
 .bd-cv{display:block;width:100%;height:100%;touch-action:none;user-select:none}
 .bd-ta{position:absolute;margin:0;padding:0;border:1px dashed #1a73e8;background:rgba(255,255,255,.6);outline:none;resize:none;overflow:hidden;white-space:pre;z-index:2}
 .bd-gal{background:var(--ui-card);border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);padding:10px 12px;box-shadow:var(--ui-shadow)}
@@ -5323,9 +5324,10 @@ window.LifeBoardCss = `
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const mkCanvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   /* Незавершённая доска живёт, пока открыта страница: переключение вкладок её не теряет */
-  const Draft = { ink: null, base: null, texts: [], dirty: false, pen: 4, eraser: 36, tsize: 40, color: '#1a1a1a', font: 'hand' };
+  const Draft = { ink: null, base: null, texts: [], dirty: false, pen: 4, eraser: 36, tsize: 40, color: '#1a1a1a', font: 'hand', alpha: 1 };
   const ICON = {
     pen: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>',
+    line: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><circle cx="19" cy="5" r="1.6" fill="currentColor"/></svg>',
     text: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
     eraser: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20h12M5 15l9-9 5 5-7 7H8z"/><path d="M9 11l5 5"/></svg>',
     undo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></svg>',
@@ -5341,13 +5343,15 @@ window.LifeBoardCss = `
     const D = Draft;
     el.innerHTML = `<div class="bd-app">
       <div class="bd-bar" role="toolbar" aria-label="Инструменты доски">
-        <div class="bd-grp" data-g="tools"><button type="button" class="bd-tool" data-tool="pen" title="Перо">${ICON.pen}<span>Перо</span></button><button type="button" class="bd-tool" data-tool="text" title="Текст: клик по доске — новая надпись; клик по надписи — выбрать, двигать, вращать за кружок; двойной клик — править">${ICON.text}<span>Текст</span></button><button type="button" class="bd-tool" data-tool="eraser" title="Ластик: стирает рисунок и надписи (загруженную картинку не стирает)">${ICON.eraser}<span>Ластик</span></button></div>
+        <div class="bd-grp" data-g="tools"><button type="button" class="bd-tool" data-tool="pen" title="Перо — свободное рисование (Ctrl+P)">${ICON.pen}<span>Перо</span></button><button type="button" class="bd-tool" data-tool="line" title="Ровная линия (Ctrl+L): потяните от начала до конца; с Shift — под углом кратным 15°">${ICON.line}<span>Линия</span></button><button type="button" class="bd-tool" data-tool="text" title="Текст: клик по доске — новая надпись; клик по надписи — выбрать, двигать, вращать за кружок; двойной клик — править">${ICON.text}<span>Текст</span></button><button type="button" class="bd-tool" data-tool="eraser" title="Ластик: стирает рисунок и надписи (загруженную картинку не стирает)">${ICON.eraser}<span>Ластик</span></button></div>
         <div class="bd-grp" data-g="colors" aria-label="Цвет">${BM.COLORS.map(c => `<button type="button" class="bd-sw" data-color="${c}" style="background:${c}" title="${c}" aria-label="Цвет ${c}"></button>`).join('')}<input type="color" class="bd-cp" data-f="color" title="Другой цвет" aria-label="Другой цвет"></div>
         <div class="bd-grp"><label class="bd-lb">Размер <input type="range" data-f="size" min="2" max="120" step="1" aria-label="Размер"><b class="bd-sz"></b></label></div>
+        <div class="bd-grp"><label class="bd-lb">Прозрачность <input type="range" data-f="alpha" min="10" max="100" step="5" aria-label="Прозрачность"><b class="bd-al"></b></label></div>
         <div class="bd-grp"><label class="bd-lb">Шрифт <select data-f="font" class="bd-sel" aria-label="Шрифт надписи">${BM.FONTS.map(f => `<option value="${f.id}">${esc(f.label)}</option>`).join('')}</select></label></div>
         <div class="bd-grp bd-end"><button type="button" class="bd-btn" data-act="undo" title="Отменить (Ctrl+Z)">${ICON.undo}</button><button type="button" class="bd-btn" data-act="clear" title="Очистить всю доску">Очистить</button><button type="button" class="bd-btn primary" data-act="save" title="Сохранить доску картинкой в базу">${ICON.save}<span>Сохранить</span></button></div>
       </div>
       <div class="bd-msg" role="status" aria-live="polite"></div>
+      <div class="bd-keys">Tab — вариант инструмента (перо ⇄ линия, шрифты) · Ctrl+P перо · Ctrl+L линия · Ctrl+T текст · Ctrl+E ластик · Ctrl+S следующий цвет (Shift — назад)</div>
       <div class="bd-stage"><canvas class="bd-cv" width="${W}" height="${H}" aria-label="Доска для рисования"></canvas><textarea class="bd-ta" hidden spellcheck="false" aria-label="Текст надписи"></textarea></div>
       <section class="bd-gal" aria-label="Сохранённые картинки"><div class="bd-gh"><b>Сохранённые картинки</b><span class="bd-gn"></span></div><div class="bd-gl"></div></section>
     </div>`;
@@ -5371,11 +5375,11 @@ window.LifeBoardCss = `
         ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(t.rot || 0); ctx.strokeStyle = '#1a73e8'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.strokeRect(-m.w / 2 - 6, -m.h / 2 - 4, m.w + 12, m.h + 8); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(0, -m.h / 2 - 4); ctx.lineTo(0, -m.h / 2 - BM.HANDLE_GAP); ctx.stroke(); ctx.restore();
         ctx.beginPath(); ctx.arc(hp.x, hp.y, 9, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#1a73e8'; ctx.lineWidth = 3; ctx.stroke();
       }
-      if (hov && (tool === 'pen' || tool === 'eraser')) { const r = (tool === 'pen' ? D.pen : D.eraser) / 2; ctx.beginPath(); ctx.arc(hov.x, hov.y, Math.max(r, 2), 0, Math.PI * 2); ctx.strokeStyle = tool === 'pen' ? D.color : '#888'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (hov && (tool === 'pen' || tool === 'line' || tool === 'eraser')) { const r = (tool !== 'eraser' ? D.pen : D.eraser) / 2; ctx.beginPath(); ctx.arc(hov.x, hov.y, Math.max(r, 2), 0, Math.PI * 2); ctx.strokeStyle = tool !== 'eraser' ? D.color : '#888'; ctx.lineWidth = 1.5; ctx.stroke(); }
     }
     function drawText(c, t) {
       const m = BM.size(c, t), p = BM.toWorld(t, m, 0, 0), ls = BM.lines(t.text);
-      c.save(); c.translate(p.x, p.y); c.rotate(t.rot || 0); c.font = t.size + 'px ' + BM.fontCss(t.font); c.fillStyle = t.color; c.textBaseline = 'top'; c.textAlign = 'left';
+      c.save(); c.translate(p.x, p.y); c.rotate(t.rot || 0); c.font = t.size + 'px ' + BM.fontCss(t.font); c.globalAlpha = t.alpha == null ? 1 : t.alpha; c.fillStyle = t.color; c.textBaseline = 'top'; c.textAlign = 'left';
       ls.forEach((l, i) => c.fillText(l, -m.w / 2, -m.h / 2 + i * t.size * BM.LH)); c.restore();
     }
     const redraw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (alive) paint(); }); };
@@ -5400,6 +5404,7 @@ window.LifeBoardCss = `
       sz.min = tool === 'text' || t ? 14 : 2; sz.max = tool === 'eraser' ? 120 : tool === 'text' || t ? 200 : 40; sz.value = v; $('.bd-sz').textContent = v;
       $('[data-f=font]').value = t ? t.font : D.font; $('[data-f=font]').disabled = !(tool === 'text' || t);
       $('[data-f=color]').disabled = tool === 'eraser';
+      const al = t ? (t.alpha == null ? 1 : t.alpha) : D.alpha, ai = $('[data-f=alpha]'); ai.value = Math.round(al * 100); ai.disabled = tool === 'eraser' && !t; $('.bd-al').textContent = Math.round(al * 100) + '%';
       const un = $('[data-act=undo]'); un.disabled = !undo.length;
       const cl = $('[data-act=clear]'); cl.textContent = askClear ? 'Точно очистить?' : 'Очистить'; cl.classList.toggle('warn', askClear);
       cv.style.cursor = tool === 'text' ? 'text' : 'none';
@@ -5407,12 +5412,21 @@ window.LifeBoardCss = `
 
     /* ---------- рисование и ластик ---------- */
     let pts = null;
-    function penTo(p) {
-      ictx.globalCompositeOperation = 'source-over'; ictx.strokeStyle = D.color; ictx.fillStyle = D.color; ictx.lineWidth = D.pen; ictx.lineCap = 'round'; ictx.lineJoin = 'round';
-      pts.push(p); const n = pts.length;
-      if (n === 1) { ictx.beginPath(); ictx.arc(p.x, p.y, D.pen / 2, 0, Math.PI * 2); ictx.fill(); return; }
-      const a = pts[n - 2], b = p, m0 = n > 2 ? { x: (pts[n - 3].x + a.x) / 2, y: (pts[n - 3].y + a.y) / 2 } : a, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      ictx.beginPath(); ictx.moveTo(m0.x, m0.y); ictx.quadraticCurveTo(a.x, a.y, m1.x, m1.y); ictx.stroke();
+    /* штрих рисуется заново целиком поверх снимка до штриха: одной линией и одной прозрачностью, поэтому самопересечения не темнеют */
+    function strokeNow(shift) {
+      const d = drag; ictx.globalCompositeOperation = 'source-over'; ictx.clearRect(0, 0, W, H); ictx.drawImage(d.base, 0, 0);
+      ictx.globalAlpha = D.alpha; ictx.strokeStyle = D.color; ictx.fillStyle = D.color; ictx.lineWidth = D.pen; ictx.lineCap = 'round'; ictx.lineJoin = 'round';
+      if (d.line) {
+        let b = d.b; if (shift) { const a = Math.atan2(b.y - d.a.y, b.x - d.a.x), L = Math.hypot(b.x - d.a.x, b.y - d.a.y), q = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); b = { x: d.a.x + L * Math.cos(q), y: d.a.y + L * Math.sin(q) }; }
+        if (Math.hypot(b.x - d.a.x, b.y - d.a.y) < 1) { ictx.beginPath(); ictx.arc(d.a.x, d.a.y, D.pen / 2, 0, Math.PI * 2); ictx.fill(); }
+        else { ictx.beginPath(); ictx.moveTo(d.a.x, d.a.y); ictx.lineTo(b.x, b.y); ictx.stroke(); }
+      } else if (pts.length === 1) { ictx.beginPath(); ictx.arc(pts[0].x, pts[0].y, D.pen / 2, 0, Math.PI * 2); ictx.fill(); }
+      else {
+        ictx.beginPath(); ictx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; ictx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2); }
+        ictx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); ictx.stroke();
+      }
+      ictx.globalAlpha = 1;
     }
     function eraseAt(p, from) {
       const r = D.eraser / 2;
@@ -5448,7 +5462,7 @@ window.LifeBoardCss = `
     }
     const snapInk = () => { const c = mkCanvas(); c.getContext('2d').drawImage(ink, 0, 0); return c; };
     ta.addEventListener('input', () => { placeEditor(); redraw(); });
-    ta.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { commitEditor(); } });
+    ta.addEventListener('keydown', e => { if (hot(e)) return; e.stopPropagation(); if (e.key === 'Escape') { commitEditor(); } });
     ta.addEventListener('blur', () => { if (editing) commitEditor(); });
     const topHit = p => { for (let i = D.texts.length - 1; i >= 0; i--) { const t = D.texts[i]; if (BM.hit(t, metr(t), p.x, p.y, 8)) return t; } return null; };
 
@@ -5457,7 +5471,7 @@ window.LifeBoardCss = `
       if (e.button !== undefined && e.button !== 0) return; e.preventDefault(); const p = pt(e);
       if (editing) commitEditor();
       try { cv.setPointerCapture(e.pointerId); } catch (x) { /* не критично */ }
-      if (tool === 'pen') { snap(); pts = []; drag = { k: 'pen' }; penTo(p); redraw(); return; }
+      if (tool === 'pen' || tool === 'line') { snap(); pts = [p]; drag = { k: 'pen', line: tool === 'line', a: p, b: p, base: undo[undo.length - 1].ink }; strokeNow(e.shiftKey); redraw(); return; }
       if (tool === 'eraser') { snap(); drag = { k: 'erase', last: p }; eraseAt(p, null); redraw(); return; }
       /* текст / выбор */
       const cur = curText();
@@ -5469,13 +5483,13 @@ window.LifeBoardCss = `
         D.color = D.color; syncBar(); snap(); drag = { k: 'move', t, dx: p.x - t.x, dy: p.y - t.y, moved: false }; redraw(); return;
       }
       lastClick = { t: 0, id: null }; sel = null;
-      const t2 = { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), x: p.x, y: p.y - D.tsize * 0.6, text: '', size: D.tsize, font: D.font, color: D.color, rot: 0 };
+      const t2 = { alpha: D.alpha, id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), x: p.x, y: p.y - D.tsize * 0.6, text: '', size: D.tsize, font: D.font, color: D.color, rot: 0 };
       D.texts.push(t2); openEditor(t2, true);
     });
     cv.addEventListener('pointermove', e => {
       const p = pt(e); hov = p;
       if (drag) {
-        if (drag.k === 'pen') penTo(p);
+        if (drag.k === 'pen') { pts.push(p); drag.b = p; strokeNow(e.shiftKey); }
         else if (drag.k === 'erase') { eraseAt(p, drag.last); drag.last = p; }
         else if (drag.k === 'move') { drag.t.x = p.x - drag.dx; drag.t.y = p.y - drag.dy; drag.moved = true; }
         else if (drag.k === 'rot') { const m = metr(drag.t), c = BM.toWorld(drag.t, m, 0, 0); let a = Math.atan2(p.y - c.y, p.x - c.x) + Math.PI / 2; if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); drag.t.rot = a; }
@@ -5489,7 +5503,7 @@ window.LifeBoardCss = `
 
     /* ---------- органы управления ---------- */
     el.addEventListener('click', async e => {
-      const tb = e.target.closest('.bd-tool'); if (tb) { commitEditor(); tool = tb.dataset.tool; if (tool !== 'text') sel = null; askClear = false; syncBar(); redraw(); return; }
+      const tb = e.target.closest('.bd-tool'); if (tb) { setTool(tb.dataset.tool); tb.blur(); return; }
       const sw = e.target.closest('.bd-sw'); if (sw) { setColor(sw.dataset.color); return; }
       const act = e.target.closest('[data-act]'); if (!act) return; const a = act.dataset.act;
       if (a === 'undo') { doUndo(); return; }
@@ -5498,15 +5512,33 @@ window.LifeBoardCss = `
       if (a === 'load') { await loadImage(act.dataset.id); return; }
       if (a === 'del') { const id = act.dataset.id; if (askDel !== id) { askDel = id; renderGallery(); setTimeout(() => { if (askDel === id) { askDel = null; if (alive) renderGallery(); } }, 4000); return; } askDel = null; const r = await S.remove(id); say(r.ok ? 'Картинка удалена из списка.' : r.msg); renderGallery(); }
     });
+    function setTool(n) { commitEditor(); tool = n; if (tool !== 'text') sel = null; askClear = false; syncBar(); redraw(); }
     function setColor(c) { const t = curText(); if (t) { t.color = c; D.dirty = true; } if (tool !== 'eraser') D.color = c; syncBar(); if (editing) placeEditor(); redraw(); }
     el.addEventListener('input', e => {
       const f = e.target.dataset && e.target.dataset.f; if (!f) return; const v = e.target.value, t = curText();
       if (f === 'color') setColor(v);
+      else if (f === 'alpha') { const n = Math.min(100, Math.max(10, +v)) / 100; if (t) { t.alpha = n; D.dirty = true; } else D.alpha = n; $('.bd-al').textContent = Math.round(n * 100) + '%'; redraw(); }
       else if (f === 'size') { const n = +v; if (t) { t.size = n; D.dirty = true; if (editing) placeEditor(); } else if (tool === 'eraser') D.eraser = n; else if (tool === 'text') D.tsize = n; else D.pen = n; $('.bd-sz').textContent = n; redraw(); }
       else if (f === 'font') { if (t) { t.font = v; D.dirty = true; if (editing) placeEditor(); } D.font = v; redraw(); }
     });
+    /* быстрые клавиши (по коду клавиши — работают и в русской раскладке) */
+    function cycleColor(back) { const t = curText(), cur = String(t ? t.color : D.color).toLowerCase(), i = BM.COLORS.findIndex(c => c === cur), n = BM.COLORS.length; if (tool === 'eraser') setTool('pen'); setColor(BM.COLORS[((i < 0 ? (back ? 0 : -1) : i) + (back ? -1 : 1) + n) % n]); }
+    function cycleVariant(back) {
+      if (tool === 'pen' || tool === 'line') { setTool(tool === 'pen' ? 'line' : 'pen'); say(tool === 'line' ? 'Линия' : 'Перо', 1500); return; }
+      if (tool === 'text') { const t = curText(), cur = t ? t.font : D.font, n = BM.FONTS.length, i = Math.max(0, BM.FONTS.findIndex(f => f.id === cur)), f = BM.FONTS[(i + (back ? -1 : 1) + n) % n].id; if (t) { t.font = f; D.dirty = true; if (editing) placeEditor(); } D.font = f; syncBar(); redraw(); say('Шрифт: ' + BM.FONTS.find(x => x.id === f).label, 1500); }
+    }
+    function hot(e) {
+      const k = e.code, ctl = e.ctrlKey || e.metaKey;
+      if (ctl && !e.altKey && ['KeyT', 'KeyL', 'KeyE', 'KeyP', 'KeyS'].includes(k)) {
+        e.preventDefault(); e.stopPropagation(); if (e.repeat) return true;
+        if (k === 'KeyS') cycleColor(e.shiftKey); else setTool({ KeyT: 'text', KeyL: 'line', KeyE: 'eraser', KeyP: 'pen' }[k]);
+        return true;
+      }
+      return false;
+    }
     const onKey = e => {
-      if (!alive) return; const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      if (!alive) return; if (hot(e)) return; const ae = document.activeElement; if (ae && (/^(TEXTAREA|SELECT)$/.test(ae.tagName) || (ae.tagName === 'INPUT' && !/^(range|color)$/.test(ae.type)))) return;
+      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) { e.preventDefault(); cycleVariant(e.shiftKey); return; }
       if ((e.ctrlKey || e.metaKey) && /^[zя]$/i.test(e.key)) { e.preventDefault(); doUndo(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); snap(); D.texts = D.texts.filter(t => t.id !== sel); sel = null; syncBar(); redraw(); return; }
       if (e.key === 'Escape') { sel = null; syncBar(); redraw(); }
