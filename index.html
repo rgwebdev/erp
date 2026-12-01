@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D132_M39_S27";</script>
+<script>window.LIFE_BUILD = "D133_M39_S27";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -367,10 +367,10 @@
 .th-app{--line:var(--ui-line);font:inherit;color:var(--ui-text);padding:0;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:920px}
 .th-app>*{margin:0!important}
 .th-app *{box-sizing:border-box}.th-app button{font:inherit;color:inherit;cursor:pointer}
-.th-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.th-card{display:flex;flex-direction:column}.th-card>*{margin:0}.th-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .th-btn{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:5px 10px}.th-btn:hover{background:var(--ui-soft)}
 .th-btn.primary{background:var(--ui-main);border-color:var(--ui-text);color:var(--ui-on-main)}
-.th-sum{flex:1;min-width:180px;font-variant-numeric:tabular-nums}
+.th-sum{flex:1;min-width:150px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;justify-content:center;font-size:11.5px;line-height:1.15;opacity:.5;white-space:nowrap}
 .th-sync{font-size:12px;opacity:.75}.th-sync.warn{color:var(--ui-bad);opacity:1;cursor:pointer;text-decoration:underline}
 .th-note{background:var(--ui-soft);border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:13px}
 .th-empty{padding:40px 20px;text-align:center;opacity:.8}
@@ -411,13 +411,13 @@
     const offs = [];
 
     if (!document.getElementById('th-css')) { const s = document.createElement('style'); s.id = 'th-css'; s.textContent = CSS; document.head.appendChild(s); }
-    el.innerHTML = `<div class="th-app">
+    el.innerHTML = `<div class="th-app"><section class="ui-card th-card">
       <div class="th-bar">
         <button class="th-btn primary" data-act="g-new">+ Группа</button><button class="th-btn primary" data-act="t-new">+ Вещица</button>
         <button class="th-btn" data-act="f-status"></button><button class="th-btn" data-act="f-review"></button>
         <button class="th-btn" data-act="expand"></button><button class="th-btn" data-act="cur" title="Показывать суммы в тенге или в долларах"></button>
         <span class="th-sum"></span><span class="th-sync"></span></div>
-      <div class="th-note" hidden></div><div class="th-list"></div></div>`;
+      <div class="th-note" hidden></div><div class="th-list"></div></section></div>`;
     const root = el.firstElementChild, $ = s => root.querySelector(s);
     const uiSave = () => store.set(UI_KEY, ui);
 
@@ -490,7 +490,7 @@
           : ((groups.length || things.length) ? '<div class="th-empty">Нет вещиц под выбранные фильтры.</div>' : '<div class="th-empty">Список пуст.<br>Нажмите «+ Группа» или «+ Вещица».</div>');
       }
       const r = sums(null);
-      $('.th-sum').textContent = state === 'ready' ? `есть ${r.nh}: ${money(r.have)} · купить ${r.nb}: ${money(r.buy)}` : '';
+      $('.th-sum').innerHTML = state === 'ready' ? `<span>есть ${r.nh}: ${money(r.have)}</span><span>купить ${r.nb}: ${money(r.buy)}</span>` : '';
       $('[data-act="f-status"]').textContent = STATUS[ui.ths];
       $('[data-act="f-review"]').textContent = REVIEW[ui.thr];
       $('[data-act="expand"]').textContent = groups.some(g => !isCol(g)) ? 'Свернуть всё' : 'Развернуть всё';
