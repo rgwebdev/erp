@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D136_M39_S28";</script>
+<script>window.LIFE_BUILD = "D137_M39_S28";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5999,7 +5999,7 @@ window.LifeLibCss = `
     if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
     const root = document.createElement('div'); el.appendChild(root);
     let alive = true, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
-    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trk: {} }, core.store.get(UIK, null) || {}); if (!ui.trk || typeof ui.trk !== 'object') ui.trk = {};
+    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trkG: null }, core.store.get(UIK, null) || {});
     const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
 
     /* ---------------- полка ---------------- */
@@ -6067,7 +6067,7 @@ window.LifeLibCss = `
       root.innerHTML = `<div class="lb-app" data-view="reader"><div class="lb-rd" data-theme="${ui.theme}" data-ff="${ui.ff}" ${rdVars()}>
         <div class="lb-rt"><button type="button" class="lb-btn sm" data-act="back">← Библиотека</button><div class="lb-rtt">${esc(b.title)}<small>${esc(b.author || '')}</small></div><span class="lb-pc" data-pc></span>
           <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button>
-          <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm ${ui.trk[b.id] ? 'on' : ''}" data-act="trk" data-trkbtn title="Трек: каждая прочитанная страница прибавляется в выбранный трек">${ui.trk[b.id] ? 'Трек: ' + esc(ui.trk[b.id].name) : 'Трек'}</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button><span class="lb-tm" data-tm title="Время чтения. Идёт, пока книга открыта и окно в фокусе. Сессия дольше 20 секунд записывается в таймер «Библиотека»">0:00</span></div>
+          <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm ${ui.trkG ? 'on' : ''}" data-act="trk" data-trkbtn title="Трек чтения: каждая прочитанная страница прибавляется в него">${ui.trkG ? 'Трек: ' + esc(ui.trkG.name) : 'Трек'}</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button><span class="lb-tm" data-tm title="Время чтения. Идёт, пока книга открыта и окно в фокусе. Сессия дольше 20 секунд записывается в таймер «Библиотека»">0:00</span></div>
         <div class="lb-prog"><i style="width:0"></i></div>
         <div class="lb-body"><div class="lb-scroll ${ui.mode === 'page' ? 'paged' : ''}" tabindex="0"><div class="lb-text"><div class="lb-cols"></div></div><div class="lb-pgbar"><button type="button" data-act="pg-" aria-label="Назад">‹</button><span data-pgn></span><button type="button" data-act="pg+" aria-label="Вперёд">›</button></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
         <div class="lb-dr" hidden></div></div></div></div>`;
@@ -6179,23 +6179,36 @@ window.LifeLibCss = `
     }
     /* страницы: одна запись трека на сессию чтения, обновляется по мере переворотов */
     function countFlip() {
-      if (!tm || !rd || !ui.trk[rd.id]) return; const key = posKey(); if (key <= tm.maxKey) return; tm.maxKey = key;
+      if (!tm || !rd || !ui.trkG) return; const key = posKey(); if (key <= tm.maxKey) return; tm.maxKey = key;
       if (Date.now() - tm.start < 30000) return;
-      if (tm.trk && tm.trk.id !== ui.trk[rd.id].id) { flushTrk(tm, true); tm.pages = 0; tm.seq++; }
-      tm.trk = ui.trk[rd.id]; tm.pages++; clearTimeout(trkT); trkT = setTimeout(() => flushTrk(tm, false), 2000);
+      if (tm.trk && tm.trk.id !== ui.trkG.id) { flushTrk(tm, true); tm.pages = 0; tm.seq++; }
+      tm.trk = ui.trkG; tm.pages++; clearTimeout(trkT); trkT = setTimeout(() => flushTrk(tm, false), 2000);
     }
     function flushTrk(t, fin) {
       clearTimeout(trkT); if (!t || !t.pages || !t.trk) return;
       const id = 'te_' + t.id.replace(/-/g, '').slice(0, 10) + t.seq, row = { id, track_id: t.trk.id, day: dayOf(Date.now()), value: t.pages, updated_at: core.now(), deleted_at: null };
       core.commit({ writes: [{ table: 'track_entries', rows: [row] }], journal: fin ? [{ op: 'create', module: 'tracks', entity_kind: 'cell', entity_id: t.trk.id + '@' + row.day, summary: '«' + t.trk.name + '» ' + row.day + ': +' + t.pages + ' стр. (чтение «' + t.title + '»)' }] : [] });
     }
+    const TRK_ID = 'modules.library.track';
+    async function loadTrkSel() {
+      try {
+        const r = await core.select('app_settings', { filters: ['id=eq.' + TRK_ID] }), x = r[0];
+        ui.trkG = x && !x.deleted_at && x.value && x.value.id ? { id: x.value.id, name: x.value.name || '' } : null; saveUi();
+        const b = $r('[data-trkbtn]'); if (b) { b.textContent = ui.trkG ? 'Трек: ' + ui.trkG.name : 'Трек'; b.classList.toggle('on', !!ui.trkG); }
+      } catch (e) { /* нет связи: остаётся копия на этом устройстве */ }
+    }
+    function saveTrkSel() {
+      const now = isoOf(Date.now()), v = ui.trkG;
+      core.commit({ writes: [{ table: 'app_settings', rows: [{ id: TRK_ID, scope: 'modules', key: 'library.track', value: v || {}, created_at: now, updated_at: core.now(), deleted_at: v ? null : core.now() }] }],
+        journal: [{ op: 'change', module: 'library', entity_kind: 'setting', entity_id: TRK_ID, summary: v ? 'Библиотека: трек чтения — «' + v.name + '»' : 'Библиотека: трек чтения отключён' }] });
+    }
     async function loadTracks() {
       try { const r = await core.select('tracks', { filters: ['deleted_at=is.null'], columns: 'id,name,kind,status,unit,sort_order' }); trkList = r.filter(x => x.kind === 'habit' && x.status !== 'off').sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); }
       catch (e) { trkList = null; }
     }
     function trkHtml() {
-      const cur = ui.trk[rd.id], list = trkList;
-      return '<div class="lb-trk"><h4>Трек для этой книги</h4>' + (list === null ? '<small>Не удалось загрузить список треков.</small>' : (list.length ? '' : '<small>Нет подходящих треков. Денежные не предлагаются. Создайте трек, например «Чтение».</small>')) +
+      const cur = ui.trkG, list = trkList;
+      return '<div class="lb-trk"><h4>Трек чтения (общий для всех книг)</h4>' + (list === null ? '<small>Не удалось загрузить список треков.</small>' : (list.length ? '' : '<small>Нет подходящих треков. Денежные не предлагаются. Создайте трек, например «Чтение».</small>')) +
         (list || []).map(x => `<button type="button" data-trkpick="${esc(x.id)}" class="${cur && cur.id === x.id ? 'on' : ''}">${esc(x.name)}${x.unit ? ' <small>(' + esc(x.unit) + ')</small>' : ''}</button>`).join('') +
         (cur ? '<button type="button" data-trkpick="">Не вести трек</button>' : '') +
         '<small>' + (paged() ? 'Каждая страница, перевёрнутая вперёд после 30 секунд в книге, прибавляется в трек. Повторные заходы на ту же страницу не считаются.' : 'Страницы считаются только в постраничном режиме (настройки Aa → Вид).') + '</small></div>';
@@ -6208,7 +6221,7 @@ window.LifeLibCss = `
     function pickTrk(id) {
       if (!rd) return; const x = id && (trkList || []).find(r => r.id === id);
       if (tm) { flushTrk(tm, true); tm.pages = 0; tm.seq++; tm.trk = null; }
-      if (x) ui.trk[rd.id] = { id: x.id, name: x.name }; else delete ui.trk[rd.id]; saveUi();
+      ui.trkG = x ? { id: x.id, name: x.name } : null; saveUi(); saveTrkSel();
       const b = $r('[data-trkbtn]'); if (b) { b.textContent = x ? 'Трек: ' + x.name : 'Трек'; b.classList.toggle('on', !!x); } const w = $r('.lb-trk'); if (w) w.remove();
     }
     function drawerHtml() {
@@ -6289,7 +6302,7 @@ window.LifeLibCss = `
     window.addEventListener('blur', onFocus); window.addEventListener('focus', onFocus); window.addEventListener('pagehide', onFocus); window.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onFocus);
     root.addEventListener('load', () => { clearTimeout(rsT); rsT = setTimeout(relayout, 100); }, true);
     tmTick = setInterval(() => { if (alive) tmSync(); }, 1000);
-    paintShelf(); S.load();
+    loadTrkSel(); paintShelf(); S.load();
     return {
       unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
     };
