@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D138_M40_S29";</script>
+<script>window.LIFE_BUILD = "D139_M40_S29";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -7907,10 +7907,10 @@ window.LifeSettingsCss = `
     function paint() {
       if (!alive || !host.isConnected) return;
       const list = rows.map(r => { const st = status(r);
-        return `<div class="se-li ${st.k === 'live' ? '' : 'off'}"><span class="n"><b style="letter-spacing:1px">${esc(r.code)}</b>${r.note ? ' — ' + esc(r.note) : ''}<small>${st.t}</small></span>
-          ${st.k === 'live' ? `<span class="mv"><button type="button" class="ui-btn sm" data-copy="${esc(linkOf(r.code))}">Ссылка</button><button type="button" class="ui-btn sm" data-copy="${esc(r.code)}">Код</button><button type="button" class="ui-btn sm" data-revoke="${esc(r.code)}">Отозвать</button></span>` : ''}</div>`; }).join('');
+        return `<div class="se-li ${st.k === 'live' ? '' : 'off'}"><span class="n" style="min-width:140px"><b style="letter-spacing:1px">${esc(r.code)}</b>${r.note ? ' — ' + esc(r.note) : ''}<small>${st.t}</small></span>
+          ${st.k === 'live' ? `<span class="mv" style="flex:none;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="ui-btn sm" style="width:auto;padding:3px 10px;white-space:nowrap" data-copy="${esc(linkOf(r.code))}">Ссылка</button><button type="button" class="ui-btn sm" style="width:auto;padding:3px 10px;white-space:nowrap" data-copy="${esc(r.code)}">Код</button><button type="button" class="ui-btn sm" style="width:auto;padding:3px 10px;white-space:nowrap" data-revoke="${esc(r.code)}">Отозвать</button></span>` : ''}</div>`; }).join('');
       host.innerHTML = `<h2>Приглашения</h2><div class="ui-mut">Зарегистрироваться можно только с вашим кодом. Код одноразовый и действует ограниченное время. Отправьте человеку ссылку или код сами.</div>
-        <div class="se-row"><label>Кому<small>Пометка для себя, например имя</small></label><div class="v"><input class="ui-in" data-note maxlength="60" value="${esc(note)}" placeholder="Мама"></div></div>
+        <div class="se-row"><label>Кому<small>Пометка для себя, например имя</small></label><div class="v"><input class="ui-in" data-note maxlength="60" value="${esc(note)}" placeholder="Имя или пометка"></div></div>
         <div class="se-row"><label>Срок действия</label><div class="v"><select class="ui-in" data-days>${DAYS.map(d => `<option value="${d[0]}" ${d[0] === days ? 'selected' : ''}>${d[1]}</option>`).join('')}</select><button type="button" class="ui-btn" data-new>Создать приглашение</button></div></div>
         ${fresh ? `<div class="se-row" style="background:var(--ui-soft,rgba(0,0,0,.04));border-radius:8px;padding:8px"><label>Новое приглашение<small>Покажите или отправьте человеку</small></label><div class="v" style="flex-wrap:wrap"><b style="letter-spacing:1px;font-size:16px">${esc(fresh)}</b><button type="button" class="ui-btn sm" data-copy="${esc(linkOf(fresh))}">Копировать ссылку</button><button type="button" class="ui-btn sm" data-copy="${esc(fresh)}">Копировать код</button></div></div>` : ''}
         ${msg ? `<div class="ui-mut" style="color:${msgBad ? 'var(--ui-bad,#b3261e)' : 'inherit'}">${esc(msg)}</div>` : ''}
