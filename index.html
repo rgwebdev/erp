@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D134_M39_S27";</script>
+<script>window.LIFE_BUILD = "D135_M39_S28";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2063,6 +2063,7 @@
     { id: 'time', title: 'Время', rail: 'Время', icon: 'clock' },
     { id: 'diary', title: 'Дневник', rail: 'Дневник', icon: 'book' },
     { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board' },
+    { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
   const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
@@ -5673,6 +5674,490 @@ window.LifeBoardCss = `
 
 </script>
 <script>
+/* ---- modules/library-model.js ---- */
+/* «Библиотека»: чистые функции — чтение FB2 (в том числе .fb2.zip и старые кодировки), сжатие, главы, поиск, проценты.
+   window.LifeLibModel. Без сети и без экрана (нужны только DOMParser, TextDecoder, Compression/DecompressionStream браузера). */
+(function (global) {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------- байты, base64, gzip, zip ---------- */
+  function toB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  function fromB64(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  async function pipe(bytes, stream) { const r = new Response(new Blob([bytes]).stream().pipeThrough(stream)); return new Uint8Array(await r.arrayBuffer()); }
+  const gzip = bytes => pipe(bytes, new CompressionStream('gzip'));
+  const gunzip = bytes => pipe(bytes, new DecompressionStream('gzip'));
+  /* первый файл из zip: через центральный каталог (работает и с «дескриптором данных») */
+  async function unzipFirst(b) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength); let e = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('Не похоже на zip-архив');
+    let p = dv.getUint32(e + 16, true);
+    for (let n = dv.getUint16(e + 10, true); n > 0; n--) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Повреждён zip');
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nlen)); p += 46 + nlen + xlen + clen;
+      if (/\/$/.test(name) || !/\.(fb2|xml)$/i.test(name)) continue;
+      const ds = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true), data = b.subarray(ds, ds + csize);
+      if (method === 0) return data; if (method === 8) return pipe(data, new DecompressionStream('deflate-raw'));
+      throw new Error('Неподдерживаемое сжатие в zip');
+    }
+    throw new Error('В архиве нет файла FB2');
+  }
+  /* байты файла → текст XML с учётом кодировки из заголовка (windows-1251 и т. п.) */
+  function decodeXml(bytes) {
+    let enc = 'utf-8', off = 0;
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) off = 3;
+    else if (bytes[0] === 0xFF && bytes[1] === 0xFE) enc = 'utf-16le'; else if (bytes[0] === 0xFE && bytes[1] === 0xFF) enc = 'utf-16be';
+    else { const head = new TextDecoder('latin1').decode(bytes.subarray(0, 300)), m = /encoding\s*=\s*["']([\w.-]+)["']/i.exec(head); if (m) enc = m[1].toLowerCase(); }
+    let td; try { td = new TextDecoder(enc); } catch (e) { td = new TextDecoder('utf-8'); }
+    return td.decode(off ? bytes.subarray(off) : bytes);
+  }
+  /* файл (байты) → байты FB2-XML: распаковывает zip, если нужно */
+  async function fb2Bytes(bytes) { return bytes[0] === 0x50 && bytes[1] === 0x4B ? unzipFirst(bytes) : bytes; }
+
+  /* ---------- разбор FB2 ---------- */
+  const kids = (el, name) => el ? Array.prototype.filter.call(el.children, c => c.localName === name) : [];
+  const kid = (el, name) => kids(el, name)[0] || null;
+  const txt = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
+  const hrefOf = el => { const a = Array.prototype.find.call(el.attributes, x => x.localName === 'href'); return a ? a.value : ''; };
+  function parse(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('Файл не читается как FB2 (повреждён XML)');
+    const root = doc.documentElement; if (!root || root.localName !== 'FictionBook') throw new Error('Это не FB2: нет корня FictionBook');
+    const ti = kid(kid(root, 'description'), 'title-info');
+    const authors = kids(ti, 'author').map(a => ['first-name', 'middle-name', 'last-name'].map(n => txt(kid(a, n))).filter(Boolean).join(' ') || txt(kid(a, 'nickname'))).filter(Boolean);
+    const cp = kid(kid(ti, 'coverpage'), 'image');
+    const bin = {}; kids(root, 'binary').forEach(b => { const id = b.getAttribute('id'); if (id) bin[id] = { type: b.getAttribute('content-type') || 'image/jpeg', el: b }; });
+    const bodies = kids(root, 'body'), main = bodies.find(b => b.getAttribute('name') !== 'notes') || bodies[0], notesBody = bodies.find(b => b.getAttribute('name') === 'notes');
+    if (!main) throw new Error('В книге нет текста (нет body)');
+    const notes = {}; if (notesBody) Array.prototype.forEach.call(notesBody.getElementsByTagName('*'), s => { if (s.localName === 'section' && s.getAttribute('id')) notes[s.getAttribute('id')] = kids(s, 'p').map(txt).join(' ') || txt(s); });
+    const secs = kids(main, 'section'), chapters = [];
+    const head = { title: txt(kid(main, 'title')), el: main, pre: true };
+    if (secs.length) {
+      if (kid(main, 'epigraph') || kid(main, 'image')) chapters.push({ title: head.title || 'Начало', el: main, pre: true });
+      secs.forEach((s, i) => chapters.push({ title: txt(kid(s, 'title')) || ('Глава ' + (chapters.length + 1)), el: s }));
+    } else chapters.push({ title: txt(kid(ti, 'book-title')) || 'Текст', el: main, whole: true });
+    chapters.forEach(c => { c.chars = txt(c.el).length; });
+    return { meta: { title: txt(kid(ti, 'book-title')), author: authors.join(', '), lang: txt(kid(ti, 'lang')), annotation: txt(kid(ti, 'annotation')).slice(0, 2000), coverId: cp ? hrefOf(cp).replace(/^#/, '') : '' },
+      chapters, bin, notes, chars: chapters.reduce((a, c) => a + c.chars, 0) };
+  }
+  function imgUrl(book, id) { const b = book.bin[id]; return b ? 'data:' + b.type + ';base64,' + b.el.textContent.replace(/\s+/g, '') : ''; }
+
+  /* ---------- отрисовка главы в HTML ---------- */
+  /* → {html, blocks: [текст каждого абзаца по порядку]}; data-i у абзаца = его номер (по нему хранится место чтения и работает поиск) */
+  function render(book, ci, o) {
+    o = o || {}; const ch = book.chapters[ci], blocks = []; let depth = 0;
+    const img = (el, cls) => { const id = hrefOf(el).replace(/^#/, ''), u = o.noImages ? '' : imgUrl(book, id); return u ? '<img class="' + cls + '" ' + `${'src'}="` + u + '" alt="">' : ''; };
+    function inl(n) {
+      let h = '';
+      n.childNodes.forEach(c => {
+        if (c.nodeType === 3) { h += esc(c.nodeValue); return; } if (c.nodeType !== 1) return;
+        const k = c.localName, inner = () => inl(c);
+        if (k === 'strong') h += '<b>' + inner() + '</b>'; else if (k === 'emphasis') h += '<i>' + inner() + '</i>'; else if (k === 'strikethrough') h += '<s>' + inner() + '</s>';
+        else if (k === 'sub' || k === 'sup' || k === 'code') h += '<' + k + '>' + inner() + '</' + k + '>';
+        else if (k === 'a') { const hr = hrefOf(c); h += hr.charAt(0) === '#' ? '<a class="lb-nl" data-note="' + esc(hr.slice(1)) + '">' + inner() + '</a>' : '<span class="lb-ext">' + inner() + '</span>'; }
+        else if (k === 'image') h += img(c, 'lb-inimg'); else h += inner();
+      });
+      return h;
+    }
+    const para = (el, cls) => { const i = blocks.length; blocks.push(txt(el)); return '<p' + (cls ? ' class="' + cls + '"' : '') + ' data-i="' + i + '">' + inl(el) + '</p>'; };
+    function blk(el) {
+      let h = '';
+      Array.prototype.forEach.call(el.children, c => {
+        const k = c.localName;
+        if (k === 'section') { depth++; h += '<section class="lb-s">' + blk(c) + '</section>'; depth--; }
+        else if (k === 'title') { const i = blocks.length; blocks.push(txt(c)); const lv = Math.min(5, 2 + depth); h += '<h' + lv + ' class="lb-t" data-i="' + i + '">' + Array.prototype.map.call(c.children, p => inl(p)).join('<br>') + '</h' + lv + '>'; }
+        else if (k === 'p') h += para(c); else if (k === 'subtitle') h += para(c, 'lb-sub'); else if (k === 'text-author') h += para(c, 'lb-ta');
+        else if (k === 'empty-line') h += '<div class="lb-el"></div>';
+        else if (k === 'image') h += '<figure class="lb-fig">' + img(c, 'lb-blimg') + '</figure>';
+        else if (k === 'epigraph') h += '<blockquote class="lb-ep">' + blk(c) + '</blockquote>'; else if (k === 'cite') h += '<blockquote class="lb-cite">' + blk(c) + '</blockquote>';
+        else if (k === 'poem') h += '<div class="lb-poem">' + blk(c) + '</div>'; else if (k === 'stanza') h += '<div class="lb-st">' + blk(c) + '</div>'; else if (k === 'v') h += para(c, 'lb-v');
+        else if (k === 'table') h += '<table class="lb-tb">' + Array.prototype.map.call(c.querySelectorAll('tr'), r => '<tr>' + Array.prototype.map.call(r.children, d => '<' + d.localName + '>' + inl(d) + '</' + d.localName + '>').join('') + '</tr>').join('') + '</table>';
+      });
+      return h;
+    }
+    let html;
+    if (ch.pre) { const m = ch.el; html = ['title', 'epigraph', 'image'].map(n => kids(m, n)).reduce((a, l) => a.concat(l), []).map(c => { const w = { localName: 'x', children: [c] }; return blk(w); }).join(''); }
+    else if (ch.whole) html = blk(ch.el); else { html = '<section class="lb-s">' + blk(ch.el) + '</section>'; }
+    return { html, blocks };
+  }
+
+  /* ---------- проценты, поиск ---------- */
+  function percentAt(book, ci, pi, n) {
+    if (!book.chars) return 0; let before = 0; for (let i = 0; i < ci; i++) before += book.chapters[i].chars;
+    const frac = n > 1 ? Math.min(1, pi / n) : 0; return Math.min(100, Math.round(((before + frac * book.chapters[ci].chars) / book.chars) * 1000) / 10);
+  }
+  function search(book, q, limit) {
+    q = String(q || '').trim().toLowerCase(); if (q.length < 2) return []; const out = []; limit = limit || 200;
+    for (let ci = 0; ci < book.chapters.length && out.length < limit; ci++) {
+      const bl = render(book, ci, { noImages: true }).blocks;
+      for (let pi = 0; pi < bl.length && out.length < limit; pi++) {
+        const t = bl[pi], k = t.toLowerCase().indexOf(q); if (k < 0) continue;
+        const a = Math.max(0, k - 40), b = Math.min(t.length, k + q.length + 60); out.push({ ch: ci, pi, pre: (a > 0 ? '…' : '') + t.slice(a, k), hit: t.slice(k, k + q.length), post: t.slice(k + q.length, b) + (b < t.length ? '…' : '') });
+      }
+    }
+    return out;
+  }
+  /* обложка → маленькое превью JPEG (data-URL); без обложки или при сбое — пустая строка */
+  async function thumb(book) {
+    try {
+      const u = imgUrl(book, book.meta.coverId); if (!u) return '';
+      const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = u; });
+      const k = Math.min(1, 160 / im.width, 240 / im.height), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.72);
+    } catch (e) { return ''; }
+  }
+  /* файл → всё, что нужно для записи в базу: {meta, gz64, bytes, chars, chapters, cover} */
+  async function importFile(bytes) {
+    const xmlBytes = await fb2Bytes(bytes), book = parse(decodeXml(xmlBytes)), gz = await gzip(xmlBytes);
+    return { book, row: { title: book.meta.title || 'Без названия', author: book.meta.author, lang: book.meta.lang, annotation: book.meta.annotation, cover: await thumb(book), bytes: gz.length, chars: book.chars, chapters: book.chapters.length }, gz64: toB64(gz) };
+  }
+  async function openStored(gz64) { return parse(decodeXml(await gunzip(fromB64(gz64)))); }
+
+  global.LifeLibModel = { esc, toB64, fromB64, gzip, gunzip, unzipFirst, decodeXml, fb2Bytes, parse, render, percentAt, search, thumb, importFile, openStored, imgUrl };
+})(window);
+
+</script>
+<script>
+/* ---- modules/library-css.js ---- */
+/* «Библиотека»: стили (общий стиль интерфейса, светлая и тёмная тема; читалка со своими тремя темами). window.LifeLibCss */
+window.LifeLibCss = `
+.lb-app{--line:var(--ui-line);color:var(--ui-text);font:inherit;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:1100px;position:relative}
+.lb-app *{box-sizing:border-box}.lb-app button{font:inherit;color:inherit;cursor:pointer}
+.lb-card{display:flex;flex-direction:column;gap:var(--ui-gap)}.lb-card>*{margin:0!important}
+.lb-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lb-btn{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 12px}.lb-btn:hover:not(:disabled){background:var(--ui-soft)}.lb-btn:disabled{opacity:.45;cursor:default}
+.lb-btn.primary{background:var(--ui-main);border-color:var(--ui-main);color:var(--ui-on-main,#fff)}.lb-btn.sm{font-size:12px;padding:3px 9px}.lb-btn.warn{background:var(--ui-bad);border-color:var(--ui-bad);color:#fff}
+.lb-note{font-size:12px;color:var(--ui-mut);flex:1;min-width:140px}.lb-note.warn{color:var(--ui-bad)}
+.lb-keys{position:absolute;right:0;top:-24px;height:16px;line-height:16px;font-size:12px;color:var(--ui-mut);white-space:nowrap}
+.lb-h{font-weight:700;font-size:15px;margin:6px 0 2px}.lb-h small{font-weight:400;color:var(--ui-mut);margin-left:6px}
+.lb-shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.lb-book{display:flex;gap:12px;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:10px;padding:10px;min-width:0}
+.lb-cov{flex:0 0 78px;height:112px;border-radius:5px;background:var(--ui-soft);object-fit:cover;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;color:var(--ui-mut);border:1px solid var(--ui-line);overflow:hidden}
+.lb-bi{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lb-bt{font-weight:700;line-height:1.2;overflow-wrap:anywhere;cursor:pointer}.lb-bt:hover{text-decoration:underline}
+.lb-ba{font-size:12px;color:var(--ui-mut);overflow-wrap:anywhere}.lb-own{font-size:11px;border:1px solid var(--ui-line);border-radius:8px;padding:0 6px;align-self:flex-start;color:var(--ui-mut)}
+.lb-bar2{height:5px;border-radius:3px;background:var(--ui-soft);overflow:hidden;margin-top:auto}.lb-bar2 i{display:block;height:100%;background:var(--ui-main)}.lb-pc{font-size:11px;color:var(--ui-mut)}
+.lb-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.lb-drop{border:2px dashed var(--ui-line);border-radius:10px;padding:14px;text-align:center;color:var(--ui-mut);font-size:13px}.lb-app.dragging .lb-drop{border-color:var(--ui-main);background:var(--ui-soft)}
+.lb-empty{padding:26px;text-align:center;color:var(--ui-mut)}
+.lb-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.lb-box{background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line,#ccc);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:min(92vw,460px);box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.lb-box h3{margin:0;font-size:16px}.lb-chk{display:flex;gap:8px;align-items:center;padding:4px 0}.lb-row{display:flex;gap:8px;justify-content:flex-end}
+/* читалка */
+.lb-rd{--bg:#fffefb;--fg:#222;--mut:#777;--ln:#e3dfd3;--fs:19px;--lh:1.6;--w:720px;--ff:Georgia,'Times New Roman',serif;display:flex;flex-direction:column;border:1px solid var(--ui-line);border-radius:var(--ui-r,10px);overflow:hidden;background:var(--bg);color:var(--fg);box-shadow:var(--ui-shadow)}
+.lb-rd[data-theme=sepia]{--bg:#f4ecd8;--fg:#3b2f1e;--mut:#8a7a5c;--ln:#dccfae}.lb-rd[data-theme=dark]{--bg:#1c1d20;--fg:#d6d6d2;--mut:#8b8b86;--ln:#33353a}
+.lb-rd[data-ff=sans]{--ff:system-ui,'Segoe UI',Roboto,Arial,sans-serif}
+.lb-rt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--bg)}
+.lb-rt .lb-btn{background:transparent;border-color:var(--ln);color:var(--fg)}.lb-rt .lb-btn:hover:not(:disabled){background:var(--ln)}.lb-rt .lb-btn.on{background:var(--ln)}
+.lb-rtt{flex:1;min-width:120px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lb-rtt small{font-weight:400;color:var(--mut);margin-left:8px}
+.lb-body{display:flex;min-height:0;height:calc(100vh - 210px);min-height:420px;position:relative}
+.lb-scroll{flex:1;overflow:auto;padding:18px 20px 60px;scroll-behavior:auto}
+.lb-text{max-width:var(--w);margin:0 auto;font:var(--fs)/var(--lh) var(--ff);hyphens:auto;overflow-wrap:break-word}
+.lb-text p{margin:0;text-indent:1.5em;text-align:justify}.lb-text .lb-sub,.lb-text .lb-ta{text-indent:0}.lb-text .lb-sub{text-align:center;font-weight:700;margin:1em 0 .4em}.lb-text .lb-ta{text-align:right;font-style:italic}
+.lb-text h2,.lb-text h3,.lb-text h4,.lb-text h5{text-align:center;margin:1.2em 0 .7em;line-height:1.25}.lb-text h2{font-size:1.5em}.lb-text h3{font-size:1.3em}.lb-text h4,.lb-text h5{font-size:1.1em}
+.lb-text .lb-el{height:1em}.lb-text blockquote{margin:.8em 0 .8em 2em;font-size:.95em}.lb-text .lb-ep{font-style:italic;color:var(--mut)}
+.lb-text .lb-poem{margin:.8em 0 .8em 2em}.lb-text .lb-st{margin:.6em 0}.lb-text .lb-v{text-indent:0;text-align:left}
+.lb-text .lb-fig{margin:1em 0;text-align:center}.lb-text .lb-blimg{max-width:100%;max-height:80vh}.lb-text .lb-inimg{height:1.1em;vertical-align:middle}
+.lb-text .lb-tb{border-collapse:collapse;margin:.6em auto}.lb-text .lb-tb td,.lb-text .lb-tb th{border:1px solid var(--ln);padding:3px 8px}
+.lb-nl{color:var(--mut);cursor:pointer;vertical-align:super;font-size:.7em;padding:0 1px;border-bottom:1px dotted var(--mut)}.lb-ext{text-decoration:underline dotted}
+.lb-flash{background:rgba(255,200,0,.45);transition:background 1.6s}
+.lb-nav{display:flex;justify-content:space-between;gap:10px;max-width:var(--w);margin:28px auto 0}
+.lb-nav .lb-btn{background:transparent;border-color:var(--ln);color:var(--fg)}
+.lb-dr{width:330px;max-width:46%;border-left:1px solid var(--ln);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.lb-dt{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--ln)}.lb-dt button{flex:1;border:1px solid var(--ln);background:transparent;border-radius:6px;padding:4px 6px;color:var(--fg)}.lb-dt button.on{background:var(--ln);font-weight:700}
+.lb-dl{overflow:auto;flex:1;padding:8px}.lb-it{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;color:var(--fg);line-height:1.3}.lb-it:hover{background:var(--ln)}.lb-it.cur{font-weight:700}.lb-it small{display:block;color:var(--mut)}
+.lb-sq{display:flex;gap:6px;margin-bottom:8px}.lb-sq input{flex:1;min-width:0;border:1px solid var(--ln);border-radius:6px;padding:5px 8px;font:inherit;background:transparent;color:var(--fg)}
+.lb-hit{font-weight:800;background:rgba(255,200,0,.4)}
+.lb-set{position:absolute;right:10px;top:48px;z-index:5;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px;box-shadow:0 8px 30px rgba(0,0,0,.25);min-width:250px}
+.lb-set label{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:13px}.lb-set .seg{display:flex;gap:4px}.lb-set .seg button{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:3px 9px}.lb-set .seg button.on{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}
+.lb-pop{position:fixed;z-index:100001;max-width:340px;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.4;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.lb-prog{height:3px;background:var(--ln)}.lb-prog i{display:block;height:100%;background:var(--ui-main)}
+@media (max-width:760px){.lb-body{flex-direction:column;height:calc(100vh - 170px)}.lb-dr{width:auto;max-width:none;border-left:0;border-top:1px solid var(--ln);max-height:45%}}
+`;
+
+</script>
+<script>
+/* ---- modules/library-store.js ---- */
+/* «Библиотека»: книги, файлы, место чтения, доступ (SQL 0019). LifeLibStore.create(core) → S.
+   Список книг читается БЕЗ фильтра по владельцу: защита строк в базе сама отдаёт «мои + открытые мне» (мастеру — все).
+   Файл книги читается только при открытии. Место чтения у каждого читателя своё. */
+(function (global) {
+  'use strict';
+  const CACHE = 'library', MOD = 'library';
+  const LIST_COLS = 'user_id,id,title,author,lang,annotation,cover,bytes,chars,chapters,created_at,updated_at';
+  function create(core) {
+    const S = { books: [], shares: [], progress: {}, names: {}, me: null, isMaster: false, state: 'loading', note: '', hasTable: true, onChange: null };
+    const files = new Map(), timers = {}, pend = {};
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const get = async p => { const r = await core.request('/rest/v1/' + p); return Array.isArray(r.data) ? r.data : []; };
+    const byNew = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+    const mine = b => b.user_id === S.me;
+    S.load = async function () {
+      S.me = core.me(); if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const [books, shares, prog] = await Promise.all([
+          get('books?select=' + LIST_COLS + '&deleted_at=is.null&order=created_at.desc'),
+          get('book_shares?select=id,user_id,book_id,shared_with&deleted_at=is.null'),
+          get('book_progress?select=id,ch,pi,percent,bookmarks,created_at,updated_at&user_id=eq.' + S.me + '&deleted_at=is.null')]);
+        S.books = books.sort(byNew); S.shares = shares.filter(x => x.user_id === S.me); S.progress = {}; prog.forEach(p => { S.progress[p.id] = p; });
+        try { const pr = await get('profiles?select=user_id,display_name,role'); S.names = {}; pr.forEach(p => { S.names[p.user_id] = p.display_name || 'без имени'; if (p.user_id === S.me) S.isMaster = p.role === 'master'; }); S.profiles = pr; } catch (e) { S.profiles = S.profiles || []; }
+        S.hasTable = true; S.state = 'ready'; S.note = ''; try { core.cache.set(CACHE, { books: S.books, shares: S.shares, progress: S.progress }); } catch (e) { /* кеш необязателен */ }
+      } catch (e) {
+        if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
+        const c = core.cache.get(CACHE);
+        if (e.status === 404 || /books|book_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Библиотека заработает после SQL 0019 (миграция «Библиотека» в lifeerp-start-pack/db/migrations).'; }
+        else if (c && e.net) { const d = c.data || {}; S.books = d.books || []; S.shares = d.shares || []; S.progress = d.progress || {}; S.state = 'ready'; S.note = 'Нет связи с базой: показан список с этого устройства.'; }
+        else { S.state = 'error'; S.note = e.net ? 'нет связи с базой' : (e.message || 'ошибка чтения'); }
+      }
+      changed();
+    };
+    S.mine = mine;
+    S.ownerName = b => (mine(b) ? 'я' : (S.names[b.user_id] || 'другой аккаунт'));
+    S.sharedWith = id => S.shares.filter(x => x.book_id === id).map(x => x.shared_with);
+    S.others = () => (S.profiles || []).filter(p => p.user_id !== S.me);
+
+    /* добавить книгу: o = {row (описание), gz64} */
+    S.add = function (o) {
+      if (!S.hasTable) return { ok: false, msg: S.note };
+      const now = core.now(), id = 'bk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const b = Object.assign({ id, created_at: now, updated_at: now, deleted_at: null }, o.row), file = { id, data: o.gz64, created_at: now, updated_at: now, deleted_at: null };
+      files.set(id, o.gz64); S.books.unshift(Object.assign({ user_id: S.me }, b));
+      try { core.commit({ writes: [{ table: 'books', rows: [b] }, { table: 'book_files', rows: [file] }], journal: [{ op: 'create', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Книга «' + b.title + '», ' + Math.round(b.bytes / 1024) + ' КБ' }] }); }
+      catch (e) { S.books.shift(); files.delete(id); changed(); return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      changed(); return { ok: true, id };
+    };
+    /* файл книги (base64 от gzip); чужой — если открыт мне */
+    S.file = async function (id) {
+      if (files.has(id)) return files.get(id);
+      const r = await get('book_files?select=data&id=eq.' + encodeURIComponent(id) + '&deleted_at=is.null');
+      if (!r.length) throw new Error('Файл книги не найден или доступ закрыт'); files.set(id, r[0].data); return r[0].data;
+    };
+    S.remove = async function (id) {
+      const b = S.books.find(x => x.id === id); if (!b || !mine(b)) return { ok: false, msg: 'Удалить можно только свою книгу' };
+      let data; try { data = await S.file(id); } catch (e) { return { ok: false, msg: 'Не удалось прочитать файл: ' + (e.message || e) }; }
+      const now = core.now(), row = { id, title: b.title, author: b.author, lang: b.lang || '', annotation: b.annotation || '', cover: b.cover || '', bytes: b.bytes, chars: b.chars, chapters: b.chapters, created_at: b.created_at, updated_at: now, deleted_at: now };
+      const sh = S.shares.filter(x => x.book_id === id).map(x => ({ id: x.id, book_id: id, shared_with: x.shared_with, created_at: now, updated_at: now, deleted_at: now }));
+      S.books = S.books.filter(x => x.id !== id); S.shares = S.shares.filter(x => x.book_id !== id); files.delete(id);
+      try { core.commit({ writes: [{ table: 'books', rows: [row] }, { table: 'book_files', rows: [{ id, data, created_at: b.created_at, updated_at: now, deleted_at: now }] }].concat(sh.length ? [{ table: 'book_shares', rows: sh }] : []), journal: [{ op: 'delete', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Удалена книга «' + b.title + '»' }] }); }
+      catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
+      changed(); return { ok: true };
+    };
+    /* открыть / закрыть доступ к книге (только владелец) */
+    S.setShare = function (bookId, uid, on) {
+      const b = S.books.find(x => x.id === bookId); if (!b || !mine(b)) return { ok: false, msg: 'Доступ выдаёт владелец книги' };
+      const now = core.now(), id = 's_' + bookId + '_' + uid, ex = S.shares.find(x => x.id === id);
+      if (on && ex) return { ok: true }; if (!on && !ex) return { ok: true };
+      const row = { id, book_id: bookId, shared_with: uid, created_at: ex ? ex.created_at || now : now, updated_at: now, deleted_at: on ? null : now };
+      if (on) S.shares.push({ id, user_id: S.me, book_id: bookId, shared_with: uid, created_at: now }); else S.shares = S.shares.filter(x => x.id !== id);
+      try { core.commit({ writes: [{ table: 'book_shares', rows: [row] }], journal: [{ op: on ? 'create' : 'delete', module: MOD, entity_kind: 'book_share', entity_id: id, summary: (on ? 'Открыт доступ к книге «' : 'Закрыт доступ к книге «') + b.title + '» для «' + (S.names[uid] || uid) + '»' }] }); }
+      catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
+      changed(); return { ok: true };
+    };
+    /* место чтения и закладки (с задержкой, чтобы не писать на каждый скролл) */
+    S.progressOf = id => S.progress[id] || { id, ch: 0, pi: 0, percent: 0, bookmarks: [] };
+    function writeProgress(id) {
+      const p = pend[id]; if (!p) return; delete pend[id];
+      const now = core.now(), row = { id, ch: p.ch, pi: p.pi, percent: p.percent, bookmarks: p.bookmarks || [], created_at: p.created_at || now, updated_at: now, deleted_at: null };
+      S.progress[id] = row;
+      try { core.commit({ writes: [{ table: 'book_progress', rows: [row] }], journal: [] }); } catch (e) { /* повторит очередь при следующем изменении */ }
+    }
+    S.saveProgress = function (id, o, now) {
+      const cur = S.progressOf(id); pend[id] = Object.assign({}, cur, o); S.progress[id] = Object.assign({}, cur, o);
+      clearTimeout(timers[id]); if (now) writeProgress(id); else timers[id] = setTimeout(() => writeProgress(id), 1500);
+    };
+    S.flushProgress = () => Object.keys(pend).forEach(id => { clearTimeout(timers[id]); writeProgress(id); });
+    return S;
+  }
+  global.LifeLibStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/library.js ---- */
+/* «Библиотека»: полка книг FB2 и читалка. Загрузка файла (FB2 / FB2.ZIP), чтение с места остановки на любом устройстве, оглавление, поиск, закладки,
+   настройки чтения, доступ к отдельной книге другому аккаунту (только чтение). Данные — library-store.js (SQL 0019), разбор — library-model.js, стили — library-css.js.
+   Точка входа: LifeModules.library.mount(el, {core, onAuthLost}). */
+(function (global) {
+  'use strict';
+  const LM = global.LifeLibModel, esc = LM.esc, UIK = 'library-ui', MAX_FILE = 40 * 1024 * 1024, MAX_GZ = 14 * 1024 * 1024;
+  const FS = [14, 16, 18, 19, 20, 22, 24, 26, 28, 30];
+
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {};
+    const core = ctxIn.core || global.LifeCore, S = global.LifeLibStore.create(core);
+    if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
+    const root = document.createElement('div'); el.appendChild(root);
+    let alive = true, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
+    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light' }, core.store.get(UIK, null) || {});
+    const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
+
+    /* ---------------- полка ---------------- */
+    function cardHtml(b) {
+      const mine = S.mine(b), p = S.progressOf(b.id).percent || 0, nsh = mine ? S.sharedWith(b.id).length : 0;
+      const cov = b.cover ? '<img class="lb-cov" ' + `${'src'}="` + b.cover + '" alt="">' : '<div class="lb-cov">' + esc((b.title || '?').trim().charAt(0).toUpperCase()) + '</div>';
+      return `<div class="lb-book" data-id="${esc(b.id)}">${cov}<div class="lb-bi">
+        <div class="lb-bt" data-act="open" data-id="${esc(b.id)}">${esc(b.title || 'Без названия')}</div><div class="lb-ba">${esc(b.author || '')}</div>
+        ${mine ? '' : `<span class="lb-own">от: ${esc(S.ownerName(b))}</span>`}
+        <div class="lb-pc">${p ? p + '% прочитано' : 'не начата'}</div><div class="lb-bar2"><i style="width:${p}%"></i></div>
+        <div class="lb-acts"><button type="button" class="lb-btn sm primary" data-act="open" data-id="${esc(b.id)}">${p > 0 && p < 100 ? 'Продолжить' : 'Читать'}</button>
+        ${mine ? `<button type="button" class="lb-btn sm" data-act="share" data-id="${esc(b.id)}">Доступ${nsh ? ' · ' + nsh : ''}</button><button type="button" class="lb-btn sm ${askDel === b.id ? 'warn' : ''}" data-act="del" data-id="${esc(b.id)}">${askDel === b.id ? 'Точно удалить?' : 'Удалить'}</button>` : ''}</div></div></div>`;
+    }
+    function shelfHtml() {
+      const mine = S.books.filter(S.mine), others = S.books.filter(b => !S.mine(b)).sort((a, b) => S.ownerName(a).localeCompare(S.ownerName(b), 'ru'));
+      let h = `<div class="lb-keys">FB2 и FB2.ZIP · другим аккаунтам книга открывается только для чтения</div><div class="lb-card ui-card">
+        <div class="lb-bar"><button type="button" class="lb-btn primary" data-act="add" ${S.hasTable ? '' : 'disabled'}>+ Книга</button><input type="file" class="lb-file" accept=".fb2,.zip,.xml,application/zip" multiple hidden><span class="lb-note ${msgWarn || (!msg && !S.hasTable) ? 'warn' : ''}">${esc(msg || S.note)}</span></div>`;
+      if (S.state === 'loading') h += '<div class="lb-empty">Загружаю…</div>';
+      else if (S.hasTable) {
+        h += `<div class="lb-h">Мои книги<small>${mine.length}</small></div>` + (mine.length ? `<div class="lb-shelf">${mine.map(cardHtml).join('')}</div>` : '<div class="lb-empty">Пока пусто. Нажмите «+ Книга» или перетащите сюда файл.</div>');
+        if (others.length) h += `<div class="lb-h">${S.isMaster ? 'Книги других аккаунтов' : 'Открыто для меня'}<small>${others.length}</small></div><div class="lb-shelf">${others.map(cardHtml).join('')}</div>`;
+        h += '<div class="lb-drop">Перетащите сюда файл FB2 или FB2.ZIP</div>';
+      }
+      return h + '</div>';
+    }
+    function shareHtml() {
+      const b = S.books.find(x => x.id === shareId); if (!b) return ''; const on = new Set(S.sharedWith(b.id)), list = S.others();
+      return `<div class="lb-ov" data-act="share-close"><div class="lb-box" role="dialog" aria-label="Доступ к книге"><h3>Доступ к книге «${esc(b.title)}»</h3>
+        <div style="font-size:13px;color:var(--ui-mut)">Отмеченные аккаунты смогут читать книгу в читалке. Скачать файл они не смогут.</div>
+        ${list.length ? list.map(p => `<label class="lb-chk"><input type="checkbox" data-share="${esc(p.user_id)}" ${on.has(p.user_id) ? 'checked' : ''}> ${esc(p.display_name || 'без имени')}</label>`).join('') : '<div class="lb-empty">Других аккаунтов пока нет: пригласите человека, и он появится здесь.</div>'}
+        <div class="lb-row"><button type="button" class="lb-btn primary" data-act="share-close">Готово</button></div></div></div>`;
+    }
+    function paintShelf() { root.innerHTML = `<div class="lb-app" data-view="shelf">${shelfHtml()}${shareId ? shareHtml() : ''}</div>`; }
+    S.onChange = () => { if (alive && view === 'shelf') paintShelf(); };
+
+    async function addFiles(files) {
+      if (busy) return; busy = true;
+      try {
+        for (const f of files) {
+          if (f.size > MAX_FILE) { say('«' + f.name + '»: файл слишком большой (больше 40 МБ).', true); continue; }
+          say('Читаю «' + f.name + '»…');
+          try {
+            const r = await LM.importFile(new Uint8Array(await f.arrayBuffer()));
+            if (r.row.bytes > MAX_GZ) { say('«' + f.name + '»: после сжатия больше 14 МБ, такая книга не поместится в базу.', true); continue; }
+            const res = S.add({ row: r.row, gz64: r.gz64 }); say(res.ok ? 'Добавлено: «' + r.row.title + '»' : res.msg, !res.ok);
+          } catch (e) { say('«' + f.name + '»: ' + (e.message || e), true); }
+        }
+      } finally { busy = false; }
+    }
+
+    /* ---------------- читалка ---------------- */
+    const rdVars = () => 'style="--fs:' + ui.fs + 'px;--lh:' + ui.lh + ';--w:' + ui.w + 'px"';
+    const saveUi = () => { try { core.store.set(UIK, ui); } catch (e) { /* настройки читалки не критичны */ } };
+    async function openBook(id) {
+      const meta = S.books.find(x => x.id === id); if (!meta) return;
+      view = 'reader'; rd = null; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю «' + esc(meta.title) + '»…</div></div></div>';
+      try {
+        const book = await LM.openStored(await S.file(id)), p = S.progressOf(id);
+        rd = { id, meta, book, ci: Math.min(Math.max(0, p.ch || 0), book.chapters.length - 1), pi: p.pi || 0, drawer: null, res: null, q: '', n: 0, els: [], set: false };
+        paintReader(); showChapter(rd.ci, rd.pi);
+      } catch (e) { view = 'shelf'; say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
+    }
+    function paintReader() {
+      const b = rd.meta;
+      root.innerHTML = `<div class="lb-app" data-view="reader"><div class="lb-rd" data-theme="${ui.theme}" data-ff="${ui.ff}" ${rdVars()}>
+        <div class="lb-rt"><button type="button" class="lb-btn sm" data-act="back">← Библиотека</button><div class="lb-rtt">${esc(b.title)}<small>${esc(b.author || '')}</small></div><span class="lb-pc" data-pc></span>
+          <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button>
+          <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button></div>
+        <div class="lb-prog"><i style="width:0"></i></div>
+        <div class="lb-body"><div class="lb-scroll" tabindex="0"><div class="lb-text"></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
+        <div class="lb-dr" hidden></div></div></div></div>`;
+    }
+    const $r = s => root.querySelector(s);
+    function showChapter(ci, pi, flash) {
+      if (!rd) return; const out = LM.render(rd.book, ci); rd.ci = ci; rd.n = out.blocks.length; rd.blocks = out.blocks; rd.pi = pi || 0;
+      const text = $r('.lb-text'), sc = $r('.lb-scroll'); text.innerHTML = out.html; rd.els = Array.prototype.slice.call(text.querySelectorAll('[data-i]'));
+      $r('[data-act=prev]').disabled = ci <= 0; $r('[data-act=next]').disabled = ci >= rd.book.chapters.length - 1;
+      sc.scrollTop = 0; const t = pi ? text.querySelector('[data-i="' + pi + '"]') : null;
+      if (t) { sc.scrollTop += t.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12; if (flash) { t.classList.add('lb-flash'); setTimeout(() => t.classList.remove('lb-flash'), 1800); } }
+      track(true); if (rd.drawer) paintDrawer(); try { sc.focus({ preventScroll: true }); } catch (e) { /* фокус необязателен */ }
+    }
+    /* первый видимый абзац → место чтения и проценты */
+    function track(now) {
+      if (!rd || !rd.els) return; const sc = $r('.lb-scroll'); if (!sc) return; const top = sc.getBoundingClientRect().top + 8; let lo = 0, hi = rd.els.length - 1, k = 0;
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (rd.els[m].getBoundingClientRect().bottom > top) { k = m; hi = m - 1; } else lo = m + 1; }
+      const pi = rd.els.length ? +rd.els[k].dataset.i : 0, pc = LM.percentAt(rd.book, rd.ci, pi, rd.n), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4 && rd.ci === rd.book.chapters.length - 1;
+      rd.pi = pi; const val = atEnd ? 100 : pc; rd.pc = val;
+      const l = $r('[data-pc]'); if (l) l.textContent = val + '%'; const bar = $r('.lb-prog i'); if (bar) bar.style.width = val + '%';
+      S.saveProgress(rd.id, { ch: rd.ci, pi, percent: val }, !!now);
+    }
+    function drawerHtml() {
+      const bk = rd.book;
+      if (rd.drawer === 'toc') return bk.chapters.map((c, i) => `<button type="button" class="lb-it ${i === rd.ci ? 'cur' : ''}" data-ch="${i}">${esc(c.title)}</button>`).join('');
+      if (rd.drawer === 'search') return `<div class="lb-sq"><input type="search" class="lb-q" placeholder="Что искать в книге" value="${esc(rd.q)}"><button type="button" class="lb-btn sm" data-act="do-search">Найти</button></div>` +
+        (rd.res ? (rd.res.length ? `<div class="lb-pc" style="margin-bottom:6px">Найдено: ${rd.res.length}${rd.res.length >= 200 ? '+' : ''}</div>` + rd.res.map(r => `<button type="button" class="lb-it" data-ch="${r.ch}" data-pi="${r.pi}">${esc(r.pre)}<span class="lb-hit">${esc(r.hit)}</span>${esc(r.post)}<small>${esc(bk.chapters[r.ch].title)}</small></button>`).join('') : '<div class="lb-pc">Ничего не найдено.</div>') : '<div class="lb-pc">Введите хотя бы два знака и нажмите Enter.</div>');
+      const marks = S.progressOf(rd.id).bookmarks || [];
+      return marks.length ? marks.map((m, i) => `<div style="display:flex;gap:4px;align-items:flex-start"><button type="button" class="lb-it" data-ch="${m.ch}" data-pi="${m.pi}">${esc(m.text || 'Закладка')}<small>${esc(bk.chapters[m.ch] ? bk.chapters[m.ch].title : '')}</small></button><button type="button" class="lb-btn sm" data-delmark="${i}" title="Убрать закладку" style="background:transparent">✕</button></div>`).join('') : '<div class="lb-pc">Закладок нет. Кнопка ★ вверху ставит закладку на текущее место.</div>';
+    }
+    function paintDrawer() {
+      const dr = $r('.lb-dr'); if (!dr) return; dr.hidden = !rd.drawer; if (!rd.drawer) return;
+      const tab = (k, t) => `<button type="button" data-act="d-${k}" class="${rd.drawer === k ? 'on' : ''}">${t}</button>`;
+      dr.innerHTML = `<div class="lb-dt">${tab('toc', 'Содержание')}${tab('search', 'Поиск')}${tab('marks', 'Закладки')}</div><div class="lb-dl">${drawerHtml()}</div>`;
+      const cur = dr.querySelector('.lb-it.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+    }
+    function setHtml() {
+      const seg = (k, vals) => '<span class="seg">' + vals.map(v => `<button type="button" data-set="${k}" data-v="${esc(v[0])}" class="${String(ui[k]) === String(v[0]) ? 'on' : ''}">${esc(v[1])}</button>`).join('') + '</span>';
+      return `<div class="lb-set"><label>Размер шрифта <span class="seg"><button type="button" data-act="fs-" aria-label="Меньше">A−</button><b style="min-width:30px;text-align:center">${ui.fs}</b><button type="button" data-act="fs+" aria-label="Больше">A+</button></span></label>
+        <label>Шрифт ${seg('ff', [['serif', 'С засечками'], ['sans', 'Без засечек']])}</label><label>Интервал ${seg('lh', [[1.4, 'Плотно'], [1.6, 'Обычно'], [1.85, 'Свободно']])}</label>
+        <label>Ширина ${seg('w', [[560, 'Узко'], [720, 'Средне'], [920, 'Широко']])}</label><label>Тема ${seg('theme', [['light', 'Светлая'], ['sepia', 'Сепия'], ['dark', 'Тёмная']])}</label></div>`;
+    }
+    function applyUi() { const r = $r('.lb-rd'); if (!r) return; r.dataset.theme = ui.theme; r.dataset.ff = ui.ff; r.style.setProperty('--fs', ui.fs + 'px'); r.style.setProperty('--lh', ui.lh); r.style.setProperty('--w', ui.w + 'px'); saveUi(); const keep = rd.pi; showChapter(rd.ci, keep); }
+    function closePop() { if (pop) { pop.remove(); pop = null; } }
+    function toggleSet() { const ex = $r('.lb-set'); if (ex) { ex.remove(); return; } $r('.lb-body').insertAdjacentHTML('beforeend', setHtml()); }
+    function refreshSet() { const ex = $r('.lb-set'); if (ex) { ex.outerHTML = setHtml(); } }
+    function doSearch() { const q = $r('.lb-q'); rd.q = q ? q.value : rd.q; rd.res = LM.search(rd.book, rd.q); paintDrawer(); const i = $r('.lb-q'); if (i) i.focus(); }
+    function addMark() {
+      const cur = S.progressOf(rd.id), marks = (cur.bookmarks || []).slice(); const text = (rd.blocks && rd.blocks[rd.pi] ? rd.blocks[rd.pi] : rd.book.chapters[rd.ci].title).slice(0, 90);
+      if (marks.some(m => m.ch === rd.ci && m.pi === rd.pi)) { toast('Здесь уже есть закладка'); return; }
+      marks.push({ ch: rd.ci, pi: rd.pi, text, ts: core.now() }); S.saveProgress(rd.id, { ch: rd.ci, pi: rd.pi, percent: rd.pc || 0, bookmarks: marks }, true); toast('Закладка поставлена'); if (rd.drawer === 'marks') paintDrawer();
+    }
+    function toast(t) { const l = $r('[data-pc]'); if (!l) return; const old = rd.pc != null ? rd.pc + '%' : ''; l.textContent = t; setTimeout(() => { if (l.isConnected) l.textContent = old; }, 1600); }
+    function leaveReader() { track(true); S.flushProgress(); closePop(); view = 'shelf'; rd = null; paintShelf(); S.load(); }
+
+    /* ---------------- события ---------------- */
+    root.addEventListener('click', e => {
+      closePop(); const t = e.target;
+      { const st = root.querySelector('.lb-set'); if (st && !t.closest('.lb-set') && !t.closest('[data-act=aa]')) st.remove(); }
+      const note = t.closest('.lb-nl'); if (note && rd) { const txt = rd.book.notes[note.dataset.note]; if (txt) { pop = document.createElement('div'); pop.className = 'lb-pop'; pop.textContent = txt; document.body.appendChild(pop); const r = note.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + 'px'; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + 'px'; } e.stopPropagation(); return; }
+      const dm = t.closest('[data-delmark]'); if (dm && rd) { const marks = (S.progressOf(rd.id).bookmarks || []).filter((_, i) => i !== +dm.dataset.delmark); S.saveProgress(rd.id, { bookmarks: marks }, true); paintDrawer(); return; }
+      const it = t.closest('.lb-it[data-ch]'); if (it && rd) { showChapter(+it.dataset.ch, it.dataset.pi != null ? +it.dataset.pi : 0, it.dataset.pi != null); return; }
+      const sb = t.closest('[data-set]'); if (sb && rd) { const k = sb.dataset.set, v = sb.dataset.v; ui[k] = (k === 'ff' || k === 'theme') ? v : +v; refreshSet(); applyUi(); return; }
+      const b = t.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
+      if (a === 'add') { const f = root.querySelector('.lb-file'); if (f) f.click(); }
+      else if (a === 'open') openBook(id);
+      else if (a === 'share') { shareId = id; paintShelf(); }
+      else if (a === 'share-close') { if (t === b || b.classList.contains('lb-btn')) { shareId = null; paintShelf(); } }
+      else if (a === 'del') { if (askDel === id) { askDel = null; S.remove(id).then(r => say(r.ok ? 'Книга удалена' : r.msg, !r.ok)); } else { askDel = id; paintShelf(); setTimeout(() => { if (askDel === id) { askDel = null; if (view === 'shelf') paintShelf(); } }, 4000); } }
+      else if (a === 'back') leaveReader();
+      else if (a === 'prev') showChapter(rd.ci - 1, 0); else if (a === 'next') showChapter(rd.ci + 1, 0);
+      else if (a.indexOf('d-') === 0 && a !== 'd-search-go') { const k = a.slice(2); rd.drawer = (rd.drawer === k && b.closest('.lb-rt')) ? null : k; paintDrawer(); if (rd.drawer === 'search') { const q = $r('.lb-q'); if (q) q.focus(); } }
+      else if (a === 'do-search') doSearch();
+      else if (a === 'mark') addMark();
+      else if (a === 'aa') toggleSet();
+      else if (a === 'fs-' || a === 'fs+') { const i = Math.max(0, FS.indexOf(ui.fs)), j = Math.min(FS.length - 1, Math.max(0, i + (a === 'fs+' ? 1 : -1))); ui.fs = FS[j]; refreshSet(); applyUi(); }
+    });
+    root.addEventListener('change', e => {
+      const s = e.target.closest('[data-share]'); if (s && shareId) { const r = S.setShare(shareId, s.dataset.share, s.checked); if (!r.ok) say(r.msg, true); return; }
+      if (e.target.classList.contains('lb-file')) { const fl = Array.prototype.slice.call(e.target.files); e.target.value = ''; addFiles(fl); }
+    });
+    root.addEventListener('keydown', e => { if (e.target.classList && e.target.classList.contains('lb-q') && e.key === 'Enter') { e.preventDefault(); doSearch(); } if (e.key === 'Escape') { if (shareId) { shareId = null; paintShelf(); } else if (rd && $r('.lb-set')) toggleSet(); else if (rd && rd.drawer) { rd.drawer = null; paintDrawer(); } } });
+    root.addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(() => track(false), 200); }, true);
+    const stop = e => { e.preventDefault(); };
+    root.addEventListener('dragover', e => { if (view === 'shelf') { stop(e); const a = root.querySelector('.lb-app'); if (a) a.classList.add('dragging'); } });
+    root.addEventListener('dragleave', e => { const a = root.querySelector('.lb-app'); if (a && !root.contains(e.relatedTarget)) a.classList.remove('dragging'); });
+    root.addEventListener('drop', e => { if (view !== 'shelf') return; stop(e); const a = root.querySelector('.lb-app'); if (a) a.classList.remove('dragging'); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(Array.prototype.slice.call(e.dataTransfer.files)); });
+
+    paintShelf(); S.load();
+    return {
+      unmount() { alive = false; try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
+    };
+  }
+  global.LifeModules = global.LifeModules || {}; global.LifeModules.library = { mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/state-model.js ---- */
 /* «Состояние» (компьютер): чистые расчёты без экрана и без базы. window.LifeStateModel.
    Данные те же, что у телефонной вкладки «Эмоции»: отметка (mood_marks) = момент, сила −5…5, комментарий, чувства (mood_tags).
@@ -8101,6 +8586,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     coin: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.5 9.5c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 2.3 5 1.2 5 3.6 0 1.1-1.1 1.8-2.5 1.8-1 0-2-.4-2.6-1.200"/>'),
     clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
     board: svg('<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20l2-3.5M16 20l-2-3.5"/><path d="M7 13l3-3 2.500 2.500L16 8"/>'),
+    shelf: svg('<path d="M5 20V6.5a1.500 1.500 0 011.500-1.500H9v15"/><path d="M9 20V5h3.500v15"/><path d="M15.200 20.200l-1-15 3.300-.4 2 15z"/><path d="M4 20h17"/>'),
     book: svg('<path d="M5 4.5h11a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'),
     heart: svg('<path d="M12 20s-7.5-4.500-7.5-10A4.3 4.3 0 0112 7.5 4.3 4.3 0 0119.500 10c0 5.5-7.5 10-7.5 10z"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500V21M3 12h2.5M18.500 12H21M5.600 5.600l1.8 1.8M16.600 16.600l1.8 1.8M5.600 18.400l1.8-1.8M16.600 7.400l1.8-1.8"/>')
@@ -8180,6 +8666,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       { id: 'time', title: 'Время', rail: 'Время', icon: 'clock', mount: (box, ctx) => global.LifeModules.treport.mount(box, ctx) },
       { id: 'diary', title: 'Дневник', rail: 'Дневник', icon: 'book', mount: (box, ctx) => global.LifeModules.diary.mount(box, ctx) },
       { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board', mount: (box, ctx) => global.LifeModules.board.mount(box, ctx) },
+      { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf', mount: (box, ctx) => global.LifeModules.library.mount(box, ctx) },
       { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart', mount: (box, ctx) => global.LifeModules.state.mount(box, ctx) },
       { id: 'settings', title: 'Настройки', menu: true, mount: (box, ctx) => global.LifeModules.settings.mount(box, ctx) },
       { id: 'data', title: 'Данные', menu: true, mount: (box, ctx) => global.LifeModules.data.mount(box, ctx) },
