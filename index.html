@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D135_M39_S28";</script>
+<script>window.LIFE_BUILD = "D136_M39_S28";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5873,6 +5873,14 @@ window.LifeLibCss = `
 .lb-set{position:absolute;right:10px;top:48px;z-index:5;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px;box-shadow:0 8px 30px rgba(0,0,0,.25);min-width:250px}
 .lb-set label{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:13px}.lb-set .seg{display:flex;gap:4px}.lb-set .seg button{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:3px 9px}.lb-set .seg button.on{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}
 .lb-pop{position:fixed;z-index:100001;max-width:340px;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.4;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.lb-rt .lb-tm{font-variant-numeric:tabular-nums;font-weight:700;min-width:48px;text-align:center;border:1px solid var(--ln);border-radius:6px;padding:3px 7px;font-size:13px;color:var(--mut)}.lb-rt .lb-tm.run{color:var(--fg)}.lb-rt .lb-tm.run::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#2e9e5b;margin-right:5px}
+.lb-scroll.paged{overflow:hidden;padding:14px 20px 0;display:flex;flex-direction:column;align-items:center}
+.lb-scroll.paged .lb-text{flex:1;min-height:0;width:100%;max-width:var(--w);margin:0;overflow:hidden;position:relative}
+.lb-scroll.paged .lb-cols{column-fill:auto}.lb-scroll.paged .lb-nav{display:none}.lb-scroll.paged .lb-blimg{max-height:calc(var(--ph,400px) - 24px)}.lb-scroll.paged .lb-fig{break-inside:avoid}
+.lb-pgbar{display:none;flex:none;align-items:center;justify-content:center;gap:14px;padding:8px 0 10px;color:var(--mut);font-size:13px;width:100%}.lb-scroll.paged .lb-pgbar{display:flex}
+.lb-pgbar button{border:1px solid var(--ln);background:transparent;color:var(--fg);border-radius:6px;padding:3px 14px;font-size:16px;cursor:pointer}.lb-pgbar button:disabled{opacity:.35;cursor:default}
+.lb-trk{position:absolute;right:10px;top:48px;z-index:5;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 30px rgba(0,0,0,.25);min-width:250px;max-height:70%;overflow:auto}
+.lb-trk h4{margin:0 0 4px;font-size:13px}.lb-trk button{text-align:left;border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:5px 9px}.lb-trk button.on{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}.lb-trk small{color:var(--ui-muted,#888)}
 .lb-prog{height:3px;background:var(--ln)}.lb-prog i{display:block;height:100%;background:var(--ui-main)}
 @media (max-width:760px){.lb-body{flex-direction:column;height:calc(100vh - 170px)}.lb-dr{width:auto;max-width:none;border-left:0;border-top:1px solid var(--ln);max-height:45%}}
 `;
@@ -5991,7 +5999,7 @@ window.LifeLibCss = `
     if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
     const root = document.createElement('div'); el.appendChild(root);
     let alive = true, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
-    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light' }, core.store.get(UIK, null) || {});
+    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trk: {} }, core.store.get(UIK, null) || {}); if (!ui.trk || typeof ui.trk !== 'object') ui.trk = {};
     const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
 
     /* ---------------- полка ---------------- */
@@ -6051,7 +6059,7 @@ window.LifeLibCss = `
       try {
         const book = await LM.openStored(await S.file(id)), p = S.progressOf(id);
         rd = { id, meta, book, ci: Math.min(Math.max(0, p.ch || 0), book.chapters.length - 1), pi: p.pi || 0, drawer: null, res: null, q: '', n: 0, els: [], set: false };
-        paintReader(); showChapter(rd.ci, rd.pi);
+        paintReader(); showChapter(rd.ci, rd.pi); ensureTimer(); tmSync();
       } catch (e) { view = 'shelf'; say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
     }
     function paintReader() {
@@ -6059,28 +6067,149 @@ window.LifeLibCss = `
       root.innerHTML = `<div class="lb-app" data-view="reader"><div class="lb-rd" data-theme="${ui.theme}" data-ff="${ui.ff}" ${rdVars()}>
         <div class="lb-rt"><button type="button" class="lb-btn sm" data-act="back">← Библиотека</button><div class="lb-rtt">${esc(b.title)}<small>${esc(b.author || '')}</small></div><span class="lb-pc" data-pc></span>
           <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button>
-          <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button></div>
+          <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm ${ui.trk[b.id] ? 'on' : ''}" data-act="trk" data-trkbtn title="Трек: каждая прочитанная страница прибавляется в выбранный трек">${ui.trk[b.id] ? 'Трек: ' + esc(ui.trk[b.id].name) : 'Трек'}</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button><span class="lb-tm" data-tm title="Время чтения. Идёт, пока книга открыта и окно в фокусе. Сессия дольше 20 секунд записывается в таймер «Библиотека»">0:00</span></div>
         <div class="lb-prog"><i style="width:0"></i></div>
-        <div class="lb-body"><div class="lb-scroll" tabindex="0"><div class="lb-text"></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
+        <div class="lb-body"><div class="lb-scroll ${ui.mode === 'page' ? 'paged' : ''}" tabindex="0"><div class="lb-text"><div class="lb-cols"></div></div><div class="lb-pgbar"><button type="button" data-act="pg-" aria-label="Назад">‹</button><span data-pgn></span><button type="button" data-act="pg+" aria-label="Вперёд">›</button></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
         <div class="lb-dr" hidden></div></div></div></div>`;
     }
     const $r = s => root.querySelector(s);
-    function showChapter(ci, pi, flash) {
+    const paged = () => ui.mode === 'page';
+    const lastCh = () => rd.book.chapters.length - 1;
+    const idxOf = pi => { const k = rd.els.findIndex(el => +el.dataset.i >= pi); return k < 0 ? Math.max(0, rd.els.length - 1) : k; };
+    function showChapter(ci, pi, flash, atEnd) {
       if (!rd) return; const out = LM.render(rd.book, ci); rd.ci = ci; rd.n = out.blocks.length; rd.blocks = out.blocks; rd.pi = pi || 0;
-      const text = $r('.lb-text'), sc = $r('.lb-scroll'); text.innerHTML = out.html; rd.els = Array.prototype.slice.call(text.querySelectorAll('[data-i]'));
-      $r('[data-act=prev]').disabled = ci <= 0; $r('[data-act=next]').disabled = ci >= rd.book.chapters.length - 1;
-      sc.scrollTop = 0; const t = pi ? text.querySelector('[data-i="' + pi + '"]') : null;
-      if (t) { sc.scrollTop += t.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12; if (flash) { t.classList.add('lb-flash'); setTimeout(() => t.classList.remove('lb-flash'), 1800); } }
+      const text = $r('.lb-text'), cols = $r('.lb-cols'), sc = $r('.lb-scroll'); sc.classList.toggle('paged', paged()); cols.innerHTML = out.html; rd.els = Array.prototype.slice.call(text.querySelectorAll('[data-i]'));
+      $r('[data-act=prev]').disabled = ci <= 0; $r('[data-act=next]').disabled = ci >= lastCh();
+      const t = pi ? text.querySelector('[data-i="' + pi + '"]') : null;
+      if (paged()) { layout(); goPage(atEnd ? rd.pages - 1 : (pi && rd.els.length ? rd.pageOf[idxOf(pi)] : 0)); }
+      else { cols.removeAttribute('style'); text.scrollLeft = 0; sc.scrollTop = 0; if (t) sc.scrollTop += t.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12; }
+      if (t && flash) { t.classList.add('lb-flash'); setTimeout(() => t.classList.remove('lb-flash'), 1800); }
       track(true); if (rd.drawer) paintDrawer(); try { sc.focus({ preventScroll: true }); } catch (e) { /* фокус необязателен */ }
+    }
+    /* Постраничный режим: текст набирается колонками высотой в окно, страница = сдвиг по горизонтали. Прокрутки нет. */
+    function layout() {
+      const text = $r('.lb-text'), cols = $r('.lb-cols'), sc = $r('.lb-scroll'), gap = 48; if (!text || !cols) return;
+      const vp = Math.floor(text.clientWidth), ph = Math.floor(text.clientHeight);
+      cols.style.width = vp + 'px'; cols.style.height = ph + 'px'; cols.style.columnWidth = vp + 'px'; cols.style.columnGap = gap + 'px'; sc.style.setProperty('--ph', ph + 'px'); text.scrollLeft = 0;
+      rd.vp = vp; rd.gap = gap; rd.pages = Math.max(1, Math.round((text.scrollWidth + gap) / (vp + gap)));
+      const tl = text.getBoundingClientRect().left, st = vp + gap, pg = x => Math.min(rd.pages - 1, Math.max(0, Math.floor((x - tl + 0.5) / st)));
+      rd.pageOf = []; rd.pageEnd = []; let a = 0, z = 0;
+      rd.els.forEach(el => { const rs = el.getClientRects(); if (rs.length) { a = pg(rs[0].left); z = pg(rs[rs.length - 1].left); } rd.pageOf.push(a); rd.pageEnd.push(Math.max(a, z)); });
+      const key = [ui.fs, ui.lh, ui.w, ui.ff, vp, ph].join('/'); if (rd.cfg !== key) { rd.cfg = key; rd.meas = {}; } rd.meas[rd.ci] = { chars: rd.book.chapters[rd.ci].chars || 0, pages: rd.pages };
+    }
+    function goPage(p) {
+      if (!rd || !rd.pages) return; p = Math.min(rd.pages - 1, Math.max(0, p)); rd.pg = p; const text = $r('.lb-text'); if (text) text.scrollLeft = p * (rd.vp + rd.gap); paintPager();
+    }
+    function bookPages() { /* оценка по знакам: сколько знаков в среднем помещается на странице при текущих настройках */
+      let c = 0, n = 0; Object.keys(rd.meas || {}).forEach(k => { c += rd.meas[k].chars; n += rd.meas[k].pages; });
+      const cpp = Math.max(300, n ? c / n : (rd.vp / (ui.fs * 0.52)) * (($r('.lb-text').clientHeight || 400) / (ui.fs * ui.lh)) * 0.9);
+      let before = 0; for (let i = 0; i < rd.ci; i++) before += rd.book.chapters[i].chars || 0;
+      return { now: Math.round(before / cpp) + rd.pg + 1, all: Math.max(1, Math.round(rd.book.chars / cpp)) };
+    }
+    const pcText = () => (paged() && rd.pages ? (() => { const b = bookPages(); return 'стр. ' + b.now + ' из ~' + Math.max(b.now, b.all) + (rd.pc != null ? ' · ' + rd.pc + '%' : ''); })() : (rd.pc != null ? rd.pc + '%' : ''));
+    function paintPager() {
+      if (!rd) return; const l = $r('[data-pc]'); if (l && !rd.toasting) l.textContent = pcText();
+      const n = $r('[data-pgn]'); if (n && rd.pages) n.textContent = paged() ? 'стр. ' + (rd.pg + 1) + ' из ' + rd.pages + ' в главе' : '';
+      const pb = $r('[data-act="pg-"]'), nb = $r('[data-act="pg+"]'); if (pb) pb.disabled = rd.ci <= 0 && rd.pg <= 0; if (nb) nb.disabled = rd.ci >= lastCh() && rd.pg >= rd.pages - 1;
+    }
+    function relayout() { if (!rd || !paged() || !$r('.lb-text')) return; const keep = rd.pi; layout(); goPage(rd.els.length ? rd.pageOf[idxOf(keep)] : 0); track(false); if (tm) tm.maxKey = posKey(); }
+    /* переворот страницы; вперёд — это «прочитанная страница» для трека */
+    function turn(d) {
+      if (!rd || !paged() || !rd.pages) return; const np = rd.pg + d;
+      if (np >= rd.pages) { if (rd.ci < lastCh()) { showChapter(rd.ci + 1, 0); if (d > 0) countFlip(); } return; }
+      if (np < 0) { if (rd.ci > 0) showChapter(rd.ci - 1, 0, false, true); return; }
+      goPage(np); track(false); if (d > 0) countFlip();
     }
     /* первый видимый абзац → место чтения и проценты */
     function track(now) {
-      if (!rd || !rd.els) return; const sc = $r('.lb-scroll'); if (!sc) return; const top = sc.getBoundingClientRect().top + 8; let lo = 0, hi = rd.els.length - 1, k = 0;
-      while (lo <= hi) { const m = (lo + hi) >> 1; if (rd.els[m].getBoundingClientRect().bottom > top) { k = m; hi = m - 1; } else lo = m + 1; }
-      const pi = rd.els.length ? +rd.els[k].dataset.i : 0, pc = LM.percentAt(rd.book, rd.ci, pi, rd.n), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4 && rd.ci === rd.book.chapters.length - 1;
+      if (!rd || !rd.els) return; const sc = $r('.lb-scroll'); if (!sc) return; let k = 0, atEnd;
+      if (paged() && rd.pageEnd) { k = rd.pageEnd.findIndex(e => e >= rd.pg); if (k < 0) k = Math.max(0, rd.els.length - 1); atEnd = rd.pg >= rd.pages - 1 && rd.ci === lastCh(); }
+      else { const top = sc.getBoundingClientRect().top + 8; let lo = 0, hi = rd.els.length - 1;
+        while (lo <= hi) { const m = (lo + hi) >> 1; if (rd.els[m].getBoundingClientRect().bottom > top) { k = m; hi = m - 1; } else lo = m + 1; }
+        atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4 && rd.ci === lastCh(); }
+      const pi = rd.els.length ? +rd.els[k].dataset.i : 0, pc = LM.percentAt(rd.book, rd.ci, pi, rd.n);
       rd.pi = pi; const val = atEnd ? 100 : pc; rd.pc = val;
-      const l = $r('[data-pc]'); if (l) l.textContent = val + '%'; const bar = $r('.lb-prog i'); if (bar) bar.style.width = val + '%';
+      const bar = $r('.lb-prog i'); if (bar) bar.style.width = val + '%'; paintPager();
       S.saveProgress(rd.id, { ch: rd.ci, pi, percent: val }, !!now);
+    }
+
+    /* ---------------- время чтения и треки ---------------- */
+    let tm = null, tmLast = 0, tmTick = 0, tmCard = null, tmP = null, trkT = 0, trkList = null;
+    const TZ = core.TZ || 'UTC', hex = () => core.uuid().replace(/-/g, '').slice(0, 12), isoOf = ms => new Date(ms).toISOString();
+    const dayOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+    const posKey = () => (rd ? rd.ci * 1e5 + (rd.pg || 0) : 0);
+    const tmActive = () => alive && view === 'reader' && !!rd && !!$r('.lb-text') && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
+    const fmtT = s => Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    function paintTm() { const e = $r('[data-tm]'); if (!e) return; e.textContent = fmtT(tm ? Math.floor((Date.now() - tm.start) / 1000) : tmLast); e.classList.toggle('run', !!tm); }
+    function tmSync() {
+      const on = tmActive();
+      if (on && !tm) { tm = { id: core.uuid(), seq: 0, start: Date.now(), pages: 0, maxKey: posKey(), book: rd.id, title: rd.meta.title, trk: null }; }
+      else if (!on && tm) tmStop();
+      paintTm();
+    }
+    function tmStop() {
+      const t = tm; if (!t) return; tm = null; const end = Date.now(), sec = Math.round((end - t.start) / 1000); tmLast = sec;
+      flushTrk(t, true); if (sec > 20) writeSession(t, end, sec);
+    }
+    /* карточка таймера «Библиотека» и её дело: находим или заводим один раз */
+    function ensureTimer() {
+      if (tmCard) return Promise.resolve(tmCard); if (tmP) return tmP;
+      tmP = (async () => {
+        try {
+          const cards = await core.select('timer_cards', { filters: ['deleted_at=is.null'] });
+          let c = cards.find(x => String(x.name || '').trim().toLowerCase() === 'библиотека'), tg = null;
+          if (c) { const ts = (await core.select('timer_targets', { filters: ['card_id=eq.' + c.id, 'deleted_at=is.null'] })).sort((a, b) => (a.sort || 0) - (b.sort || 0)); tg = ts[0] || null; }
+          if (!c || !tg) {
+            const now = isoOf(Date.now()), tgId = 'tg_' + hex(), cid = c ? c.id : 'tc_' + hex(), rows = [];
+            tg = { id: tgId, card_id: cid, kind: 'label', label: '', item_id: null, sort: 1024, created_at: now, updated_at: core.now(), deleted_at: null };
+            if (!c) { c = { id: cid, name: 'Библиотека', sort: cards.reduce((m, r) => Math.max(m, r.sort || 0), 0) + 1024, last_start: null, last_target: tgId, archived_from: null, created_at: now, updated_at: core.now(), deleted_at: null }; rows.push({ table: 'timer_cards', rows: [c] }); }
+            rows.push({ table: 'timer_targets', rows: [tg] });
+            core.commit({ writes: rows, journal: [{ op: 'create', module: 'timers', entity_kind: 'card', entity_id: cid, summary: 'Таймер добавлен: Библиотека (время чтения)' }] });
+          }
+          tmCard = { card: c.id, target: tg.id }; return tmCard;
+        } catch (e) { return null; } finally { tmP = null; }
+      })();
+      return tmP;
+    }
+    async function writeSession(t, end, sec) {
+      const ids = tmCard || await ensureTimer(); if (!ids) return;
+      const row = { id: t.id, subject_module: 'timers', subject_kind: 'target', subject_id: ids.target, kind: 'session', duration_sec: sec, started_at: isoOf(t.start), ended_at: isoOf(end), local_date: dayOf(t.start), tz: TZ, comment: '', tags: [],
+        meta: { card: ids.card, target: ids.target, book: t.title }, source_device: (core.config && core.config.device) || 'desktop', created_at: isoOf(t.start), updated_at: core.now(), deleted_at: null };
+      core.commit({ writes: [{ table: 'time_entries', rows: [row] }], journal: [{ op: 'create', module: 'timers', entity_kind: 'time_entry', entity_id: t.id, summary: 'Библиотека: чтение «' + t.title + '», ' + Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' с' }] });
+    }
+    /* страницы: одна запись трека на сессию чтения, обновляется по мере переворотов */
+    function countFlip() {
+      if (!tm || !rd || !ui.trk[rd.id]) return; const key = posKey(); if (key <= tm.maxKey) return; tm.maxKey = key;
+      if (Date.now() - tm.start < 30000) return;
+      if (tm.trk && tm.trk.id !== ui.trk[rd.id].id) { flushTrk(tm, true); tm.pages = 0; tm.seq++; }
+      tm.trk = ui.trk[rd.id]; tm.pages++; clearTimeout(trkT); trkT = setTimeout(() => flushTrk(tm, false), 2000);
+    }
+    function flushTrk(t, fin) {
+      clearTimeout(trkT); if (!t || !t.pages || !t.trk) return;
+      const id = 'te_' + t.id.replace(/-/g, '').slice(0, 10) + t.seq, row = { id, track_id: t.trk.id, day: dayOf(Date.now()), value: t.pages, updated_at: core.now(), deleted_at: null };
+      core.commit({ writes: [{ table: 'track_entries', rows: [row] }], journal: fin ? [{ op: 'create', module: 'tracks', entity_kind: 'cell', entity_id: t.trk.id + '@' + row.day, summary: '«' + t.trk.name + '» ' + row.day + ': +' + t.pages + ' стр. (чтение «' + t.title + '»)' }] : [] });
+    }
+    async function loadTracks() {
+      try { const r = await core.select('tracks', { filters: ['deleted_at=is.null'], columns: 'id,name,kind,status,unit,sort_order' }); trkList = r.filter(x => x.kind === 'habit' && x.status !== 'off').sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); }
+      catch (e) { trkList = null; }
+    }
+    function trkHtml() {
+      const cur = ui.trk[rd.id], list = trkList;
+      return '<div class="lb-trk"><h4>Трек для этой книги</h4>' + (list === null ? '<small>Не удалось загрузить список треков.</small>' : (list.length ? '' : '<small>Нет подходящих треков. Денежные не предлагаются. Создайте трек, например «Чтение».</small>')) +
+        (list || []).map(x => `<button type="button" data-trkpick="${esc(x.id)}" class="${cur && cur.id === x.id ? 'on' : ''}">${esc(x.name)}${x.unit ? ' <small>(' + esc(x.unit) + ')</small>' : ''}</button>`).join('') +
+        (cur ? '<button type="button" data-trkpick="">Не вести трек</button>' : '') +
+        '<small>' + (paged() ? 'Каждая страница, перевёрнутая вперёд после 30 секунд в книге, прибавляется в трек. Повторные заходы на ту же страницу не считаются.' : 'Страницы считаются только в постраничном режиме (настройки Aa → Вид).') + '</small></div>';
+    }
+    async function toggleTrk() {
+      const ex = $r('.lb-trk'); if (ex) { ex.remove(); return; } const st = $r('.lb-set'); if (st) st.remove();
+      $r('.lb-body').insertAdjacentHTML('beforeend', '<div class="lb-trk"><small>Загрузка треков…</small></div>');
+      if (!trkList) await loadTracks(); const n = $r('.lb-trk'); if (n && rd) n.outerHTML = trkHtml();
+    }
+    function pickTrk(id) {
+      if (!rd) return; const x = id && (trkList || []).find(r => r.id === id);
+      if (tm) { flushTrk(tm, true); tm.pages = 0; tm.seq++; tm.trk = null; }
+      if (x) ui.trk[rd.id] = { id: x.id, name: x.name }; else delete ui.trk[rd.id]; saveUi();
+      const b = $r('[data-trkbtn]'); if (b) { b.textContent = x ? 'Трек: ' + x.name : 'Трек'; b.classList.toggle('on', !!x); } const w = $r('.lb-trk'); if (w) w.remove();
     }
     function drawerHtml() {
       const bk = rd.book;
@@ -6098,13 +6227,13 @@ window.LifeLibCss = `
     }
     function setHtml() {
       const seg = (k, vals) => '<span class="seg">' + vals.map(v => `<button type="button" data-set="${k}" data-v="${esc(v[0])}" class="${String(ui[k]) === String(v[0]) ? 'on' : ''}">${esc(v[1])}</button>`).join('') + '</span>';
-      return `<div class="lb-set"><label>Размер шрифта <span class="seg"><button type="button" data-act="fs-" aria-label="Меньше">A−</button><b style="min-width:30px;text-align:center">${ui.fs}</b><button type="button" data-act="fs+" aria-label="Больше">A+</button></span></label>
+      return `<div class="lb-set"><label>Вид ${seg('mode', [['page', 'Страницами'], ['scroll', 'Прокрутка']])}</label><label>Размер шрифта <span class="seg"><button type="button" data-act="fs-" aria-label="Меньше">A−</button><b style="min-width:30px;text-align:center">${ui.fs}</b><button type="button" data-act="fs+" aria-label="Больше">A+</button></span></label>
         <label>Шрифт ${seg('ff', [['serif', 'С засечками'], ['sans', 'Без засечек']])}</label><label>Интервал ${seg('lh', [[1.4, 'Плотно'], [1.6, 'Обычно'], [1.85, 'Свободно']])}</label>
         <label>Ширина ${seg('w', [[560, 'Узко'], [720, 'Средне'], [920, 'Широко']])}</label><label>Тема ${seg('theme', [['light', 'Светлая'], ['sepia', 'Сепия'], ['dark', 'Тёмная']])}</label></div>`;
     }
-    function applyUi() { const r = $r('.lb-rd'); if (!r) return; r.dataset.theme = ui.theme; r.dataset.ff = ui.ff; r.style.setProperty('--fs', ui.fs + 'px'); r.style.setProperty('--lh', ui.lh); r.style.setProperty('--w', ui.w + 'px'); saveUi(); const keep = rd.pi; showChapter(rd.ci, keep); }
+    function applyUi() { const r = $r('.lb-rd'); if (!r) return; r.dataset.theme = ui.theme; r.dataset.ff = ui.ff; r.style.setProperty('--fs', ui.fs + 'px'); r.style.setProperty('--lh', ui.lh); r.style.setProperty('--w', ui.w + 'px'); saveUi(); const keep = rd.pi; showChapter(rd.ci, keep); if (tm) tm.maxKey = posKey(); }
     function closePop() { if (pop) { pop.remove(); pop = null; } }
-    function toggleSet() { const ex = $r('.lb-set'); if (ex) { ex.remove(); return; } $r('.lb-body').insertAdjacentHTML('beforeend', setHtml()); }
+    function toggleSet() { const ex = $r('.lb-set'); if (ex) { ex.remove(); return; } const tr = $r('.lb-trk'); if (tr) tr.remove(); $r('.lb-body').insertAdjacentHTML('beforeend', setHtml()); }
     function refreshSet() { const ex = $r('.lb-set'); if (ex) { ex.outerHTML = setHtml(); } }
     function doSearch() { const q = $r('.lb-q'); rd.q = q ? q.value : rd.q; rd.res = LM.search(rd.book, rd.q); paintDrawer(); const i = $r('.lb-q'); if (i) i.focus(); }
     function addMark() {
@@ -6112,8 +6241,8 @@ window.LifeLibCss = `
       if (marks.some(m => m.ch === rd.ci && m.pi === rd.pi)) { toast('Здесь уже есть закладка'); return; }
       marks.push({ ch: rd.ci, pi: rd.pi, text, ts: core.now() }); S.saveProgress(rd.id, { ch: rd.ci, pi: rd.pi, percent: rd.pc || 0, bookmarks: marks }, true); toast('Закладка поставлена'); if (rd.drawer === 'marks') paintDrawer();
     }
-    function toast(t) { const l = $r('[data-pc]'); if (!l) return; const old = rd.pc != null ? rd.pc + '%' : ''; l.textContent = t; setTimeout(() => { if (l.isConnected) l.textContent = old; }, 1600); }
-    function leaveReader() { track(true); S.flushProgress(); closePop(); view = 'shelf'; rd = null; paintShelf(); S.load(); }
+    function toast(t) { const l = $r('[data-pc]'); if (!l) return; rd.toasting = true; l.textContent = t; setTimeout(() => { if (rd) rd.toasting = false; if (l.isConnected && rd) l.textContent = pcText(); }, 1600); }
+    function leaveReader() { track(true); S.flushProgress(); closePop(); view = 'shelf'; tmSync(); rd = null; paintShelf(); S.load(); }
 
     /* ---------------- события ---------------- */
     root.addEventListener('click', e => {
@@ -6122,7 +6251,9 @@ window.LifeLibCss = `
       const note = t.closest('.lb-nl'); if (note && rd) { const txt = rd.book.notes[note.dataset.note]; if (txt) { pop = document.createElement('div'); pop.className = 'lb-pop'; pop.textContent = txt; document.body.appendChild(pop); const r = note.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + 'px'; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + 'px'; } e.stopPropagation(); return; }
       const dm = t.closest('[data-delmark]'); if (dm && rd) { const marks = (S.progressOf(rd.id).bookmarks || []).filter((_, i) => i !== +dm.dataset.delmark); S.saveProgress(rd.id, { bookmarks: marks }, true); paintDrawer(); return; }
       const it = t.closest('.lb-it[data-ch]'); if (it && rd) { showChapter(+it.dataset.ch, it.dataset.pi != null ? +it.dataset.pi : 0, it.dataset.pi != null); return; }
-      const sb = t.closest('[data-set]'); if (sb && rd) { const k = sb.dataset.set, v = sb.dataset.v; ui[k] = (k === 'ff' || k === 'theme') ? v : +v; refreshSet(); applyUi(); return; }
+      { const tp = t.closest('[data-trkpick]'); if (tp && rd) { pickTrk(tp.dataset.trkpick); return; } const tr = root.querySelector('.lb-trk'); if (tr && !t.closest('.lb-trk') && !t.closest('[data-act=trk]')) tr.remove(); }
+      if (paged() && rd && !t.closest('.lb-nl') && t.closest('.lb-text')) { const r = t.closest('.lb-text').getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.25) { turn(-1); return; } if (x > 0.75) { turn(1); return; } }
+      const sb = t.closest('[data-set]'); if (sb && rd) { const k = sb.dataset.set, v = sb.dataset.v; ui[k] = (k === 'ff' || k === 'theme' || k === 'mode') ? v : +v; refreshSet(); applyUi(); return; }
       const b = t.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
       if (a === 'add') { const f = root.querySelector('.lb-file'); if (f) f.click(); }
       else if (a === 'open') openBook(id);
@@ -6135,22 +6266,32 @@ window.LifeLibCss = `
       else if (a === 'do-search') doSearch();
       else if (a === 'mark') addMark();
       else if (a === 'aa') toggleSet();
+      else if (a === 'trk') toggleTrk();
+      else if (a === 'pg+') turn(1); else if (a === 'pg-') turn(-1);
       else if (a === 'fs-' || a === 'fs+') { const i = Math.max(0, FS.indexOf(ui.fs)), j = Math.min(FS.length - 1, Math.max(0, i + (a === 'fs+' ? 1 : -1))); ui.fs = FS[j]; refreshSet(); applyUi(); }
     });
     root.addEventListener('change', e => {
       const s = e.target.closest('[data-share]'); if (s && shareId) { const r = S.setShare(shareId, s.dataset.share, s.checked); if (!r.ok) say(r.msg, true); return; }
       if (e.target.classList.contains('lb-file')) { const fl = Array.prototype.slice.call(e.target.files); e.target.value = ''; addFiles(fl); }
     });
-    root.addEventListener('keydown', e => { if (e.target.classList && e.target.classList.contains('lb-q') && e.key === 'Enter') { e.preventDefault(); doSearch(); } if (e.key === 'Escape') { if (shareId) { shareId = null; paintShelf(); } else if (rd && $r('.lb-set')) toggleSet(); else if (rd && rd.drawer) { rd.drawer = null; paintDrawer(); } } });
+    root.addEventListener('keydown', e => { if (e.target.classList && e.target.classList.contains('lb-q') && e.key === 'Enter') { e.preventDefault(); doSearch(); } if (e.key === 'Escape') { if (shareId) { shareId = null; paintShelf(); } else if (rd && $r('.lb-set')) toggleSet(); else if (rd && rd.drawer) { rd.drawer = null; paintDrawer(); } else { const w = root.querySelector('.lb-trk'); if (w) w.remove(); } }
+      if (rd && paged() && !(e.target.closest && e.target.closest('input,textarea,select')) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const k = e.key; if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); turn(1); } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); turn(-1); }
+      } });
     root.addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(() => track(false), 200); }, true);
     const stop = e => { e.preventDefault(); };
     root.addEventListener('dragover', e => { if (view === 'shelf') { stop(e); const a = root.querySelector('.lb-app'); if (a) a.classList.add('dragging'); } });
     root.addEventListener('dragleave', e => { const a = root.querySelector('.lb-app'); if (a && !root.contains(e.relatedTarget)) a.classList.remove('dragging'); });
     root.addEventListener('drop', e => { if (view !== 'shelf') return; stop(e); const a = root.querySelector('.lb-app'); if (a) a.classList.remove('dragging'); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(Array.prototype.slice.call(e.dataTransfer.files)); });
 
+    /* окно потеряло фокус / свёрнуто / ушли из модуля → таймер останавливается; макет пересчитывается при изменении размера и загрузке картинок */
+    let rsT = 0; const onFocus = () => { if (alive) tmSync(); }, onResize = () => { clearTimeout(rsT); rsT = setTimeout(relayout, 150); };
+    window.addEventListener('blur', onFocus); window.addEventListener('focus', onFocus); window.addEventListener('pagehide', onFocus); window.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onFocus);
+    root.addEventListener('load', () => { clearTimeout(rsT); rsT = setTimeout(relayout, 100); }, true);
+    tmTick = setInterval(() => { if (alive) tmSync(); }, 1000);
     paintShelf(); S.load();
     return {
-      unmount() { alive = false; try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
+      unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
     };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.library = { mount };
