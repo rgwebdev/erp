@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D137_M39_S28";</script>
+<script>window.LIFE_BUILD = "D138_M40_S29";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -112,6 +112,39 @@
     emit('auth', true);
     flush();
     return { uid: me(), email: email() };
+  }
+  /* Регистрация по приглашению: код уходит в user_metadata, базa пускает только с действующим кодом (SQL 0001, handle_new_user). */
+  async function signUp(em, pw, code) {
+    em = String(em || '').trim(); code = String(code || '').trim().toUpperCase();
+    if (!configured()) throw new Error('Не заданы адрес проекта и публичный ключ');
+    if (!em || !pw) throw new Error('Введите email и пароль');
+    if (!code) throw new Error('Введите код приглашения');
+    if (String(pw).length < 6) throw new Error('Пароль не короче 6 знаков');
+    const bad = 'Код приглашения недействителен: он одноразовый и действует ограниченное время. Попросите новый.';
+    try { const c = await raw('/rest/v1/rpc/invite_check', { method: 'POST', noAuth: true, body: { p_code: code } }); if (c.data === false) throw Object.assign(new Error(bad), { invite: true }); }
+    catch (e) { if (e.invite || e.net) throw e; /* функции проверки может не быть (SQL 0020): тогда решает сама база */ }
+    let r;
+    try { r = await raw('/auth/v1/signup', { method: 'POST', noAuth: true, body: { email: em, password: pw, data: { invite: code } } }); }
+    catch (e) {
+      if (/database error/i.test(e.message)) e.message = bad;
+      else if (/already registered|already been registered/i.test(e.message)) e.message = 'Этот email уже зарегистрирован. Войдите или восстановите пароль.';
+      throw e;
+    }
+    const d = r.data || {};
+    if (d.access_token) { setSess(d, em); emit('auth', true); flush(); return { uid: me(), email: email() }; }
+    return { confirm: true };
+  }
+  /* Письмо со ссылкой для нового пароля. Адрес возврата нужно один раз указать в Supabase (Authentication → URL Configuration). */
+  async function recover(em) {
+    em = String(em || '').trim(); if (!configured()) throw new Error('Не заданы адрес проекта и публичный ключ'); if (!em) throw new Error('Введите email');
+    await raw('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', noAuth: true, body: { email: em } });
+    return true;
+  }
+  /* Новый пароль по токену из письма (ссылка открывает приложение с #access_token=…&type=recovery). */
+  async function setPassword(token, pw) {
+    if (!token) throw new Error('Ссылка из письма недействительна'); if (String(pw || '').length < 6) throw new Error('Пароль не короче 6 знаков');
+    await raw('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: { password: pw } });
+    return jwtClaims(token).email || '';
   }
   async function signOut() {
     try { if (sess) await raw('/auth/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + sess.access } }); } catch (e) { /* выходим локально в любом случае */ }
@@ -301,7 +334,7 @@
   function retryDead() { dead.forEach(d => queue.push(d.item)); dead = []; persist(); emit('queue', status()); return flush(); }
   function clearDead() { dead = []; persist(); emit('dead', status()); }
 
-  const api = { init, setConn, configured, config: cfg, on, signIn, signOut, session: () => sess, me, email, setViewUser, viewUser, reloadSession,
+  const api = { init, setConn, configured, config: cfg, on, signIn, signUp, recover, setPassword, signOut, session: () => sess, me, email, setViewUser, viewUser, reloadSession,
     request, select, cache, commit, upsert, log, flush, status, deadList, retryDead, clearDead, uuid, now, localDate, store, TZ };
   global.LifeCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -310,40 +343,66 @@
 </script>
 <script>
 /* ---- core/login-ui.js ---- */
-/* Простая форма входа поверх LifeCore. LifeLogin.mount(элемент, {onDone}) */
+/* Форма входа поверх LifeCore: вход, регистрация по коду приглашения, «Забыл пароль», новый пароль по ссылке из письма.
+   LifeLogin.mount(элемент, {onDone}). Ссылка вида …/index.html?invite=КОД сразу открывает регистрацию с этим кодом. */
 (function (global) {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const IN = 'width:100%;padding:6px', LBL = 'display:block;margin-bottom:8px', LNK = 'background:none;border:0;padding:0;color:#2a62c9;text-decoration:underline;cursor:pointer;font:inherit';
 
   function mount(el, o) {
     o = o || {};
-    const core = global.LifeCore;
-    const needConn = !core.configured();
-    el.innerHTML = `<form class="lg-form" autocomplete="on" style="max-width:360px;margin:40px auto;padding:16px;font:14px system-ui,sans-serif">
-      <h2 style="margin:0 0 12px;font-size:18px">Вход в LifeERP</h2>
-      ${needConn ? `<label style="display:block;margin-bottom:8px">Адрес проекта Supabase<br><input name="url" style="width:100%;padding:6px" placeholder="https://xxxx.supabase.co"></label>
-      <label style="display:block;margin-bottom:8px">Публичный ключ (anon)<br><input name="key" style="width:100%;padding:6px"></label>` : ''}
-      <label style="display:block;margin-bottom:8px">Email<br><input name="email" type="email" autocomplete="username" style="width:100%;padding:6px" value="${esc(core.email())}"></label>
-      <label style="display:block;margin-bottom:8px">Пароль<br><input name="pass" type="password" autocomplete="current-password" style="width:100%;padding:6px"></label>
-      <button type="submit" style="padding:7px 16px">Войти</button>
-      <div class="lg-msg" style="margin-top:10px;color:#b3261e;white-space:pre-wrap"></div></form>`;
-    const f = el.querySelector('form'), msg = el.querySelector('.lg-msg');
-    f.addEventListener('submit', async ev => {
-      ev.preventDefault(); msg.textContent = '';
+    const core = global.LifeCore, needConn = !core.configured();
+    const qs = new URLSearchParams(location.search), hs = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const inviteFromUrl = (qs.get('invite') || '').trim().toUpperCase(), token = hs.get('type') === 'recovery' ? hs.get('access_token') : '', linkErr = hs.get('error_description') || '';
+    let mode = token ? 'newpass' : (inviteFromUrl ? 'register' : 'login'), note = linkErr ? 'Ссылка из письма недействительна или устарела. Запросите новую («Забыл пароль»).' : '', good = '';
+    const conn = () => needConn ? `<label style="${LBL}">Адрес проекта Supabase<br><input name="url" style="${IN}" placeholder="https://xxxx.supabase.co"></label>
+      <label style="${LBL}">Публичный ключ (anon)<br><input name="key" style="${IN}"></label>` : '';
+    const emailF = `<label style="${LBL}">Email<br><input name="email" type="email" autocomplete="username" style="${IN}" value="${esc(core.email())}"></label>`;
+    const pwF = (n, t, ac) => `<label style="${LBL}">${t}<br><input name="${n}" type="password" autocomplete="${ac}" style="${IN}"></label>`;
+    const BODY = {
+      login: () => ({ h: 'Вход в LifeERP', b: conn() + emailF + pwF('pass', 'Пароль', 'current-password'), btn: 'Войти',
+        foot: `<button type="button" data-lg="register" style="${LNK}">Регистрация по приглашению</button> · <button type="button" data-lg="forgot" style="${LNK}">Забыл пароль</button>` }),
+      register: () => ({ h: 'Регистрация по приглашению', b: conn() + `<label style="${LBL}">Код приглашения<br><input name="code" autocomplete="off" autocapitalize="characters" style="${IN};text-transform:uppercase;letter-spacing:1px" value="${esc(inviteFromUrl)}"></label>` + emailF.replace('value="' + esc(core.email()) + '"', 'value=""') + pwF('pass', 'Пароль (не короче 6 знаков)', 'new-password') + pwF('pass2', 'Пароль ещё раз', 'new-password'), btn: 'Зарегистрироваться',
+        foot: `<button type="button" data-lg="login" style="${LNK}">← Ко входу</button><div style="margin-top:6px;color:#666">Без кода зарегистрироваться нельзя: его выдаёт владелец системы.</div>` }),
+      forgot: () => ({ h: 'Восстановление пароля', b: conn() + emailF + '<div style="margin-bottom:8px;color:#666">Пришлём письмо со ссылкой, по ней можно задать новый пароль.</div>', btn: 'Отправить письмо',
+        foot: `<button type="button" data-lg="login" style="${LNK}">← Ко входу</button>` }),
+      newpass: () => ({ h: 'Новый пароль', b: conn() + pwF('pass', 'Новый пароль (не короче 6 знаков)', 'new-password') + pwF('pass2', 'Пароль ещё раз', 'new-password'), btn: 'Сохранить и войти', foot: '' })
+    };
+    function paint() {
+      const m = BODY[mode]();
+      el.innerHTML = `<form class="lg-form" autocomplete="on" style="max-width:360px;margin:40px auto;padding:16px;font:14px system-ui,sans-serif"><h2 style="margin:0 0 12px;font-size:18px">${m.h}</h2>${m.b}
+        <button type="submit" style="padding:7px 16px">${m.btn}</button><div class="lg-foot" style="margin-top:12px">${m.foot}</div>
+        <div class="lg-msg" style="margin-top:10px;color:#b3261e;white-space:pre-wrap">${esc(note)}</div><div class="lg-ok" style="margin-top:10px;color:#1e7a3a;white-space:pre-wrap">${esc(good)}</div></form>`;
+      note = ''; good = '';
+    }
+    const fail = (f, t) => { f.querySelector('.lg-msg').textContent = t; f.querySelector('.lg-ok').textContent = ''; };
+    el.addEventListener('click', e => { const b = e.target.closest('[data-lg]'); if (b && el.contains(b)) { mode = b.dataset.lg; paint(); } });
+    el.addEventListener('submit', async ev => {
+      const f = ev.target.closest('form.lg-form'); if (!f) return; ev.preventDefault(); f.querySelector('.lg-msg').textContent = ''; f.querySelector('.lg-ok').textContent = '';
       const v = n => (f.elements[n] ? f.elements[n].value : '');
       try {
         if (needConn) { if (!v('url').trim() || !v('key').trim()) throw new Error('Введите адрес проекта и публичный ключ'); core.setConn(v('url'), v('key')); }
-        await core.signIn(v('email'), v('pass'));
-        f.elements.pass.value = '';
-        if (o.onDone) o.onDone();
+        if (mode === 'login') { await core.signIn(v('email'), v('pass')); f.elements.pass.value = ''; if (o.onDone) o.onDone(); }
+        else if (mode === 'register') {
+          if (v('pass') !== v('pass2')) throw new Error('Пароли не совпадают');
+          const r = await core.signUp(v('email'), v('pass'), v('code'));
+          if (r.confirm) { mode = 'login'; good = 'Аккаунт создан. Включено подтверждение почты: подтвердите письмо и войдите.'; paint(); return; }
+          if (qs.has('invite')) history.replaceState(null, '', location.pathname + location.hash); if (o.onDone) o.onDone();
+        } else if (mode === 'forgot') { await core.recover(v('email')); good = 'Если такой email зарегистрирован, на него отправлено письмо со ссылкой. Проверьте и «Спам».'; f.querySelector('.lg-ok').textContent = good; }
+        else if (mode === 'newpass') {
+          if (v('pass') !== v('pass2')) throw new Error('Пароли не совпадают');
+          const em = await core.setPassword(token, v('pass')); history.replaceState(null, '', location.pathname + location.search);
+          try { await core.signIn(em, v('pass')); if (o.onDone) o.onDone(); } catch (e2) { mode = 'login'; good = 'Пароль изменён. Войдите с новым паролем.'; paint(); }
+        }
       } catch (e) {
-        msg.textContent = e.net ? 'Нет связи с базой. Проверьте интернет и адрес проекта.' : (e.message === 'Invalid login credentials' ? 'Неверный email или пароль.' : e.message);
+        fail(f, e.net ? 'Нет связи с базой. Проверьте интернет и адрес проекта.' : (e.message === 'Invalid login credentials' ? 'Неверный email или пароль.' : (/rate limit/i.test(e.message) ? 'Слишком много писем подряд. Подождите несколько минут.' : e.message)));
       }
     });
+    paint();
   }
   global.LifeLogin = { mount };
 })(window);
-
 
 </script>
 <script>
@@ -7651,7 +7710,8 @@ window.LifeSettingsCss = `
   const M = global.LifeSettingsModel;
   global.LifeModules = global.LifeModules || {};
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const SECS = [['profile', 'Профиль'], ['theme', 'Оформление'], ['modules', 'Модули'], ['widgets', 'Виджеты'], ['overview', 'Обзор'], ['presets', 'Наборы и сброс']];
+  const SECS0 = [['profile', 'Профиль'], ['theme', 'Оформление'], ['modules', 'Модули'], ['widgets', 'Виджеты'], ['overview', 'Обзор'], ['presets', 'Наборы и сброс']];
+  const SEC_INV = ['invites', 'Приглашения'];
   const SEC_KEY = 'lifeerp-settings-sec';
   const START = { bg: '#f1efea', card: '#ffffff', text: '#1f2a24' };
 
@@ -7668,7 +7728,8 @@ window.LifeSettingsCss = `
     ctx = ctx || {};
     const core = ctx.core || global.LifeCore, S = ctx.settings, prof = ctx.profile || { name: () => '', saveName: async () => {} };
     if (!document.getElementById('se-css')) { const s = document.createElement('style'); s.id = 'se-css'; s.textContent = global.LifeSettingsCss; document.head.appendChild(s); }
-    let sec = core.store.get(SEC_KEY, 'profile'); if (!SECS.some(x => x[0] === sec)) sec = 'profile';
+    const isM = () => !!(ctx.isMaster && ctx.isMaster() && global.LifeInvites), secs = () => (isM() ? SECS0.concat([SEC_INV]) : SECS0);
+    let sec = core.store.get(SEC_KEY, 'profile'); if (!SECS0.some(x => x[0] === sec) && sec !== 'invites') sec = 'profile';
     let alive = true, draft = null, msg = '', ok = '';
     const V = k => S.get(k), C = k => M.CATALOG[k];
     el.innerHTML = '<div class="se"><nav class="se-nav" aria-label="Разделы настроек"></nav><div class="se-body"></div></div>';
@@ -7745,7 +7806,8 @@ window.LifeSettingsCss = `
         <section class="ui-card se-sec"><h2>Наборы раскладки</h2><div class="ui-mut">Порядок и видимость модулей, стартовая вкладка.</div>${mine('layout')}<div class="se-foot"><input class="ui-in" data-f="pname" data-kind="layout" maxlength="60" placeholder="Название набора"><button type="button" class="ui-btn" data-savepreset="layout">Сохранить текущую раскладку</button></div></section>
         <section class="ui-card se-sec"><h2>Сброс</h2><div class="ui-mut">Вернуть все настройки (кроме имени и картинки) к значениям по умолчанию.</div><div class="se-foot"><button type="button" class="ui-btn" data-resetall>Сбросить всё</button></div><div class="se-msg ${ok ? 'se-ok' : ''}" role="status">${esc(msg || ok)}</div></section>`;
     }
-    const SECF = { profile: secProfile, theme: secTheme, modules: secModules, widgets: secWidgets, overview: secOverview, presets: secPresets };
+    const secInvites = () => '<section class="ui-card se-sec" data-invites></section>';
+    const SECF = { invites: secInvites, profile: secProfile, theme: secTheme, modules: secModules, widgets: secWidgets, overview: secOverview, presets: secPresets };
 
     function paintAv() {
       const av = body.querySelector('[data-av]'); if (!av) return; const img = V('profile.avatar'), inp = body.querySelector('[data-f=name]'), nm = (inp ? inp.value : prof.name()) || core.email() || '?';
@@ -7755,8 +7817,9 @@ window.LifeSettingsCss = `
     function render() {
       if (!alive) return; const y = global.scrollY;
       if (S.state === 'error') { nav.innerHTML = ''; body.innerHTML = `<section class="ui-card"><h2>Настройки</h2><div class="ov-err" style="color:var(--ui-bad)">${esc(S.note || 'Не удалось прочитать настройки')}</div><button class="ui-btn" data-reload type="button">Повторить</button></section>`; return; }
-      nav.innerHTML = SECS.map(s => `<button type="button" class="${s[0] === sec ? 'on' : ''}" data-sec="${s[0]}">${esc(s[1])}</button>`).join('');
-      body.innerHTML = (S.note ? `<div class="ui-mut" style="font-size:12px">${esc(S.note)}</div>` : '') + SECF[sec](); paintAv(); global.scrollTo(0, y);
+      if (sec === 'invites' && !isM()) sec = 'profile';
+      nav.innerHTML = secs().map(s => `<button type="button" class="${s[0] === sec ? 'on' : ''}" data-sec="${s[0]}">${esc(s[1])}</button>`).join('');
+      body.innerHTML = (S.note ? `<div class="ui-mut" style="font-size:12px">${esc(S.note)}</div>` : '') + SECF[sec](); paintAv(); if (sec === 'invites') { const h = body.querySelector('[data-invites]'); if (h) global.LifeInvites.mount(h, core); } global.scrollTo(0, y);
     }
 
     /* ---------- действия ---------- */
@@ -7806,9 +7869,77 @@ window.LifeSettingsCss = `
     nav.addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (!b) return; sec = b.dataset.sec; msg = ok = ''; core.store.set(SEC_KEY, sec); render(); });
     const off = S.subscribe(() => { if (alive) render(); });
     render();
-    return { reload() { S.load(); }, unmount() { alive = false; off(); el.innerHTML = ''; } };
+    let wasM = isM(); const mTimer = setInterval(() => { if (isM() !== wasM) { wasM = !wasM; render(); } }, 700); /* роль мастера приходит из оболочки чуть позже первого показа */
+    return { reload() { S.load(); }, unmount() { alive = false; clearInterval(mTimer); off(); el.innerHTML = ''; } };
   }
   global.LifeModules.settings = { mount };
+})(window);
+
+</script>
+<script>
+/* ---- modules/invites.js ---- */
+/* Приглашения (только мастер): создать одноразовый код / ссылку для регистрации, посмотреть, кто и когда зарегистрировался, отозвать.
+   Серверная часть: invites + create_invite() (SQL 0001), revoke_invite() (SQL 0020). Раздел «Приглашения» в Настройках.
+   LifeInvites.mount(элемент, core) → {destroy} */
+(function (global) {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const DAYS = [[1, '1 день'], [3, '3 дня'], [7, '7 дней'], [14, '14 дней'], [30, '30 дней']];
+  const fmt = iso => { try { return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  const linkOf = code => location.origin + location.pathname + '?invite=' + code;
+
+  function mount(host, core) {
+    let alive = true, rows = [], names = {}, state = 'loading', msg = '', fresh = null, days = 7, note = '';
+    const say = (t, bad) => { msg = t || ''; msgBad = !!bad; paint(); }; let msgBad = false;
+    async function load() {
+      try {
+        const r = await core.request('/rest/v1/invites?select=code,note,created_at,expires_at,used_by,used_at&order=created_at.desc'); rows = Array.isArray(r.data) ? r.data : [];
+        try { const p = await core.request('/rest/v1/profiles?select=user_id,display_name'); (p.data || []).forEach(x => { names[x.user_id] = x.display_name || ''; }); } catch (e) { /* имена не обязательны */ }
+        state = 'ready';
+      } catch (e) { state = 'error'; msg = e.net ? 'Нет связи с базой.' : (e.message || 'Не удалось прочитать приглашения'); msgBad = true; }
+      paint();
+    }
+    function status(r) {
+      if (r.used_at) return { t: 'Зарегистрировался' + (names[r.used_by] ? ': ' + esc(names[r.used_by]) : '') + ', ' + fmt(r.used_at), k: 'used' };
+      if (Date.parse(r.expires_at) <= Date.now()) return { t: 'Истёк или отозван', k: 'dead' };
+      return { t: 'Ждёт регистрации до ' + fmt(r.expires_at), k: 'live' };
+    }
+    function paint() {
+      if (!alive || !host.isConnected) return;
+      const list = rows.map(r => { const st = status(r);
+        return `<div class="se-li ${st.k === 'live' ? '' : 'off'}"><span class="n"><b style="letter-spacing:1px">${esc(r.code)}</b>${r.note ? ' — ' + esc(r.note) : ''}<small>${st.t}</small></span>
+          ${st.k === 'live' ? `<span class="mv"><button type="button" class="ui-btn sm" data-copy="${esc(linkOf(r.code))}">Ссылка</button><button type="button" class="ui-btn sm" data-copy="${esc(r.code)}">Код</button><button type="button" class="ui-btn sm" data-revoke="${esc(r.code)}">Отозвать</button></span>` : ''}</div>`; }).join('');
+      host.innerHTML = `<h2>Приглашения</h2><div class="ui-mut">Зарегистрироваться можно только с вашим кодом. Код одноразовый и действует ограниченное время. Отправьте человеку ссылку или код сами.</div>
+        <div class="se-row"><label>Кому<small>Пометка для себя, например имя</small></label><div class="v"><input class="ui-in" data-note maxlength="60" value="${esc(note)}" placeholder="Мама"></div></div>
+        <div class="se-row"><label>Срок действия</label><div class="v"><select class="ui-in" data-days>${DAYS.map(d => `<option value="${d[0]}" ${d[0] === days ? 'selected' : ''}>${d[1]}</option>`).join('')}</select><button type="button" class="ui-btn" data-new>Создать приглашение</button></div></div>
+        ${fresh ? `<div class="se-row" style="background:var(--ui-soft,rgba(0,0,0,.04));border-radius:8px;padding:8px"><label>Новое приглашение<small>Покажите или отправьте человеку</small></label><div class="v" style="flex-wrap:wrap"><b style="letter-spacing:1px;font-size:16px">${esc(fresh)}</b><button type="button" class="ui-btn sm" data-copy="${esc(linkOf(fresh))}">Копировать ссылку</button><button type="button" class="ui-btn sm" data-copy="${esc(fresh)}">Копировать код</button></div></div>` : ''}
+        ${msg ? `<div class="ui-mut" style="color:${msgBad ? 'var(--ui-bad,#b3261e)' : 'inherit'}">${esc(msg)}</div>` : ''}
+        <div class="se-sub">Выданные приглашения</div>${state === 'loading' ? '<div class="ui-mut">Загрузка…</div>' : (list || '<div class="ui-mut">Пока нет.</div>')}`;
+    }
+    async function copy(t, b) {
+      try { await navigator.clipboard.writeText(t); } catch (e) { try { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } catch (e2) { window.prompt('Скопируйте:', t); } }
+      if (b) { const o = b.textContent; b.textContent = 'Скопировано'; setTimeout(() => { if (b.isConnected) b.textContent = o; }, 1200); }
+    }
+    host.addEventListener('input', e => { if (e.target.matches('[data-note]')) note = e.target.value; });
+    host.addEventListener('change', e => { if (e.target.matches('[data-days]')) days = +e.target.value; });
+    host.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.copy) return copy(b.dataset.copy, b);
+      if (b.dataset.new !== undefined) {
+        b.disabled = true;
+        try { const r = await core.request('/rest/v1/rpc/create_invite', { method: 'POST', body: { p_note: note.trim(), p_days: days } }); fresh = String(r.data || '').replace(/"/g, ''); note = ''; msg = ''; await load(); }
+        catch (er) { fresh = null; say(/MASTER_ONLY/.test(er.message) ? 'Приглашать может только владелец системы.' : (er.message || 'Не удалось создать'), true); }
+        return;
+      }
+      if (b.dataset.revoke) {
+        try { await core.request('/rest/v1/rpc/revoke_invite', { method: 'POST', body: { p_code: b.dataset.revoke } }); if (fresh === b.dataset.revoke) fresh = null; msg = ''; await load(); }
+        catch (er) { say(er.status === 404 ? 'Отзыв появится после SQL 0020 (выполните файл 0020_invites_ui.sql в Supabase).' : (er.message || 'Не удалось отозвать'), true); }
+      }
+    });
+    paint(); load();
+    return { destroy() { alive = false; } };
+  }
+  global.LifeInvites = { mount };
 })(window);
 
 </script>
@@ -8866,7 +8997,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       top.hidden = false; rail.hidden = false; paintLogo(); $('.sh-who').textContent = core.email();
       renderTabs(); updateBanner(); applyDock(); applyTheme();
       const m = modules.find(x => x.id === tab);
-      mod = m.mount(main, { core, onAuthLost: show, go, header: headerApi, phone: setPhone, settings: ST, profile: { name: myName, saveName }, onPage: () => { if (PS) PS.refresh(pageMod(), mod); } });
+      mod = m.mount(main, { core, onAuthLost: show, go, header: headerApi, phone: setPhone, settings: ST, isMaster: () => profiles.some(p => p.user_id === core.me() && p.role === 'master'), profile: { name: myName, saveName }, onPage: () => { if (PS) PS.refresh(pageMod(), mod); } });
       PS.refresh(pageMod(), mod); syncPg();
       loadProfiles();
     }

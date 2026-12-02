@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D112_M39_S24";</script>
+<script>window.LIFE_BUILD = "D138_M40_S29";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -115,6 +115,39 @@
     emit('auth', true);
     flush();
     return { uid: me(), email: email() };
+  }
+  /* Регистрация по приглашению: код уходит в user_metadata, базa пускает только с действующим кодом (SQL 0001, handle_new_user). */
+  async function signUp(em, pw, code) {
+    em = String(em || '').trim(); code = String(code || '').trim().toUpperCase();
+    if (!configured()) throw new Error('Не заданы адрес проекта и публичный ключ');
+    if (!em || !pw) throw new Error('Введите email и пароль');
+    if (!code) throw new Error('Введите код приглашения');
+    if (String(pw).length < 6) throw new Error('Пароль не короче 6 знаков');
+    const bad = 'Код приглашения недействителен: он одноразовый и действует ограниченное время. Попросите новый.';
+    try { const c = await raw('/rest/v1/rpc/invite_check', { method: 'POST', noAuth: true, body: { p_code: code } }); if (c.data === false) throw Object.assign(new Error(bad), { invite: true }); }
+    catch (e) { if (e.invite || e.net) throw e; /* функции проверки может не быть (SQL 0020): тогда решает сама база */ }
+    let r;
+    try { r = await raw('/auth/v1/signup', { method: 'POST', noAuth: true, body: { email: em, password: pw, data: { invite: code } } }); }
+    catch (e) {
+      if (/database error/i.test(e.message)) e.message = bad;
+      else if (/already registered|already been registered/i.test(e.message)) e.message = 'Этот email уже зарегистрирован. Войдите или восстановите пароль.';
+      throw e;
+    }
+    const d = r.data || {};
+    if (d.access_token) { setSess(d, em); emit('auth', true); flush(); return { uid: me(), email: email() }; }
+    return { confirm: true };
+  }
+  /* Письмо со ссылкой для нового пароля. Адрес возврата нужно один раз указать в Supabase (Authentication → URL Configuration). */
+  async function recover(em) {
+    em = String(em || '').trim(); if (!configured()) throw new Error('Не заданы адрес проекта и публичный ключ'); if (!em) throw new Error('Введите email');
+    await raw('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', noAuth: true, body: { email: em } });
+    return true;
+  }
+  /* Новый пароль по токену из письма (ссылка открывает приложение с #access_token=…&type=recovery). */
+  async function setPassword(token, pw) {
+    if (!token) throw new Error('Ссылка из письма недействительна'); if (String(pw || '').length < 6) throw new Error('Пароль не короче 6 знаков');
+    await raw('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: { password: pw } });
+    return jwtClaims(token).email || '';
   }
   async function signOut() {
     try { if (sess) await raw('/auth/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + sess.access } }); } catch (e) { /* выходим локально в любом случае */ }
@@ -304,7 +337,7 @@
   function retryDead() { dead.forEach(d => queue.push(d.item)); dead = []; persist(); emit('queue', status()); return flush(); }
   function clearDead() { dead = []; persist(); emit('dead', status()); }
 
-  const api = { init, setConn, configured, config: cfg, on, signIn, signOut, session: () => sess, me, email, setViewUser, viewUser, reloadSession,
+  const api = { init, setConn, configured, config: cfg, on, signIn, signUp, recover, setPassword, signOut, session: () => sess, me, email, setViewUser, viewUser, reloadSession,
     request, select, cache, commit, upsert, log, flush, status, deadList, retryDead, clearDead, uuid, now, localDate, store, TZ };
   global.LifeCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -313,40 +346,66 @@
 </script>
 <script>
 /* ---- core/login-ui.js ---- */
-/* Простая форма входа поверх LifeCore. LifeLogin.mount(элемент, {onDone}) */
+/* Форма входа поверх LifeCore: вход, регистрация по коду приглашения, «Забыл пароль», новый пароль по ссылке из письма.
+   LifeLogin.mount(элемент, {onDone}). Ссылка вида …/index.html?invite=КОД сразу открывает регистрацию с этим кодом. */
 (function (global) {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const IN = 'width:100%;padding:6px', LBL = 'display:block;margin-bottom:8px', LNK = 'background:none;border:0;padding:0;color:#2a62c9;text-decoration:underline;cursor:pointer;font:inherit';
 
   function mount(el, o) {
     o = o || {};
-    const core = global.LifeCore;
-    const needConn = !core.configured();
-    el.innerHTML = `<form class="lg-form" autocomplete="on" style="max-width:360px;margin:40px auto;padding:16px;font:14px system-ui,sans-serif">
-      <h2 style="margin:0 0 12px;font-size:18px">Вход в LifeERP</h2>
-      ${needConn ? `<label style="display:block;margin-bottom:8px">Адрес проекта Supabase<br><input name="url" style="width:100%;padding:6px" placeholder="https://xxxx.supabase.co"></label>
-      <label style="display:block;margin-bottom:8px">Публичный ключ (anon)<br><input name="key" style="width:100%;padding:6px"></label>` : ''}
-      <label style="display:block;margin-bottom:8px">Email<br><input name="email" type="email" autocomplete="username" style="width:100%;padding:6px" value="${esc(core.email())}"></label>
-      <label style="display:block;margin-bottom:8px">Пароль<br><input name="pass" type="password" autocomplete="current-password" style="width:100%;padding:6px"></label>
-      <button type="submit" style="padding:7px 16px">Войти</button>
-      <div class="lg-msg" style="margin-top:10px;color:#b3261e;white-space:pre-wrap"></div></form>`;
-    const f = el.querySelector('form'), msg = el.querySelector('.lg-msg');
-    f.addEventListener('submit', async ev => {
-      ev.preventDefault(); msg.textContent = '';
+    const core = global.LifeCore, needConn = !core.configured();
+    const qs = new URLSearchParams(location.search), hs = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const inviteFromUrl = (qs.get('invite') || '').trim().toUpperCase(), token = hs.get('type') === 'recovery' ? hs.get('access_token') : '', linkErr = hs.get('error_description') || '';
+    let mode = token ? 'newpass' : (inviteFromUrl ? 'register' : 'login'), note = linkErr ? 'Ссылка из письма недействительна или устарела. Запросите новую («Забыл пароль»).' : '', good = '';
+    const conn = () => needConn ? `<label style="${LBL}">Адрес проекта Supabase<br><input name="url" style="${IN}" placeholder="https://xxxx.supabase.co"></label>
+      <label style="${LBL}">Публичный ключ (anon)<br><input name="key" style="${IN}"></label>` : '';
+    const emailF = `<label style="${LBL}">Email<br><input name="email" type="email" autocomplete="username" style="${IN}" value="${esc(core.email())}"></label>`;
+    const pwF = (n, t, ac) => `<label style="${LBL}">${t}<br><input name="${n}" type="password" autocomplete="${ac}" style="${IN}"></label>`;
+    const BODY = {
+      login: () => ({ h: 'Вход в LifeERP', b: conn() + emailF + pwF('pass', 'Пароль', 'current-password'), btn: 'Войти',
+        foot: `<button type="button" data-lg="register" style="${LNK}">Регистрация по приглашению</button> · <button type="button" data-lg="forgot" style="${LNK}">Забыл пароль</button>` }),
+      register: () => ({ h: 'Регистрация по приглашению', b: conn() + `<label style="${LBL}">Код приглашения<br><input name="code" autocomplete="off" autocapitalize="characters" style="${IN};text-transform:uppercase;letter-spacing:1px" value="${esc(inviteFromUrl)}"></label>` + emailF.replace('value="' + esc(core.email()) + '"', 'value=""') + pwF('pass', 'Пароль (не короче 6 знаков)', 'new-password') + pwF('pass2', 'Пароль ещё раз', 'new-password'), btn: 'Зарегистрироваться',
+        foot: `<button type="button" data-lg="login" style="${LNK}">← Ко входу</button><div style="margin-top:6px;color:#666">Без кода зарегистрироваться нельзя: его выдаёт владелец системы.</div>` }),
+      forgot: () => ({ h: 'Восстановление пароля', b: conn() + emailF + '<div style="margin-bottom:8px;color:#666">Пришлём письмо со ссылкой, по ней можно задать новый пароль.</div>', btn: 'Отправить письмо',
+        foot: `<button type="button" data-lg="login" style="${LNK}">← Ко входу</button>` }),
+      newpass: () => ({ h: 'Новый пароль', b: conn() + pwF('pass', 'Новый пароль (не короче 6 знаков)', 'new-password') + pwF('pass2', 'Пароль ещё раз', 'new-password'), btn: 'Сохранить и войти', foot: '' })
+    };
+    function paint() {
+      const m = BODY[mode]();
+      el.innerHTML = `<form class="lg-form" autocomplete="on" style="max-width:360px;margin:40px auto;padding:16px;font:14px system-ui,sans-serif"><h2 style="margin:0 0 12px;font-size:18px">${m.h}</h2>${m.b}
+        <button type="submit" style="padding:7px 16px">${m.btn}</button><div class="lg-foot" style="margin-top:12px">${m.foot}</div>
+        <div class="lg-msg" style="margin-top:10px;color:#b3261e;white-space:pre-wrap">${esc(note)}</div><div class="lg-ok" style="margin-top:10px;color:#1e7a3a;white-space:pre-wrap">${esc(good)}</div></form>`;
+      note = ''; good = '';
+    }
+    const fail = (f, t) => { f.querySelector('.lg-msg').textContent = t; f.querySelector('.lg-ok').textContent = ''; };
+    el.addEventListener('click', e => { const b = e.target.closest('[data-lg]'); if (b && el.contains(b)) { mode = b.dataset.lg; paint(); } });
+    el.addEventListener('submit', async ev => {
+      const f = ev.target.closest('form.lg-form'); if (!f) return; ev.preventDefault(); f.querySelector('.lg-msg').textContent = ''; f.querySelector('.lg-ok').textContent = '';
       const v = n => (f.elements[n] ? f.elements[n].value : '');
       try {
         if (needConn) { if (!v('url').trim() || !v('key').trim()) throw new Error('Введите адрес проекта и публичный ключ'); core.setConn(v('url'), v('key')); }
-        await core.signIn(v('email'), v('pass'));
-        f.elements.pass.value = '';
-        if (o.onDone) o.onDone();
+        if (mode === 'login') { await core.signIn(v('email'), v('pass')); f.elements.pass.value = ''; if (o.onDone) o.onDone(); }
+        else if (mode === 'register') {
+          if (v('pass') !== v('pass2')) throw new Error('Пароли не совпадают');
+          const r = await core.signUp(v('email'), v('pass'), v('code'));
+          if (r.confirm) { mode = 'login'; good = 'Аккаунт создан. Включено подтверждение почты: подтвердите письмо и войдите.'; paint(); return; }
+          if (qs.has('invite')) history.replaceState(null, '', location.pathname + location.hash); if (o.onDone) o.onDone();
+        } else if (mode === 'forgot') { await core.recover(v('email')); good = 'Если такой email зарегистрирован, на него отправлено письмо со ссылкой. Проверьте и «Спам».'; f.querySelector('.lg-ok').textContent = good; }
+        else if (mode === 'newpass') {
+          if (v('pass') !== v('pass2')) throw new Error('Пароли не совпадают');
+          const em = await core.setPassword(token, v('pass')); history.replaceState(null, '', location.pathname + location.search);
+          try { await core.signIn(em, v('pass')); if (o.onDone) o.onDone(); } catch (e2) { mode = 'login'; good = 'Пароль изменён. Войдите с новым паролем.'; paint(); }
+        }
       } catch (e) {
-        msg.textContent = e.net ? 'Нет связи с базой. Проверьте интернет и адрес проекта.' : (e.message === 'Invalid login credentials' ? 'Неверный email или пароль.' : e.message);
+        fail(f, e.net ? 'Нет связи с базой. Проверьте интернет и адрес проекта.' : (e.message === 'Invalid login credentials' ? 'Неверный email или пароль.' : (/rate limit/i.test(e.message) ? 'Слишком много писем подряд. Подождите несколько минут.' : e.message)));
       }
     });
+    paint();
   }
   global.LifeLogin = { mount };
 })(window);
-
 
 </script>
 <script>
