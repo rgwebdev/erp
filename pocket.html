@@ -1679,6 +1679,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
     const rank = { on: 0, off: 1, bought: 2 };
     return items.slice().sort((a, b) => {
       if (a.status !== b.status) return rank[a.status] - rank[b.status];
+      if (a.status === 'on' && !!a.hot !== !!b.hot) return a.hot ? -1 : 1;
       if (a.status === 'on' && !!a.checked !== !!b.checked) return a.checked ? 1 : -1;
       if (a.status === 'bought') { if (a.due_on !== b.due_on) return a.due_on < b.due_on ? -1 : 1; } else if (ordMs(b) !== ordMs(a)) return ordMs(b) - ordMs(a);
       return a.name.localeCompare(b.name, 'ru');
@@ -1767,6 +1768,13 @@ window.LifeShopCss = `
 .item{ cursor: default; }
 .item.bought{ opacity: .5; }
 .item.checked{ opacity: .6; }
+.fire{ min-width: 36px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; font-size: 15px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .6; }
+.card.item.active .fire{ border-color: color-mix(in srgb, var(--accent-ink) 55%, transparent); }
+.card.item.hot .fire{ filter: none; opacity: 1; background: #fff; }
+.card.item.active.hot{ --accent: #c62828; --accent-ink: #fff; --glow: rgba(198, 40, 40, .45); }
+.total.hot, .total.hot .num{ color: #e53935; }
+.total.hot{ border-top: 0; padding-top: 0; }
+.total.hot[hidden]{ display: none; }
 .chk{ display: none; align-items: center; justify-content: center; width: 40px; height: 40px; margin: -6px 0 -6px -8px; flex-shrink: 0; cursor: pointer; }
 .item.active .chk{ display: inline-flex; }
 .chk input{ width: 24px; height: 24px; margin: 0; cursor: pointer; accent-color: var(--cart); }
@@ -1823,7 +1831,7 @@ window.LifeShopCss = `
   const MOD = 'shop', CACHE = 'shop', CACHE_DAYS = 45;
   const TBL = { shop_items: 'cards', shop_list_state: 'st', shop_receipts: 'receipts', shop_purchases: 'lines', track_entries: 'rcEntries' };
   const LIST_KEY = 'lifeerp-shop-list', LISTS = [1, 2, 3];
-  const CARD_F = ['name', 'price', 'unit', 'days', 'ref_qty'], STATE_F = ['status', 'qty', 'price_now', 'ord_at', 'due_on', 'checked'];
+  const CARD_F = ['name', 'price', 'unit', 'days', 'ref_qty'], STATE_F = ['status', 'qty', 'price_now', 'ord_at', 'due_on', 'checked', 'hot'];
   const setId = n => (n === 1 ? 'main' : 'main' + n);
 
   function create(core) {
@@ -1846,8 +1854,8 @@ window.LifeShopCss = `
       map = map || stMap();
       return D.cards.map(c => {
         const s = map[stKey(list, c.id)];
-        const base = { status: 'off', qty: M.startQty(c), price_now: null, ord_at: c.ord_at || c.created_at, due_on: null, checked: false };
-        const o = Object.assign({}, c, s ? { status: s.status, qty: s.qty, price_now: s.price_now, ord_at: s.ord_at, due_on: s.due_on, checked: s.checked } : base);
+        const base = { status: 'off', qty: M.startQty(c), price_now: null, ord_at: c.ord_at || c.created_at, due_on: null, checked: false, hot: false };
+        const o = Object.assign({}, c, s ? { status: s.status, qty: s.qty, price_now: s.price_now, ord_at: s.ord_at, due_on: s.due_on, checked: s.checked, hot: !!s.hot } : base);
         o.list_no = list; return o;
       });
     }
@@ -1900,7 +1908,7 @@ window.LifeShopCss = `
           const card = Object.assign({ status: 'off', qty: 1, price_now: null, ord_at: (cur && cur.ord_at) || row.ord_at || now, due_on: null, checked: false }, cardOnly(row), { id: row.id, created_at: (cur && cur.created_at) || row.created_at || now, deleted_at: null });
           if (!cur || CARD_F.some(k => cur[k] !== card[k])) T.rawPut('shop_items', card);
           const list = row.list_no || S.list;
-          T.rawPut('shop_list_state', Object.assign({ id: 'l' + list + '_' + row.id, list_no: list, item_id: row.id, created_at: now, deleted_at: null }, pick(row, STATE_F)));
+          T.rawPut('shop_list_state', Object.assign({ id: 'l' + list + '_' + row.id, list_no: list, item_id: row.id, created_at: now, deleted_at: null }, pick(row, STATE_F), { hot: row.status === 'on' && !!row.hot })); /* огонёк живёт, пока товар в списке */
           return row;
         },
         rawPut(table, row) {
@@ -1975,6 +1983,13 @@ window.LifeShopCss = `
     };
     S.deleteItem = function (id) { const it = item(id); if (!it) return; const T = tx(); T.del('shop_items', it); T.log('delete', 'item', id, 'Покупка удалена: ' + it.name); T.commit(); };
     S.setChecked = function (id, v) { const it = item(id); if (!it || it.status !== 'on') return; const T = tx(); T.put('shop_items', Object.assign({}, it, { checked: !!v })); T.commit(); };
+
+    /* Огонёк: красная карточка наверху списка. Нажатие на товар не из списка сразу включает его в список */
+    S.setHot = function (id) {
+      const it = item(id); if (!it) return; const v = !(it.status === 'on' && it.hot);
+      const base = it.status === 'on' ? it : it.status === 'bought' ? reactivate(it, Date.now()) : Object.assign({}, it, { status: 'on', qty: M.startQty(it), price_now: null, ord_at: iso(Date.now()), due_on: null, checked: false });
+      const T = tx(); T.put('shop_items', Object.assign({}, base, { hot: v })); T.commit();
+    };
 
     /* Правка веса и цены в активной карточке: в памяти сразу, в базу — после паузы или при уходе из поля */
     let pend = {}, pendT = null;
@@ -2115,7 +2130,7 @@ window.LifeShopCss = `
           const st = ['on', 'off', 'bought'].includes(o.status) ? o.status : 'off', due = st === 'bought' && o.dueKey ? o.dueKey : null;
           const f = { name: String(o.name || 'Без названия').slice(0, 60), price: M.round2(+o.price || 0), unit: String(o.unit || 'шт'), days: Math.max(1, Math.floor(+o.days) || 1), ref_qty: +o.refQty > 0 ? M.round3(+o.refQty) : 1 };
           if (!seen[id]) { seen[id] = 1; items.push(Object.assign({ id, status: 'off', qty: 1, price_now: null, ord_at: iso(+o.ord || Date.now()), due_on: null, checked: false }, f, rowStamp(at, now))); }
-          states.push(Object.assign({ id: 'l' + list + '_' + id, list_no: list, item_id: id, status: st === 'bought' && !due ? 'off' : st, qty: +o.qty > 0 ? M.round3(+o.qty) : 1, price_now: o.priceNow != null ? M.round2(+o.priceNow) : null, ord_at: iso(+o.ord || Date.now()), due_on: due, checked: !!o.checked }, rowStamp(at, now)));
+          states.push(Object.assign({ id: 'l' + list + '_' + id, list_no: list, item_id: id, status: st === 'bought' && !due ? 'off' : st, qty: +o.qty > 0 ? M.round3(+o.qty) : 1, price_now: o.priceNow != null ? M.round2(+o.priceNow) : null, ord_at: iso(+o.ord || Date.now()), due_on: due, checked: !!o.checked , hot: false}, rowStamp(at, now)));
         });
         const b = lst.bags || {}, cur = D.setts[setId(list)] || defSettings(list);
         const row = Object.assign({}, cur, { bags_small: Math.max(0, +b.s || 0), bags_large: Math.max(0, +b.l || 0), updated_at: now, deleted_at: null }); delete row.user_id; delete row.updated_by; setts.push(row);
@@ -2178,7 +2193,7 @@ window.LifeShopCss = `
         return { id: itemId, name: String(p.name || 'Без названия').slice(0, 60), price: M.round2(+p.unitPrice || 0), unit, days: Math.max(1, Math.floor(+p.referenceDays) || 1), ref_qty: ref, status: due ? 'bought' : 'off',
           qty: M.weightKind(unit) ? ref : 1, price_now: null, ord_at: iso(ms), due_on: due, checked: false, created_at: at, updated_at: now, deleted_at: null };
       });
-      const newStates = items.map(i => ({ id: 'l1_' + i.id, list_no: 1, item_id: i.id, status: i.status, qty: i.qty, price_now: null, ord_at: i.ord_at, due_on: i.due_on, checked: false, created_at: at, updated_at: now, deleted_at: null }));
+      const newStates = items.map(i => ({ id: 'l1_' + i.id, list_no: 1, item_id: i.id, status: i.status, qty: i.qty, price_now: null, ord_at: i.ord_at, due_on: i.due_on, checked: false, hot: false, created_at: at, updated_at: now, deleted_at: null }));
       items.forEach(i => { i.status = 'off'; i.qty = 1; i.due_on = null; });
       lines.forEach(l => money.push({ id: l.id, subject_module: 'shop', subject_kind: 'purchase', subject_id: l.id, direction: 'out', kind: 'fact', amount: l.amount, currency: 'KZT', fx_rate: null, occurred_on: l.local_date, tz: TZ, category: '', comment: l.name,
         meta: { receipt: l.receipt_id, kind: l.kind, legacy: 'kv' }, source_device: 'import', created_at: l.created_at, updated_at: now, deleted_at: null }));
@@ -2312,6 +2327,7 @@ window.LifeShopCss = `
   <div class="tm-bar"><span class="tm-note" role="status"></span><button type="button" class="tm-refresh">Обновить</button><button type="button" class="tm-refresh sh-torc" aria-label="К чекам" title="К чекам">⚙</button></div>
   <header class="head">
     <div class="total"><span class="sh-total-label">К покупке</span><span class="num sh-total">0</span></div>
+    <div class="total hot sh-hotline" hidden><span class="sh-hot-label">Срочное</span><span class="num sh-hot">0</span></div>
     <div class="total cart sh-cartline" hidden><span class="sh-cart-label">В корзине</span><span class="bags"><button type="button" class="bag" data-bag="s">М</button><button type="button" class="bag" data-bag="l">Б</button></span><span class="num sh-cart">0</span></div>
   </header>
   <div class="search" role="search"><input class="field sh-search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Найти продукт" aria-label="Поиск продукта"><ul class="sug" hidden></ul></div>
@@ -2352,7 +2368,7 @@ window.LifeShopCss = `
     /* ---------- карточка ---------- */
     function create(it) {
       const id = it.id, e = document.createElement('div'); e.className = 'card item'; e.tabIndex = 0; e.setAttribute('role', 'group'); e.dataset.item = id;
-      e.innerHTML = '<div class="row top"><span class="stats"></span><span class="top-actions"><button type="button" class="more" aria-label="Изменить покупку">•••</button></span></div>' +
+      e.innerHTML = '<div class="row top"><span class="stats"></span><span class="top-actions"><button type="button" class="fire" aria-label="Срочная покупка" aria-pressed="false">🔥</button><button type="button" class="more" aria-label="Изменить покупку">•••</button></span></div>' +
         '<div class="row main"><label class="chk"><input type="checkbox" class="chk-in" aria-label="Положил в корзину"></label><span class="name"></span><span class="calc"><span class="q"></span><span class="a"></span></span><span class="cd"><b></b><small>дн. до покупки</small></span><button type="button" class="buy">Купил</button></div>' +
         '<div class="wedit" hidden><label class="lbl">Вес<input class="field w-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="1100 г или 1,1 кг"></label><label class="lbl"><span class="w-plabel">Цена</span><input class="field w-price" type="text" inputmode="decimal" autocomplete="off"></label><div class="wsum"><span class="w-read"></span><b class="w-total"></b></div></div>' +
         '<form class="panel" hidden><div class="fields"><label class="lbl full">Название<input class="field f-name" type="text" maxlength="60" autocomplete="off"></label><label class="lbl">Цена за единицу<input class="field f-price" type="text" inputmode="decimal" autocomplete="off"></label><label class="lbl">Единица<input class="field f-unit" type="text" maxlength="16" autocomplete="off"></label><label class="lbl">Хватает на, дней<input class="field f-days" type="text" inputmode="numeric" autocomplete="off"></label><label class="lbl full ref-wrap" hidden>Обычный вес на эти дни<input class="field f-ref" type="text" inputmode="decimal" autocomplete="off" placeholder="800 г или 0,8 кг"><small class="sub">Если купите больше или меньше, дни пересчитаются под вес, округляя вниз.</small></label></div><p class="formerr" hidden></p><div class="btns"><button type="submit" class="btn primary">Сохранить</button><button type="button" class="btn danger del">Удалить</button><button type="button" class="btn ghost close">Закрыть</button></div></form>';
@@ -2370,6 +2386,7 @@ window.LifeShopCss = `
         left: () => { const r = S.swipeLeft(id); if (r.tx) undoToast(r.msg, r.tx, 'Отмена: вернул ожидание'); }
       });
       e.addEventListener('keydown', ev => { if (ev.target !== e) return; if (ev.key === 'ArrowRight') { ev.preventDefault(); S.swipeRight(id); } if (ev.key === 'ArrowLeft') { ev.preventDefault(); S.swipeLeft(id); } });
+      q('.fire').addEventListener('click', ev => { ev.stopPropagation(); S.setHot(id); });
       q('.chk').addEventListener('click', ev => ev.stopPropagation());
       q('.chk-in').addEventListener('change', ev => S.setChecked(id, ev.target.checked));
       q('.buy').addEventListener('click', async ev => {
@@ -2388,12 +2405,14 @@ window.LifeShopCss = `
     }
 
     function updateTexts() {
-      let total = 0, onCount = 0, cart = 0, cartCount = 0; const set = D.settings;
+      let total = 0, onCount = 0, cart = 0, cartCount = 0, hot = 0, hotCount = 0; const set = D.settings;
       D.items.forEach(it => {
         const on = it.status === 'on', wk = M.weightKind(it.unit), price = M.effPrice(it), amount = M.round2(price * it.qty);
         if (on) { total += amount; onCount++; } if (on && it.checked) { cart += amount; cartCount++; }
+        if (on && it.hot) { hot += amount; hotCount++; }
         const e = els.get(it.id); if (!e) return; const q = s => e.querySelector(s);
         e.classList.toggle('checked', on && !!it.checked); const ci = q('.chk-in'); if (ci.checked !== (on && !!it.checked)) ci.checked = on && !!it.checked;
+        e.classList.toggle('hot', on && !!it.hot); q('.fire').setAttribute('aria-pressed', String(on && !!it.hot));
         e.classList.toggle('weight', !!wk);
         q('.stats').textContent = M.money(+it.price) + ' за ' + it.unit + ' · ' + (wk ? M.fmtQ(+it.ref_qty, it.unit) + ' на ' : 'на ') + it.days + ' дн.';
         if (on && !wk) { q('.q').textContent = '× ' + M.fmtNum(+it.qty); q('.a').textContent = M.money(amount); }
@@ -2404,6 +2423,7 @@ window.LifeShopCss = `
           q('.w-plabel').textContent = 'Цена за ' + it.unit; q('.w-read').textContent = '= ' + M.fmtQ(+it.qty, it.unit) + (it.price_now != null ? ' · цена изменена' : ''); q('.w-total').textContent = M.money(amount);
         }
       });
+      $('.sh-hotline').hidden = !hotCount; $('.sh-hot').textContent = M.money(M.round2(hot)); $('.sh-hot-label').textContent = '🔥 Срочное · ' + hotCount + ' поз.';
       const bs = set.bags_small, bl = set.bags_large;
       $('.sh-cartline').hidden = !(cartCount || bs || bl || onCount);
       [['s', bs, 'М', set.bag_small_price, 'Маленький'], ['l', bl, 'Б', set.bag_large_price, 'Большой']].forEach(b => {
@@ -2608,8 +2628,7 @@ window.LifeShopCss = `
     return { schema: 'kartochki-vremeni/emo-days/v1', timezone: tz, exportedAt: TM.isoZoned(now, tz), range: { from, to }, days };
   }
 
-  const COLORS = { pink: 'розовый', blue: 'голубой', green: 'зелёный' };
-  global.LifeEmoModel = { COLORS, MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
+  global.LifeEmoModel = { MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
     findActive, dropTime, chartPoints, parseTime, parseImport, fromLegacy, buildDay, buildRange };
 })(window);
 
@@ -2751,7 +2770,7 @@ window.LifeEmoCss = `
     }
     S.tx = tx;
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
-    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, color: null, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
+    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
     const nextSort = () => D.tags.reduce((a, t) => Math.max(a, t.sort), -1) + 1;
     const activeCount = () => D.tags.filter(t => !t.deleted_at).length;
     S.tags = () => M.activeTags(D);
@@ -2780,12 +2799,6 @@ window.LifeEmoCss = `
       if (M.findActive(D, n, id)) return { error: 'Метка с таким названием уже есть.' };
       if (n === t.name) return { ok: true };
       const T = tx(); T.put('mood_tags', Object.assign({}, t, { name: n })); T.log('change', 'tag', id, 'Метка «' + t.name + '» переименована в «' + n + '»'); T.commit(); return { ok: true, tx: T };
-    };
-    /* цвет чувства: pink / blue / green; null — не определён (белая кнопка, только у только что созданных) */
-    S.setColor = function (id, color) {
-      const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return { error: 'Метка не найдена.' };
-      if (color != null && !M.COLORS[color]) return { error: 'Неизвестный цвет.' }; if ((t.color || null) === (color || null)) return { ok: true };
-      const T = tx(); T.put('mood_tags', Object.assign({}, t, { color: color || null })); T.log('change', 'tag', id, 'Чувство «' + t.name + '»: цвет ' + (color ? M.COLORS[color] : 'сброшен')); T.commit(); return { ok: true, tx: T };
     };
     S.deleteTag = function (id) {
       const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return;
