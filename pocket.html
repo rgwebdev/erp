@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D139_M40_S29";</script>
+<script>window.LIFE_BUILD = "D140_M41_S30";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2608,7 +2608,8 @@ window.LifeShopCss = `
     return { schema: 'kartochki-vremeni/emo-days/v1', timezone: tz, exportedAt: TM.isoZoned(now, tz), range: { from, to }, days };
   }
 
-  global.LifeEmoModel = { MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
+  const COLORS = { pink: 'розовый', blue: 'голубой', green: 'зелёный' };
+  global.LifeEmoModel = { COLORS, MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
     findActive, dropTime, chartPoints, parseTime, parseImport, fromLegacy, buildDay, buildRange };
 })(window);
 
@@ -2750,7 +2751,7 @@ window.LifeEmoCss = `
     }
     S.tx = tx;
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
-    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
+    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, color: null, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
     const nextSort = () => D.tags.reduce((a, t) => Math.max(a, t.sort), -1) + 1;
     const activeCount = () => D.tags.filter(t => !t.deleted_at).length;
     S.tags = () => M.activeTags(D);
@@ -2779,6 +2780,12 @@ window.LifeEmoCss = `
       if (M.findActive(D, n, id)) return { error: 'Метка с таким названием уже есть.' };
       if (n === t.name) return { ok: true };
       const T = tx(); T.put('mood_tags', Object.assign({}, t, { name: n })); T.log('change', 'tag', id, 'Метка «' + t.name + '» переименована в «' + n + '»'); T.commit(); return { ok: true, tx: T };
+    };
+    /* цвет чувства: pink / blue / green; null — не определён (белая кнопка, только у только что созданных) */
+    S.setColor = function (id, color) {
+      const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return { error: 'Метка не найдена.' };
+      if (color != null && !M.COLORS[color]) return { error: 'Неизвестный цвет.' }; if ((t.color || null) === (color || null)) return { ok: true };
+      const T = tx(); T.put('mood_tags', Object.assign({}, t, { color: color || null })); T.log('change', 'tag', id, 'Чувство «' + t.name + '»: цвет ' + (color ? M.COLORS[color] : 'сброшен')); T.commit(); return { ok: true, tx: T };
     };
     S.deleteTag = function (id) {
       const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return;

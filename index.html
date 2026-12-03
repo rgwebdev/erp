@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D139_M40_S29";</script>
+<script>window.LIFE_BUILD = "D140_M41_S30";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -3325,7 +3325,8 @@ window.LifeDiaryCss += `
     return { schema: 'kartochki-vremeni/emo-days/v1', timezone: tz, exportedAt: TM.isoZoned(now, tz), range: { from, to }, days };
   }
 
-  global.LifeEmoModel = { MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
+  const COLORS = { pink: 'розовый', blue: 'голубой', green: 'зелёный' };
+  global.LifeEmoModel = { COLORS, MAX_TAGS, NOTE_MAX, NAME_MAX, HALF, clean, norm, fmtVal, fmtAvg, preview, chartDate, moodColor, dayBounds, tsOf, marksOfDay, tagById, tagName, markTags, activeTags,
     findActive, dropTime, chartPoints, parseTime, parseImport, fromLegacy, buildDay, buildRange };
 })(window);
 
@@ -3405,7 +3406,7 @@ window.LifeDiaryCss += `
     }
     S.tx = tx;
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
-    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
+    const tagRow = (o, base) => Object.assign({ id: o.id, name: '', sort: 0, color: null, created_at: iso(Date.now()), deleted_at: null }, base || {}, o);
     const nextSort = () => D.tags.reduce((a, t) => Math.max(a, t.sort), -1) + 1;
     const activeCount = () => D.tags.filter(t => !t.deleted_at).length;
     S.tags = () => M.activeTags(D);
@@ -3434,6 +3435,12 @@ window.LifeDiaryCss += `
       if (M.findActive(D, n, id)) return { error: 'Метка с таким названием уже есть.' };
       if (n === t.name) return { ok: true };
       const T = tx(); T.put('mood_tags', Object.assign({}, t, { name: n })); T.log('change', 'tag', id, 'Метка «' + t.name + '» переименована в «' + n + '»'); T.commit(); return { ok: true, tx: T };
+    };
+    /* цвет чувства: pink / blue / green; null — не определён (белая кнопка, только у только что созданных) */
+    S.setColor = function (id, color) {
+      const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return { error: 'Метка не найдена.' };
+      if (color != null && !M.COLORS[color]) return { error: 'Неизвестный цвет.' }; if ((t.color || null) === (color || null)) return { ok: true };
+      const T = tx(); T.put('mood_tags', Object.assign({}, t, { color: color || null })); T.log('change', 'tag', id, 'Чувство «' + t.name + '»: цвет ' + (color ? M.COLORS[color] : 'сброшен')); T.commit(); return { ok: true, tx: T };
     };
     S.deleteTag = function (id) {
       const t = D.tags.find(x => x.id === id && !x.deleted_at); if (!t) return;
@@ -6445,9 +6452,15 @@ window.LifeLibCss = `
     return t + ' Это совпадение, а не доказанная причина.';
   }
   /* по убыванию числа использований, затем в порядке списка */
-  function feelsSorted(tags, marks) {
+  /* чувства для кнопок. По умолчанию — по частоте использования. arranged: группы по цвету (розовые, голубые, зелёные), внутри по алфавиту, белые (без цвета) в конце */
+  const COL_ORDER = { pink: 0, blue: 1, green: 2 };
+  function feelsSorted(tags, marks, arranged) {
     const cnt = {}; marks.forEach(m => (m.tag_ids || []).forEach(id => { cnt[id] = (cnt[id] || 0) + 1; }));
-    return tags.filter(t => !t.deleted_at).map((t, i) => ({ t, i, n: cnt[t.id] || 0 })).sort((a, b) => b.n - a.n || a.t.sort - b.t.sort || a.t.name.localeCompare(b.t.name, 'ru')).map(x => ({ id: x.t.id, name: x.t.name, n: x.n }));
+    const list = tags.filter(t => !t.deleted_at).map(t => ({ t, n: cnt[t.id] || 0 })), ab = (a, b) => a.t.name.localeCompare(b.t.name, 'ru', { sensitivity: 'base' });
+    const grp = x => (x.t.color in COL_ORDER ? COL_ORDER[x.t.color] : 3);
+    if (arranged) list.sort((a, b) => grp(a) - grp(b) || ab(a, b));
+    else list.sort((a, b) => b.n - a.n || a.t.sort - b.t.sort || ab(a, b));
+    return list.map(x => ({ id: x.t.id, name: x.t.name, n: x.n, color: x.t.color in COL_ORDER ? x.t.color : null }));
   }
 
   /* отметки старой браузерной системы (state.checks: {t, g, tags, w}; state.feels) → записи по одной метке для S.importRecords */
@@ -6487,6 +6500,9 @@ window.LifeStateCss = `
 .st-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .st-r{width:40px;height:34px;border-radius:6px;border:2px solid;background:var(--ui-card,#fff);font-weight:600}
 .st-fc{display:inline-flex;align-items:center;gap:1px;margin-right:4px}.st-fx{font-size:11px;opacity:.3;cursor:pointer;padding:0 3px}.st-fc:hover .st-fx{opacity:.9}
+.st-fc .st-btn{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.st-btn.c-pink:not(.on){background:#fadde2;border-color:#efb9c4;color:#4a3a3d}.st-btn.c-blue:not(.on){background:#d9e8fa;border-color:#b3cdee;color:#34404d}.st-btn.c-green:not(.on){background:#d8efdc;border-color:#b0d8b8;color:#33433a}
+.st-btn.c-pink:not(.on):hover{background:#f6cbd3}.st-btn.c-blue:not(.on):hover{background:#c6dcf5}.st-btn.c-green:not(.on):hover{background:#c5e6cb}
 .st-in{flex:1;min-width:140px;border:1px solid var(--ui-line,#c9c9c9);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff)}
 .st-li{padding:5px 0;border-top:1px dashed var(--ui-line,#ddd)}.st-li:first-child{border-top:0}.st-tg{display:inline-block;border:1px solid var(--ui-line,#c9c9c9);border-radius:8px;padding:0 6px;margin-right:4px;font-size:12px}
 .st-tog{cursor:pointer;font-size:13px;opacity:.85}
@@ -6521,8 +6537,8 @@ window.LifeStateCss = `
     const applyPal = () => M.setPalette({ pos: SS.get('modules.state.opt.colPos'), neg: SS.get('modules.state.opt.colNeg'), zero: SS.get('modules.state.opt.colZero') });
     applyPal();
     const u0 = core.store.get(UI_KEY, null) || {};
-    const ui = { mode: M.CMN[u0.mode] ? u0.mode : (M.CMN[SS.get('modules.state.opt.range')] ? SS.get('modules.state.opt.range') : 'day'), emin: isFinite(+u0.emin) && u0.emin !== '' && u0.emin != null ? +u0.emin : 0, tlOpen: !!u0.tlOpen };
-    const saveUi = () => core.store.set(UI_KEY, { mode: ui.mode, emin: ui.emin, tlOpen: ui.tlOpen });
+    const ui = { mode: M.CMN[u0.mode] ? u0.mode : (M.CMN[SS.get('modules.state.opt.range')] ? SS.get('modules.state.opt.range') : 'day'), emin: isFinite(+u0.emin) && u0.emin !== '' && u0.emin != null ? +u0.emin : 0, tlOpen: !!u0.tlOpen, arr: !!u0.arr };
+    const saveUi = () => core.store.set(UI_KEY, { mode: ui.mode, emin: ui.emin, tlOpen: ui.tlOpen, arr: ui.arr });
     let alive = true, P = 0, sel = [], off = 0, err = '', note = '', newTag = '', imp = { open: false, text: '', info: '', busy: false, confirm: false };
     el.innerHTML = '<div class="st-app"></div>'; const root = el.firstChild;
 
@@ -6542,8 +6558,9 @@ window.LifeStateCss = `
       h += `<div class="st-hint" role="status"><b>${esc(hn.title)}</b>${esc(hn.text)}</div>`;
       h += `<div class="st-card"><h2>Состояние</h2><div class="st-mut">Отмечайте столько раз в день, сколько хочется.</div><div class="st-lbl">Интенсивность переживания</div><div class="st-mut">Знак задаёт тип эмоции (минус неприятная, плюс приятная), число уровень чувствования.</div><div class="st-row">` +
         [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5].map(i => `<button class="st-r" data-act="pick" data-v="${i}" style="${P === i ? `background:${M.vCol(i, 0.85)};border-color:${M.vCol(i, 0.85)};color:#fff` : `border-color:${M.vCol(i, 0.5)}`}">${i > 0 ? '+' + i : '−' + Math.abs(i)}</button>`).join('') + '</div>';
-      const fs = M.feelsSorted(tags, marks);
-      h += `<div class="st-lbl">Чувство</div><div class="st-row">${fs.length ? fs.map(f => `<span class="st-fc"><button class="st-btn sm ${sel.includes(f.id) ? 'on' : ''}" data-act="tag" data-id="${esc(f.id)}" title="Использовано: ${f.n}">${esc(f.name)}</button><a class="st-fx" data-act="deltag" data-id="${esc(f.id)}" title="Убрать из списка чувств">×</a></span>`).join('') : '<span class="st-mut">Добавьте первое чувство в поле ниже.</span>'}</div>`;
+      const fs = M.feelsSorted(tags, marks, ui.arr);
+      h += `<div class="st-lbl">Чувство</div><div class="st-row">${fs.length ? fs.map(f => `<span class="st-fc"><button class="st-btn sm ${f.color ? 'c-' + f.color : ''} ${sel.includes(f.id) ? 'on' : ''}" data-act="tag" data-id="${esc(f.id)}" title="Использовано: ${f.n}. Удерживайте 2 секунды, чтобы сменить цвет">${esc(f.name)}</button><a class="st-fx" data-act="deltag" data-id="${esc(f.id)}" title="Убрать из списка чувств">×</a></span>`).join('') : '<span class="st-mut">Добавьте первое чувство в поле ниже.</span>'}</div>`;
+      h += `<div class="st-row"><button class="st-btn sm ${ui.arr ? 'on' : ''}" data-act="arr" title="Сгруппировать по цвету, внутри по алфавиту; белые в конце">Упорядочить</button><span class="st-mut">Удерживайте чувство 2 секунды, чтобы сменить цвет: розовый → голубой → зелёный.</span></div>`;
       h += `<div class="st-row"><input class="st-in" data-f="newtag" maxlength="60" placeholder="Что ты чувствуешь?" value="${esc(newTag)}"><button class="st-btn sm" data-act="addtag">+ чувство</button></div>`;
       h += `<div class="st-row"><input class="st-in" data-f="note" maxlength="500" placeholder="Заметка (по желанию)" value="${esc(note)}"><button class="st-btn primary" data-act="addmark">Записать отметку</button></div>${err ? `<div class="st-warn">${esc(err)}</div>` : ''}`;
       const tc = M.dayRecs(marks, today);
@@ -6579,10 +6596,27 @@ window.LifeStateCss = `
       if (f === 'emin') { const v = parseFloat(String(i.value).replace(',', '.')); if (isFinite(v)) { ui.emin = v; saveUi(); } sched(); }
       else if (f === 'impfile') { const file = i.files && i.files[0]; if (!file) return; imp.open = true; const r = new FileReader(); r.onload = () => { imp.text = String(r.result || ''); imp.confirm = false; imp.info = 'Файл прочитан (' + Math.round(imp.text.length / 1024) + ' КБ). Нажмите «Перенести».'; render(); }; r.readAsText(file); }
     });
+    /* долгое нажатие на чувство: через 2 секунды цвет меняется, пока держишь — каждую секунду по кругу (розовый → голубой → зелёный) */
+    const CYC = ['pink', 'blue', 'green']; let lp = null, lpDone = false;
+    const lpStop = () => { if (lp) { clearTimeout(lp.t); lp = null; down = false; if (pending) sched(); } };
+    const lpStep = (id, delay) => {
+      lp.t = setTimeout(() => {
+        if (!lp || lp.id !== id) return; const tg = D.tags.find(x => x.id === id && !x.deleted_at); if (!tg) { lpStop(); return; }
+        const c = CYC[(CYC.indexOf(tg.color) + 1) % 3]; S.setColor(id, c); lpDone = true;
+        const b = root.querySelector('[data-act=tag][data-id="' + id + '"]'); if (b) { b.classList.remove('c-pink', 'c-blue', 'c-green'); b.classList.add('c-' + c); }
+        lpStep(id, 1000);
+      }, delay);
+    };
+    root.addEventListener('pointerdown', ev => { if (ev.button) return; lpDone = false; const b = ev.target.closest('[data-act=tag]'); if (!b) return; lpStop(); down = true; lp = { id: b.dataset.id }; lpStep(b.dataset.id, 2000); });
+    root.addEventListener('pointerout', ev => { const b = ev.target.closest && ev.target.closest('[data-act=tag]'); if (lp && b && b.dataset.id === lp.id && !(ev.relatedTarget && b.contains(ev.relatedTarget))) lpStop(); });
+    root.addEventListener('contextmenu', ev => { if (ev.target.closest('[data-act=tag]')) ev.preventDefault(); });
+    window.addEventListener('pointerup', lpStop); window.addEventListener('pointercancel', lpStop);
     root.addEventListener('click', ev => {
       const t = ev.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
       if (a === 'reload') { S.load(); if (T) T.load(); return; }
       if (a === 'pick') { const v = +t.dataset.v; P = P === v ? 0 : v; render(); return; }
+      if (a === 'arr') { ui.arr = !ui.arr; saveUi(); render(); return; }
+      if (a === 'tag' && lpDone) { lpDone = false; return; }
       if (a === 'tag') { sel = sel.includes(id) ? sel.filter(x => x !== id) : sel.concat(id); render(); return; }
       if (a === 'deltag') { S.deleteTag(id); sel = sel.filter(x => x !== id); render(); return; }
       if (a === 'addtag') { addTagNow(); return; }
@@ -6603,7 +6637,7 @@ window.LifeStateCss = `
     });
     const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 800);
     render(); S.load(); if (T) T.load();
-    return { panelSpec: [{ title: 'Цвета оценок' }, { key: 'modules.state.opt.colPos', label: 'Плюс' }, { key: 'modules.state.opt.colNeg', label: 'Минус' }, { key: 'modules.state.opt.colZero', label: 'Ноль' }, { title: 'Период' }, { key: 'modules.state.opt.range', label: 'Период по умолчанию' }], reload: () => { S.load(); if (T) T.load(); }, unmount() { alive = false; if (offSS) offSS(); clearInterval(onAuth); clearTimeout(rt); document.removeEventListener('mousedown', md, true); document.removeEventListener('mouseup', mu, true); S.onChange = null; if (T) T.onChange = null; el.innerHTML = ''; } };
+    return { panelSpec: [{ title: 'Цвета оценок' }, { key: 'modules.state.opt.colPos', label: 'Плюс' }, { key: 'modules.state.opt.colNeg', label: 'Минус' }, { key: 'modules.state.opt.colZero', label: 'Ноль' }, { title: 'Период' }, { key: 'modules.state.opt.range', label: 'Период по умолчанию' }], reload: () => { S.load(); if (T) T.load(); }, unmount() { alive = false; lpStop(); window.removeEventListener('pointerup', lpStop); window.removeEventListener('pointercancel', lpStop); if (offSS) offSS(); clearInterval(onAuth); clearTimeout(rt); document.removeEventListener('mousedown', md, true); document.removeEventListener('mouseup', mu, true); S.onChange = null; if (T) T.onChange = null; el.innerHTML = ''; } };
   }
   global.LifeModules.state = { mount };
 })(window);
