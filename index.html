@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D148_M42_S33";</script>
+<script>window.LIFE_BUILD = "D149_M42_S34";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2144,6 +2144,8 @@
   /* Системные таймеры модулей (раздел «Таймеры»): по одному на модуль из MODULES; значение хранится одной настройкой modules.timers.cfg = {id модуля: {on, sec, blur, trk, mode}}.
      sec — фиксировать время после N секунд; blur — останавливать при потере фокуса; trk — {id, name} трека или null; mode — 'time' (минуты) или 'visits' (заходы). */
   const TCFG_DEF = { on: false, sec: 30, blur: true, trk: null, mode: 'time' };
+  /* Обои игры «Пары» (Языки): режим смены и яркость по языкам. Сами картинки лежат в таблице lang_wallpapers (SQL 0025), до WALL_MAX на язык. */
+  const WALL_LANGS = [['fr', 'Французский'], ['en', 'Английский'], ['kk', 'Казахский']], WALL_MAX = 10, WALL_MODES = [['off', 'Не менять'], ['cycle', 'По кругу'], ['random', 'Случайно']];
   const idsOf = list => list.map(x => (Array.isArray(x) ? x[0] : x.id));
 
   /* Каталог. type: enum | color | int | bool | text | list (порядок из допустимых) | subset (подмножество допустимых) | image.
@@ -2169,6 +2171,8 @@
     'theme.railLabels': { type: 'bool', def: true, label: 'Подписи под значками в боковой панели' },
 
     'modules.timers.cfg': { type: 'tcfg', def: {}, label: 'Системные таймеры модулей' },
+
+    'modules.lang.wall': { type: 'wallcfg', def: {}, label: 'Обои игры «Пары»' },
 
     'layout.order': { type: 'list', def: idsOf(MODULES), of: idsOf(MODULES), label: 'Порядок модулей' },
     'layout.hidden': { type: 'subset', def: [], of: idsOf(MODULES), label: 'Скрытые модули' },
@@ -2241,6 +2245,9 @@
         MODULES.forEach(m => { const x = src[m.id]; if (!x || typeof x !== 'object') return; const sec = Math.round(+x.sec);
           o[m.id] = { on: x.on === true, sec: Number.isFinite(sec) ? Math.min(3600, Math.max(1, sec)) : TCFG_DEF.sec, blur: x.blur !== false, trk: x.trk && typeof x.trk.id === 'string' && x.trk.id ? { id: x.trk.id.slice(0, 64), name: String(x.trk.name || '').slice(0, 80) } : null, mode: x.mode === 'visits' ? 'visits' : 'time' }; });
         return o; }
+      case 'wallcfg': { const o = {}, src = v && typeof v === 'object' ? v : {};
+        WALL_LANGS.forEach(l => { const x = src[l[0]]; if (!x || typeof x !== 'object') return; o[l[0]] = { mode: ['cycle', 'random'].includes(x.mode) ? x.mode : 'off', bright: Math.min(25, Math.max(5, Math.round(+x.bright) || 15)) }; });
+        return o; }
       case 'subset': return Array.isArray(v) ? c.of.filter(x => v.includes(x)) : [];
     }
     return c.def;
@@ -2310,7 +2317,7 @@
     { id: 'b_night', name: 'Ночь', data: { 'theme.mode': 'dark', 'theme.accent': '#5fbf93', 'theme.income': '#4cc0b8', 'theme.expense': '#e0a94a', 'theme.bg': '', 'theme.card': '', 'theme.text': '' } }
   ];
 
-  global.LifeSettingsModel = { TCFG_DEF, MODULE_OPTS, DIARY_PARAMS, diaryKey, entry, PAGE_PARAMS, effective, pageKey, pageOwn, CATALOG, KEYS, MODULES, OV_BLOCKS, OV_SIDE, OV_TILES, FONTS, BUILTIN_THEMES, DENS, idOf, split, norm, pack, defaults, resolve, visibleModules, startModule, themeCss, onColor, isColor, presetKeys, presetData, presetClean };
+  global.LifeSettingsModel = { WALL_LANGS, WALL_MAX, WALL_MODES, TCFG_DEF, MODULE_OPTS, DIARY_PARAMS, diaryKey, entry, PAGE_PARAMS, effective, pageKey, pageOwn, CATALOG, KEYS, MODULES, OV_BLOCKS, OV_SIDE, OV_TILES, FONTS, BUILTIN_THEMES, DENS, idOf, split, norm, pack, defaults, resolve, visibleModules, startModule, themeCss, onColor, isColor, presetKeys, presetData, presetClean };
 })(window);
 
 </script>
@@ -6515,9 +6522,14 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
     return { words, phrases };
   }
   const DBL_MS = 350;   /* окно двойного клика, мс */
+  /* обои под карточками «Пар»: режим смены (off — не менять, cycle — по кругу, random — случайно), яркость 5–25 %, до 10 штук на язык */
+  const WALL_MAX = 10, WALL_MIN_B = 5, WALL_MAX_B = 25;
+  const wallBright = cfg => Math.min(WALL_MAX_B, Math.max(WALL_MIN_B, Math.round(+(cfg && cfg.bright)) || 15));
+  /* номер следующих обоев в списке из n штук (last — номер прошлых или -1); -1 — обои не нужны */
+  const pickWall = (mode, n, last, rnd) => { if ((mode !== 'cycle' && mode !== 'random') || n < 1) return -1; if (n === 1) return 0; if (mode === 'cycle') return (last + 1) % n; let i = Math.floor((rnd || Math.random)() * n); if (i === last) i = (i + 1) % n; return i; };
   /* «новое слово»: строка таблицы lang_new (id = n_ + id слова, поэтому повторная пометка не дублирует) */
   const newRow = (w, nowIso, mode) => ({ id: 'n_' + w.id, lang: w.lang, word_id: w.id, word: w.word, tr: w.tr, topic: w.topic || '', mode: mode || 'pairs', marked_at: nowIso, created_at: nowIso, updated_at: nowIso, deleted_at: null });
-  global.LifeLangModel = { DBL_MS, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
+  global.LifeLangModel = { DBL_MS, WALL_MAX, WALL_MIN_B, WALL_MAX_B, wallBright, pickWall, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
 })(window);
 
 </script>
@@ -6535,8 +6547,9 @@ window.LifeLangCss = `
 .lg-tab{border:0;background:none;border-bottom:3px solid transparent;padding:7px 12px;opacity:.7}.lg-tab.on{border-bottom-color:var(--ui-main,#404040);opacity:1;font-weight:600}
 .lg-card{background:var(--ui-card,#fff);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}.lg-card h2{font-size:16px;margin:0 0 4px}
 .lg-warn{color:var(--ui-bad,#b3261e);font-size:13px;margin:6px 0}.lg-ok{color:#1e7a3a}
-.lg-pairs{display:grid;grid-template-columns:1fr 1fr;gap:18px;max-width:640px}.lg-col{display:flex;flex-direction:column;gap:8px}
-.lg-p{border:2px solid var(--ui-line,#c9c9c9);background:var(--ui-card,#fff);border-radius:10px;padding:10px 12px;text-align:left;font-size:16px;min-height:44px;transition:background .15s,border-color .15s,opacity .3s}
+.lg-stage{position:relative;overflow:hidden;border-radius:12px;background:var(--ui-soft,#f1f1f1);padding:22px 14px;margin:6px 0 8px}.lg-wp{position:absolute;inset:0;background-size:cover;background-position:center;pointer-events:none}
+.lg-pairs{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;max-width:640px;margin:0 auto}.lg-col{display:flex;flex-direction:column;gap:8px}
+.lg-p{border:2px solid var(--ui-line,#c9c9c9);background:var(--ui-card,#fff);border-radius:10px;padding:10px 12px;text-align:center;font-size:16px;min-height:44px;transition:background .15s,border-color .15s,opacity .3s}
 .lg-p:hover{background:var(--ui-soft,#efefef)}.lg-p.sel{border-color:var(--ui-main,#404040);background:var(--ui-soft,#efefef)}
 .lg-p.done{background:#d8efdc;border-color:#9fcfaa;opacity:.5;cursor:default}.lg-p.err{background:#fadde2;border-color:#e59aa8}
 .lg-prog{height:6px;border-radius:3px;background:var(--ui-soft,#e6e6e6);margin:6px 0 12px;overflow:hidden}.lg-prog i{display:block;height:100%;background:var(--ui-main,#404040);transition:width .25s}
@@ -6545,15 +6558,19 @@ window.LifeLangCss = `
 .lg-pool{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.lg-tag{border:1px solid var(--ui-line,#bbb);background:var(--ui-card,#fff);border-radius:16px;padding:6px 16px;font-size:16px}.lg-tag:hover{background:var(--ui-soft,#efefef)}.lg-tag.used{opacity:.25;cursor:default}
 .lg-ru{opacity:.75;margin:4px 0 6px}.lg-fb{margin:8px 0;padding:8px 12px;border-radius:8px;background:var(--ui-soft,#f3f3f3)}.lg-fb.good{background:#d8efdc}.lg-fb.badv{background:#fadde2}
 .lg-q{font-size:26px;font-weight:600;margin:10px 0 14px}.lg-opts{display:flex;flex-direction:column;gap:8px;max-width:420px}.lg-opts .lg-p{font-size:17px}
-.lg-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.lg-st{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--ui-card,#fff)}.lg-st b{display:block;font-size:22px}
+.lg-stats{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:8px;margin-bottom:12px}.lg-st{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--ui-soft,#f6f6f6)}.lg-st .lg-mut{display:block;font-size:11px;line-height:1.25;min-height:28px}.lg-st b{display:block;font-size:17px;margin-top:2px}
 .lg-tbl{width:100%;border-collapse:collapse;font-size:13px}.lg-tbl td,.lg-tbl th{padding:4px 8px;border-top:1px solid var(--line);text-align:left}.lg-tbl th{font-weight:600;opacity:.75;border-top:0}
 .lg-bar{display:inline-block;height:10px;border-radius:5px;background:var(--ui-main,#404040);vertical-align:middle}.lg-bar.bad{background:#d0586f}.lg-bar.good{background:#4a9a5c}
 .lg-in{border:1px solid var(--ui-line,#c9c9c9);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff)}
 .lg-w{display:flex;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding:5px 2px}.lg-w:first-child{border-top:0}.lg-w b{min-width:180px}.lg-w span.t{flex:1}.lg-w .s{font-size:12px;opacity:.65;white-space:nowrap}
 .lg-res{font-size:34px;font-weight:700}.lg-empty{padding:24px;text-align:center;opacity:.75}
+.lg-wrap{background:var(--ui-card,#fff);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.lg-wrap .lg-card{background:transparent}
+.lg-lb{display:inline-flex;align-items:center;gap:8px}.lg-flag{width:24px;height:16px;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.18);flex:none}
+.lg-tabs{align-items:center}.lg-tm{margin-left:auto;margin-right:2px}.lg-tm[hidden]{display:none}
 .lg-p{user-select:none;-webkit-user-select:none}.lg-p.done:hover{background:#d8efdc}
 .lg-mk{background:linear-gradient(transparent 52%,rgba(255,205,0,.75) 52%,rgba(255,205,0,.75) 92%,transparent 92%);border-radius:2px}.lg-mk2{background:rgba(255,205,0,.38);border-radius:3px;padding:1px 3px}
-@media (max-width:560px){.lg-app{padding:8px}.lg-pairs{gap:8px}.lg-w b{min-width:110px}.lg-sent{font-size:17px}}
+@media (max-width:760px){.lg-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.lg-app{padding:8px}.lg-wrap{padding:12px}.lg-pairs{gap:8px}.lg-w b{min-width:110px}.lg-sent{font-size:17px}}
 `;
 
 </script>
@@ -6563,9 +6580,10 @@ window.LifeLangCss = `
    Данные пользователя читаются целиком при открытии модуля (две-три тысячи коротких строк); записи — через core.commit (офлайн-очередь). */
 (function (global) {
   'use strict';
+  const WCACHE = {};   /* адреса уже загруженных обоев: живут, пока открыта страница */
   const M = global.LifeLangModel, MOD = 'lang';
   function create(core) {
-    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, walls: [], wallOk: true, wallCfg: {}, state: 'loading', note: '', hasTable: true, onChange: null };
     const changed = () => { if (S.onChange) S.onChange(); };
     const strip = r => { const o = Object.assign({}, r); delete o.user_id; delete o.updated_by; return o; };
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
@@ -6577,6 +6595,10 @@ window.LifeLangCss = `
         const [w, p, s] = await Promise.all([core.select('lang_words', { filters: live }), core.select('lang_phrases', { filters: live }), core.select('lang_sessions', { filters: live, order: 'started_at.desc' })]);
         S.words = w; S.phrases = p; S.sessions = s; S.hasTable = true; S.state = 'ready'; S.note = '';
         /* «новые слова» (SQL 0024) читаются отдельно: если их ещё нет, остальной модуль работает как раньше */
+        /* обои (SQL 0025): список без самих картинок, режим смены и яркость — из настройки modules.lang.wall */
+        try { S.walls = await core.select('lang_wallpapers', { filters: live, columns: 'id,lang,name,sort,created_at' }); S.wallOk = true; }
+        catch (e) { if (e.status === 404 || /lang_wallpapers|PGRST205|relation/i.test(String(e.message || ''))) { S.wallOk = false; S.walls = []; } }
+        try { const r = (await core.select('app_settings', { filters: ['id=eq.modules.lang.wall'] }))[0]; S.wallCfg = r && !r.deleted_at && r.value && typeof r.value === 'object' ? r.value : {}; } catch (e) { /* нет связи: прежнее */ }
         try { S.news = await core.select('lang_new', { filters: live }); S.newOk = true; }
         catch (e) { if (e.status === 404 || /lang_new|PGRST205|relation/i.test(String(e.message || ''))) { S.newOk = false; S.news = []; } }
       } catch (e) {
@@ -6587,6 +6609,13 @@ window.LifeLangCss = `
       changed();
     };
     S.of = lang => ({ words: S.words.filter(x => x.lang === lang), phrases: S.phrases.filter(x => x.lang === lang), sessions: S.sessions.filter(x => x.lang === lang), news: S.news.filter(x => x.lang === lang) });
+    /* адрес картинки для фона: качается один раз за визит на страницу, дальше из памяти (blob-адрес короткий, страница не тяжелеет) */
+    S.wallUrl = async function (id) {
+      if (WCACHE[id]) return WCACHE[id];
+      const r = (await core.select('lang_wallpapers', { filters: ['id=eq.' + id], columns: 'id,data' }))[0]; if (!r || !r.data) return null;
+      let u = r.data; try { const m = /^data:([^;]+);base64,(.*)$/.exec(r.data); if (m) { const bin = atob(m[2]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); u = URL.createObjectURL(new Blob([a], { type: m[1] })); } } catch (e) { u = r.data; }
+      return (WCACHE[id] = u);
+    };
     S.isNew = wordId => S.news.some(x => x.word_id === wordId);
 
     /* стартовый набор: пачками, чтобы запрос не был огромным; уже загруженные строки пропускаются */
@@ -6664,11 +6693,26 @@ window.LifeLangCss = `
     const core = ctxIn.core || global.LifeCore, S = global.LifeLangStore.create(core), DATA = () => global.LifeLangData || {};
     if (!document.getElementById('lg-css')) { const s = document.createElement('style'); s.id = 'lg-css'; s.textContent = global.LifeLangCss; document.head.appendChild(s); }
     const root = document.createElement('div'); root.className = 'lg-app'; el.appendChild(root);
-    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs' };
+    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs', wi: u0.wi || {} };
     const saveUi = () => core.store.set(UIK, ui);
     let alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
     const later = (f, ms) => { const t = setTimeout(() => { if (alive) f(); }, ms); timers.push(t); };
     const langs = () => M.LANGS.filter(l => !l.soon || DATA()[l.code]);
+    /* флаги рисуем сами (SVG): эмодзи-флаги в Windows показываются буквами */
+    const star = (cx, cy, r, f) => '<polygon fill="' + f + '" points="' + Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.4 : r; return (cx + q * Math.cos(a)).toFixed(2) + ',' + (cy + q * Math.sin(a)).toFixed(2); }).join(' ') + '"/>';
+    const FLAG = {
+      fr: '<rect width="10" height="20" fill="#0055A4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#EF4135"/>',
+      it: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#CE2B37"/>',
+      de: '<rect width="30" height="7" fill="#000"/><rect y="7" width="30" height="6.7" fill="#DD0000"/><rect y="13.4" width="30" height="6.6" fill="#FFCE00"/>',
+      es: '<rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/>',
+      ja: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#BC002D"/>',
+      tr: '<rect width="30" height="20" fill="#E30A17"/><circle cx="11" cy="10" r="5.2" fill="#fff"/><circle cx="12.6" cy="10" r="4.2" fill="#E30A17"/>' + star(17.2, 10, 2.4, '#fff'),
+      zh: '<rect width="30" height="20" fill="#DE2910"/>' + star(5, 5, 3, '#FFDE00') + star(10, 2, 1, '#FFDE00') + star(12, 4.5, 1, '#FFDE00') + star(12, 8, 1, '#FFDE00') + star(10, 10.5, 1, '#FFDE00'),
+      kk: '<rect width="30" height="20" fill="#00AFCA"/><circle cx="15" cy="8" r="3" fill="#FEC50C"/>' + Array.from({ length: 16 }, (_, i) => { const a = i * Math.PI / 8; return '<line x1="' + (15 + 4 * Math.cos(a)).toFixed(2) + '" y1="' + (8 + 4 * Math.sin(a)).toFixed(2) + '" x2="' + (15 + 5.6 * Math.cos(a)).toFixed(2) + '" y2="' + (8 + 5.6 * Math.sin(a)).toFixed(2) + '" stroke="#FEC50C" stroke-width=".7"/>'; }).join('') + '<path d="M7 14.2Q15 11 23 14.2Q15 17.8 7 14.2Z" fill="#FEC50C"/><rect x="1.2" width="1.4" height="20" fill="#FEC50C"/>'
+    };
+    const flag = code => code === 'en'
+      ? '<svg class="lg-flag" viewBox="0 0 60 40" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><clipPath id="lg-uk"><path d="M30,20h30v20zv20h-30zh-30v-20zv-20h30z"/></clipPath><rect width="60" height="40" fill="#012169"/><path d="M0,0L60,40M60,0L0,40" stroke="#fff" stroke-width="7"/><path d="M0,0L60,40M60,0L0,40" clip-path="url(#lg-uk)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v40M0,20h60" stroke="#fff" stroke-width="12"/><path d="M30,0v40M0,20h60" stroke="#C8102E" stroke-width="7"/></svg>'
+      : FLAG[code] ? '<svg class="lg-flag" viewBox="0 0 30 20" aria-hidden="true">' + FLAG[code] + '</svg>' : '';
     const D = () => S.of(ui.lang);
 
     /* ---------- экраны ---------- */
@@ -6696,7 +6740,7 @@ window.LifeLangCss = `
       const btn = (side, w) => { const id = w.id, done = g.matched.has(id), isSel = sel && sel.side === side && sel.id === id, err = fl && (side === 'l' ? fl.l === id : fl.r === id), nw = S.isNew(id);
         return `<button class="lg-p ${done ? 'done' : ''} ${isSel ? 'sel' : ''} ${err ? 'err' : ''}" data-${side}="${esc(id)}"><span class="${nw ? (side === 'l' ? 'lg-mk' : 'lg-mk2') : ''}">${esc(side === 'l' ? w.word : w.tr)}</span></button>`; };
       return `<div class="lg-card"><div class="lg-row"><b>Раунд ${g.ri + 1} из ${tot}</b><span class="lg-mut">Ошибок: ${g.errs}</span></div>${progHtml(g.ri, tot)}
-        <div class="lg-pairs"><div class="lg-col">${rd.left.map(w => btn('l', w)).join('')}</div><div class="lg-col">${rd.right.map(w => btn('r', w)).join('')}</div></div>
+        <div class="lg-stage">${g.wp ? `<div class="lg-wp" style="background-image:url('${g.wp}');opacity:${g.wpBright / 100}"></div>` : ''}<div class="lg-pairs"><div class="lg-col">${rd.left.map(w => btn('l', w)).join('')}</div><div class="lg-col">${rd.right.map(w => btn('r', w)).join('')}</div></div></div>
         <div class="lg-mut">Не знаете слово? Нажмите на него дважды: оно закрасится жёлтым, а пара попадёт в «новые слова». Ещё два нажатия снимают пометку.</div>${g.note ? `<div class="${g.noteBad ? 'lg-warn' : 'lg-mut'}">${esc(g.note)}</div>` : ''}</div>`;
     }
     function fillBody(q, st, checked) {
@@ -6731,7 +6775,7 @@ window.LifeLangCss = `
       const hard = st.hard.map(w => `<tr><td><b>${esc(w.word)}</b></td><td>${esc(w.tr)}</td><td class="lg-ok">${w.ok}</td><td class="lg-warn">${w.bad}</td></tr>`).join('');
       const hp = st.hardP.map(p => `<tr><td>${esc(M.plain(p.text))}</td><td class="lg-ok">${p.ok}</td><td class="lg-warn">${p.bad}</td></tr>`).join('');
       const tp = st.topics.map(t => `<tr><td>${esc(t.topic)}</td><td>${t.studied} из ${t.total}</td><td>${t.ok + t.bad ? Math.round(100 * t.ok / (t.ok + t.bad)) + '%' : '—'}</td></tr>`).join('');
-      return `<div class="lg-stats">${cards.map(c => `<div class="lg-st"><span class="lg-mut">${c[0]}</span><b>${c[1]}</b></div>`).join('')}</div>
+      return `<div class="lg-stats" style="--n:${cards.length}">${cards.map(c => `<div class="lg-st"><span class="lg-mut">${c[0]}</span><b>${c[1]}</b></div>`).join('')}</div>
         <div class="lg-card"><h2>Экзамены</h2>${ex ? `<table class="lg-tbl"><tr><th>Дата</th><th>Результат</th><th></th><th></th></tr>${ex}</table>` : '<div class="lg-mut">Экзаменов ещё не было.</div>'}</div>
         <div class="lg-card"><h2>Трудные слова</h2>${hard ? `<table class="lg-tbl"><tr><th>Слово</th><th>Перевод</th><th>Верно</th><th>Ошибок</th></tr>${hard}</table>` : '<div class="lg-mut">Ошибок пока нет.</div>'}</div>
         ${hp ? `<div class="lg-card"><h2>Трудные предложения</h2><table class="lg-tbl"><tr><th>Предложение</th><th>Верно</th><th>Ошибок</th></tr>${hp}</table></div>` : ''}
@@ -6747,8 +6791,8 @@ window.LifeLangCss = `
 
     function render() {
       if (!alive) return; const fo = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement : null, fk = fo && fo.dataset.f, pos = fo && fo.selectionStart;
-      const ls = langs(); let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${l.name}</button>`).join('')}</div>`;
-      h += `<div class="lg-tabs">${TABS.map(t => `<button class="lg-tab ${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+      const ls = langs(); let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn lg-lb ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${flag(l.code)}<span>${l.name}</span></button>`).join('')}</div>`;
+      h += `<div class="lg-tabs">${TABS.map(t => `<button class="lg-tab ${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}<span class="sh-stm lg-tm" data-sys-slot hidden></span></div>`;   /* сюда системный таймер модуля (Настройки → Таймеры) кладёт «⏱ м:сс»: серый до порога, голубой после */
       if (S.state === 'loading') h += '<div class="lg-empty">Загрузка…</div>';
       else if (S.state === 'error') h += `<div class="lg-card lg-empty">${esc(S.note)} <button class="lg-btn" data-act="reload">Повторить</button></div>`;
       else if (!S.hasTable) h += `<div class="lg-card lg-empty">${esc(S.note)}</div>`;
@@ -6758,7 +6802,7 @@ window.LifeLangCss = `
         else if (game && game.tab === ui.tab) h += game.done ? resultHtml() : (game.mode === 'pairs' ? pairsHtml() : game.mode === 'fill' ? fillHtml() : examHtml());
         else if (ui.tab === 'stats') h += statsHtml(); else if (ui.tab === 'dict') h += dictHtml(); else h += introHtml(ui.tab);
       }
-      root.innerHTML = h;
+      root.innerHTML = '<div class="lg-wrap">' + h + '</div>'; if (global.LifeSysTimers && global.LifeSysTimers.repaint) global.LifeSysTimers.repaint();
       if (fk) { const n = root.querySelector('[data-f="' + fk + '"]'); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { /* поле без выделения */ } } }
     }
 
@@ -6766,10 +6810,17 @@ window.LifeLangCss = `
     const newSt = q => ({ slots: q.gaps.map(() => null) });
     function start(kind) {
       const d = D(), started = Date.now(); game = { mode: kind, tab: kind, started, done: false, review: [] };
-      if (kind === 'pairs') { Object.assign(game, { rounds: M.pairsSession(d.words), ri: 0, matched: new Set(), sel: null, flash: null, res: {}, errs: 0 }); if (!game.rounds.length) { game = null; } }
+      if (kind === 'pairs') { Object.assign(game, { rounds: M.pairsSession(d.words), ri: 0, matched: new Set(), sel: null, flash: null, res: {}, errs: 0 }); if (!game.rounds.length) { game = null; } else pickWall(game); }
       else if (kind === 'fill') { game.qs = M.pick(d.phrases, M.FILL_N).map(p => M.fillQuestion(p)); game.qi = 0; game.st = newSt(game.qs[0]); game.checked = false; game.res = {}; game.wrongL = []; }
       else { game.qs = M.examSet(d.words, d.phrases); game.qi = 0; game.st = newSt(game.qs[0].kind === 'fill' ? game.qs[0] : { gaps: [] }); game.ans = []; }
       ui.tab = kind; saveUi(); render();
+    }
+    /* обои под карточками: при каждом заходе в игру «Пары» берутся следующие (по кругу) или случайные, смотря что выбрано в Настройки → Оформление */
+    function pickWall(g) {
+      const cfg = S.wallCfg[ui.lang] || {}, list = S.walls.filter(w => w.lang === ui.lang).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+      const i = M.pickWall(cfg.mode, list.length, ui.wi[ui.lang] == null ? -1 : ui.wi[ui.lang], Math.random); if (i < 0) return;
+      ui.wi[ui.lang] = i; saveUi(); g.wpBright = M.wallBright(cfg);
+      S.wallUrl(list[i].id).then(u => { if (u && game === g) { g.wp = u; render(); } }).catch(() => { /* без обоев игра идёт как обычно */ });
     }
     function finish(extra) {
       const g = game, total = extra.total, secs = (Date.now() - g.started) / 1000;
@@ -8220,6 +8271,7 @@ window.LifeSettingsCss = `
 .se-msg{font-size:12px;color:var(--ui-bad);min-height:16px}.se-ok{color:var(--ui-ok)}
 .se-sub{font-weight:650;margin:14px 0 6px}
 .se-foot{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.se-wl{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:8px 0}.se-wi{position:relative;margin:0;border-radius:8px;overflow:hidden;border:1px solid var(--ui-line);aspect-ratio:16/10;background:var(--ui-soft)}.se-wi img{width:100%;height:100%;object-fit:cover;display:block}.se-wi button{position:absolute;top:4px;right:4px;line-height:1;padding:1px 7px}
 .se-tm{border:1px solid var(--ui-line);border-radius:var(--ui-r-s);background:var(--ui-soft);margin-bottom:8px;padding:8px 12px}.se-tm.on{background:#87ceeb33;border-color:#87ceeb}
 .se-tm-h{display:flex;align-items:center;gap:10px;cursor:pointer}.se-tm-h input{accent-color:var(--ui-main);width:16px;height:16px}.se-tm-b{font-size:11px;color:#0b36c9;background:#87ceeb;border-radius:999px;padding:1px 9px}
 .se-tm-o{margin:6px 0 0 26px}.se-tm-o .se-row{padding:7px 0}.se-num{width:84px}
@@ -8257,7 +8309,7 @@ window.LifeSettingsCss = `
     if (!document.getElementById('se-css')) { const s = document.createElement('style'); s.id = 'se-css'; s.textContent = global.LifeSettingsCss; document.head.appendChild(s); }
     const isM = () => !!(ctx.isMaster && ctx.isMaster() && global.LifeInvites), secs = () => (isM() ? SECS0.concat([SEC_INV]) : SECS0);
     let sec = core.store.get(SEC_KEY, 'profile'); if (!SECS0.some(x => x[0] === sec) && sec !== 'invites') sec = 'profile';
-    let alive = true, draft = null, msg = '', ok = '', trks;   /* trks: список обычных треков для раздела «Таймеры» (undefined — ещё не читали, null — не удалось) */
+    let alive = true, draft = null, msg = '', ok = '', wl = { lang: 'fr', rows: undefined, loading: false, busy: false, msg: '' }, trks;   /* trks: список обычных треков для раздела «Таймеры» (undefined — ещё не читали, null — не удалось) */
     const V = k => S.get(k), C = k => M.CATALOG[k];
     el.innerHTML = '<div class="se"><nav class="se-nav" aria-label="Разделы настроек"></nav><div class="se-body"></div></div>';
     const nav = el.querySelector('.se-nav'), body = el.querySelector('.se-body');
@@ -8297,6 +8349,53 @@ window.LifeSettingsCss = `
       const list = M.MODULES.filter(m => M.pageOwn(S.all(), m.id).length);
       return `<div class="se-sub">Страницы со своим оформлением</div>` + (list.length ? list.map(m => `<div class="se-li"><span class="n">${esc(m.title)}<small>${M.pageOwn(S.all(), m.id).length} изм.</small></span><button type="button" class="ui-btn sm" data-resetsec="modules.${m.id}.">Сбросить</button></div>`).join('') : '<div class="ui-mut" style="font-size:12px">Нет. Откройте любую страницу и нажмите кнопку-палитру справа вверху: цвета, шрифт и масштаб можно задать только для неё.</div>');
     }
+    /* Обои игры «Пары»: список из таблицы lang_wallpapers (без самих картинок, только миниатюры), режим смены и яркость — настройка modules.lang.wall */
+    const WK = 'modules.lang.wall', wcOf = lang => Object.assign({ mode: 'off', bright: 15 }, (V(WK) || {})[lang] || {});
+    async function loadWalls() {
+      try { wl.rows = await core.select('lang_wallpapers', { filters: ['deleted_at=is.null'], columns: 'id,lang,name,thumb,bytes,created_at' }); wl.msg = ''; }
+      catch (e) { wl.rows = null; wl.msg = (e.status === 404 || /lang_wallpapers|PGRST205|relation/i.test(String(e.message || ''))) ? 'Сначала выполните SQL 0025_lang_wallpapers.sql в Supabase и обновите страницу.' : 'Не удалось загрузить обои: ' + (e.message || e); }
+      wl.loading = false; if (alive && sec === 'theme') render();
+    }
+    function wallPatch(lang, patch) { const cur = Object.assign({}, V(WK)); cur[lang] = Object.assign(wcOf(lang), patch); S.set(WK, cur); }
+    /* любую картинку превращаем в JPEG: большая (до 1600 px по длинной стороне) и миниатюра для списка */
+    function jpegOf(file, side, q) {
+      return new Promise((res, rej) => {
+        const u = URL.createObjectURL(file), im = new Image();
+        im.onload = () => { try { const k = Math.min(1, side / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', q)); } catch (e) { rej(e); } };
+        im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Не удалось прочитать картинку «' + file.name + '»')); };
+        im.src = u;
+      });
+    }
+    async function addWalls(files) {
+      const have = (wl.rows || []).filter(r => r.lang === wl.lang).length, room = M.WALL_MAX - have; if (room <= 0) { wl.msg = 'Для этого языка уже ' + M.WALL_MAX + ' обоев: удалите лишние.'; render(); return; }
+      const list = Array.from(files).slice(0, room); wl.busy = true; wl.msg = list.length < files.length ? 'Добавлено только ' + list.length + ' из ' + files.length + ': лимит ' + M.WALL_MAX + ' на язык.' : ''; render();
+      try {
+        for (const f of list) {
+          if (f.size > 20 * 1048576) throw new Error('Файл «' + f.name + '» больше 20 МБ');
+          let data = await jpegOf(f, 1600, 0.8); if (data.length > 900000) data = await jpegOf(f, 1280, 0.65);
+          const thumb = await jpegOf(f, 220, 0.7), now = core.now(), row = { id: 'wp_' + core.uuid().replace(/-/g, '').slice(0, 14), lang: wl.lang, name: f.name.replace(/\.[^.]+$/, '').slice(0, 60), data, thumb, bytes: data.length, sort: 0, created_at: now, updated_at: now, deleted_at: null };
+          core.commit({ writes: [{ table: 'lang_wallpapers', rows: [row] }], owner: core.me(), journal: [{ op: 'create', module: 'settings', entity_kind: 'lang_wallpaper', entity_id: row.id, summary: 'Языки (' + wl.lang + '): добавлены обои «' + row.name + '»' }] });
+          wl.rows = (wl.rows || []).concat([{ id: row.id, lang: row.lang, name: row.name, thumb, bytes: row.bytes, created_at: now }]);
+        }
+      } catch (e) { wl.msg = e.message || String(e); }
+      wl.busy = false; render();
+    }
+    function wallDel(id) {
+      const r = (wl.rows || []).find(x => x.id === id); if (!r) return; const now = core.now();
+      core.commit({ writes: [{ table: 'lang_wallpapers', rows: [{ id, lang: r.lang, name: r.name || '', data: '', thumb: '', bytes: 0, sort: 0, created_at: r.created_at || now, updated_at: now, deleted_at: now }] }], owner: core.me(), journal: [{ op: 'delete', module: 'settings', entity_kind: 'lang_wallpaper', entity_id: id, summary: 'Языки (' + r.lang + '): удалены обои «' + (r.name || '') + '»' }] });
+      wl.rows = wl.rows.filter(x => x.id !== id); render();
+    }
+    function wallBlock() {
+      if (wl.rows === undefined && !wl.loading) { wl.loading = true; loadWalls(); }
+      const c = wcOf(wl.lang), mine = (wl.rows || []).filter(r => r.lang === wl.lang), full = mine.length >= M.WALL_MAX;
+      return `<div class="se-sub">Обои для игры «Пары» (Языки)</div><div class="ui-mut">Картинка под карточками слов. Яркость от 5 до 25 %: чем меньше, тем бледнее обои. До ${M.WALL_MAX} штук на язык, хранятся в базе. Если выбрана смена, обои меняются при каждом заходе в игру.</div>
+        <div class="se-row"><div class="l">Язык</div><div class="v"><span class="se-chips">${M.WALL_LANGS.map(l => `<button type="button" class="ui-chip ${wl.lang === l[0] ? 'on' : ''}" data-wlang="${l[0]}">${esc(l[1])}</button>`).join('')}</span></div></div>
+        <div class="se-row"><div class="l">Смена обоев</div><div class="v"><span class="se-chips">${M.WALL_MODES.map(m => `<button type="button" class="ui-chip ${c.mode === m[0] ? 'on' : ''}" data-wmode="${m[0]}">${m[1]}</button>`).join('')}</span></div></div>
+        <div class="se-row"><div class="l">Яркость обоев</div><div class="v"><input type="range" min="5" max="25" step="1" value="${c.bright}" data-wbright="${wl.lang}"> <b data-wout>${c.bright}%</b></div></div>
+        <div class="se-wl">${mine.map(r => `<figure class="se-wi"><img src=\"${esc(r.thumb)}\" alt="${esc(r.name)}"><button type="button" class="ui-btn sm" data-wdel="${esc(r.id)}" title="Удалить обои" aria-label="Удалить обои">×</button></figure>`).join('') || (wl.rows === undefined ? '<span class="ui-mut">Загрузка…</span>' : '<span class="ui-mut">Обоев для этого языка пока нет.</span>')}</div>
+        <div class="se-row"><div class="l">Обоев: ${mine.length} из ${M.WALL_MAX}<small>JPG, PNG или WebP; сжимаются до ~1600 px</small></div><div class="v"><button type="button" class="ui-btn" data-wadd ${full || wl.busy || wl.rows === null ? 'disabled' : ''}>${wl.busy ? 'Загружаю…' : 'Добавить обои'}</button><input type="file" accept="image/*" multiple hidden data-wfile></div></div>
+        ${wl.msg ? `<div class="se-msg" role="status">${esc(wl.msg)}</div>` : ''}`;
+    }
     function secTheme() {
       const f = M.FONTS[V('theme.font')] || M.FONTS.onest;
       return `<section class="ui-card se-sec"><h2>Оформление</h2><div class="ui-mut">Изменения видны сразу. Свои фон, карточки и текст действуют в светлой теме.</div>
@@ -8304,6 +8403,7 @@ window.LifeSettingsCss = `
         ${selRow('theme.font')}<div class="se-row"><div class="l">Образец</div><div class="v"><div class="se-sample" style="font-family:${esc(f.stack)}">Съешь ещё этих мягких французских булок — 0123456789 ₸</div></div></div>
         ${rangeRow('theme.fontScale')}${rangeRow('theme.radius')}${row('theme.density', chips('theme.density', C('theme.density').opts))}${boolRow('theme.shadows')}${boolRow('theme.railLabels')}
         ${pagesBlock()}
+        ${wallBlock()}
         ${resetBtn('theme.', 'Сбросить оформление')}<div class="ui-mut" style="font-size:12px;margin-top:8px">Тема, цвета и шрифты действуют на оболочку и экран «Обзор»; остальные экраны подключатся по мере переноса на новый стиль.</div></section>`;
     }
     function secModules() {
@@ -8383,11 +8483,14 @@ window.LifeSettingsCss = `
     }
     body.addEventListener('input', e => {
       const t = e.target; if (t.dataset.f === 'name') { draft = t.value; paintAv(); }
-      if (t.type === 'range') { const o = body.querySelector(`[data-out="${t.dataset.k}"]`); if (o) o.textContent = t.value + C(t.dataset.k).unit; }
+      if (t.dataset.wbright) { const o = body.querySelector('[data-wout]'); if (o) o.textContent = t.value + '%'; }
+      if (t.type === 'range' && t.dataset.k) { const o = body.querySelector(`[data-out="${t.dataset.k}"]`); if (o) o.textContent = t.value + C(t.dataset.k).unit; }
     });
     body.addEventListener('change', async e => {
       const t = e.target; msg = ''; ok = '';
+      if (t.dataset.wfile !== undefined) { if (t.files.length) addWalls(t.files); t.value = ''; return; }
       if (t.type === 'file') { if (!t.files[0]) return; try { S.set('profile.avatar', await resizeImage(t.files[0])); } catch (ex) { msg = ex.message; render(); } t.value = ''; return; }
+      if (t.dataset.wbright) { wallPatch(t.dataset.wbright, { bright: Math.min(25, Math.max(5, Math.round(+t.value) || 15)) }); return; }
       if (t.dataset.tm) {
         const id = t.dataset.mod, k = t.dataset.tm;
         if (k === 'on') tmPatch(id, { on: t.checked }); else if (k === 'sec') tmPatch(id, { sec: Math.min(3600, Math.max(1, Math.round(+t.value) || M.TCFG_DEF.sec)) });
@@ -8406,6 +8509,10 @@ window.LifeSettingsCss = `
       const t = e.target.closest('button,label'); if (!t) return; msg = ''; ok = '';
       const d = t.dataset;
       if (d.reload !== undefined) { S.load(); return; }
+      if (d.wlang) { wl.lang = d.wlang; wl.msg = ''; render(); return; }
+      if (d.wmode) { wallPatch(wl.lang, { mode: d.wmode }); return; }
+      if (d.wadd !== undefined) { const f = body.querySelector('[data-wfile]'); if (f) f.click(); return; }
+      if (d.wdel) { wallDel(d.wdel); return; }
       if (d.tmblur) { tmPatch(d.tmblur, { blur: !tcOf(d.tmblur).blur }); return; }
       if (d.tmmode) { tmPatch(d.mod, { mode: d.tmmode }); return; }
       if (d.set) { S.set(d.set, d.val); return; }
@@ -9423,7 +9530,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
    LifeSysTimers.create({core, settings, tab: () => id открытого модуля, badge: элемент для «⏱ 3:42»}) → {sync, stop}. */
 (function (global) {
   'use strict';
-  const CSS = '.sh-stm{font-size:12px;padding:2px 9px;border-radius:999px;background:#87ceeb;color:#0b36c9;font-variant-numeric:tabular-nums;opacity:.6;white-space:nowrap}.sh-stm.on{opacity:1;font-weight:600}';
+  const CSS = '.sh-stm{font-size:12px;padding:2px 10px;border-radius:999px;background:#e3e5e8;color:#6b7280;font-variant-numeric:tabular-nums;white-space:nowrap}.sh-stm.on{background:#87ceeb;color:#0b36c9;font-weight:600}';   /* серый, пока заход короче порога; голубой, когда засчитан */
   function create(o) {
     const core = o.core, ST = o.settings, M = global.LifeSettingsModel, badge = o.badge;
     if (!document.getElementById('sx-css')) { const s = document.createElement('style'); s.id = 'sx-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -9437,10 +9544,12 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     let seg = null, alive = true;
 
     function paint() {
-      if (!badge) return; if (!seg) { badge.hidden = true; return; }
+      /* модуль может положить в свою страницу элемент [data-sys-slot] (так «Языки» ставят таймер в строку вкладок): тогда счётчик показывается там, а не в шапке */
+      const slot = document.querySelector('[data-sys-slot]'), el = slot || badge; if (badge && slot) badge.hidden = true;
+      if (!el) return; if (!seg) { el.hidden = true; return; }
       const sec = Math.floor((Date.now() - seg.start) / 1000), cnt = sec >= seg.c.sec;
-      badge.hidden = false; badge.textContent = '⏱ ' + fmtT(sec); badge.classList.toggle('on', cnt);
-      badge.title = 'Таймер модуля «' + title(seg.mod) + '»: ' + (cnt ? 'заход засчитывается' : 'будет засчитан через ' + (seg.c.sec - sec) + ' с');
+      el.hidden = false; el.textContent = '⏱ ' + fmtT(sec); el.classList.toggle('on', cnt);
+      el.title = 'Таймер модуля «' + title(seg.mod) + '»: ' + (cnt ? 'заход засчитывается' : 'будет засчитан через ' + (seg.c.sec - sec) + ' с');
     }
     /* Запись захода. Первая запись — когда прошёл порог, дальше время обновляется раз в минуту и в конце; строка трека — при смене значения */
     function flush(s, fin) {
@@ -9471,6 +9580,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     const iv = setInterval(tick, 1000), onFocus = () => sync(), onHide = () => end();
     global.addEventListener('blur', onFocus); global.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus); global.addEventListener('pagehide', onHide);
     ST.subscribe(() => sync());
+    global.LifeSysTimers.repaint = paint;   /* модуль перерисовал страницу: вернуть счётчик в слот */
     return { sync, stop: end, destroy() { alive = false; end(); clearInterval(iv); global.removeEventListener('blur', onFocus); global.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); global.removeEventListener('pagehide', onHide); } };
   }
   global.LifeSysTimers = { create };
