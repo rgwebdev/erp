@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D146_M42_S33";</script>
+<script>window.LIFE_BUILD = "D148_M42_S33";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -6079,12 +6079,14 @@ window.LifeLibCss = `
   const LM = global.LifeLibModel, esc = LM.esc, UIK = 'library-ui', MAX_FILE = 40 * 1024 * 1024, MAX_GZ = 14 * 1024 * 1024;
   const FS = [14, 16, 18, 19, 20, 22, 24, 26, 28, 30];
 
+  /* разобранная книга, открытая последней, живёт, пока открыта страница: возврат в модуль не качает и не разбирает её заново */
+  let keep = null;
   function mount(el, ctxIn) {
     ctxIn = ctxIn || {};
     const core = ctxIn.core || global.LifeCore, S = global.LifeLibStore.create(core);
     if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
     const root = document.createElement('div'); el.appendChild(root);
-    let alive = true, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
+    let alive = true, touched = false, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
     let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trkG: null }, core.store.get(UIK, null) || {});
     const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
 
@@ -6143,10 +6145,11 @@ window.LifeLibCss = `
       const meta = S.books.find(x => x.id === id); if (!meta) return;
       view = 'reader'; rd = null; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю «' + esc(meta.title) + '»…</div></div></div>';
       try {
-        const book = await LM.openStored(await S.file(id)), p = S.progressOf(id);
+        const book = keep && keep.id === id ? keep.book : await LM.openStored(await S.file(id)), p = S.progressOf(id); keep = { id, book };
         rd = { id, meta, book, ci: Math.min(Math.max(0, p.ch || 0), book.chapters.length - 1), pi: p.pi || 0, drawer: null, res: null, q: '', n: 0, els: [], set: false };
+        setOpen(id);   /* запомнить: при возвращении в модуль (на любом компьютере) книга откроется на том же месте */
         paintReader(); showChapter(rd.ci, rd.pi); tmSync();
-      } catch (e) { view = 'shelf'; say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
+      } catch (e) { view = 'shelf'; if (ui.open === id) setOpen(null); say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
     }
     function paintReader() {
       const b = rd.meta;
@@ -6249,6 +6252,15 @@ window.LifeLibCss = `
       const id = 'te_' + t.id.replace(/-/g, '').slice(0, 10) + t.seq, row = { id, track_id: t.trk.id, day: dayOf(Date.now()), value: t.pages, updated_at: core.now(), deleted_at: null };
       core.commit({ writes: [{ table: 'track_entries', rows: [row] }], journal: fin ? [{ op: 'create', module: 'tracks', entity_kind: 'cell', entity_id: t.trk.id + '@' + row.day, summary: '«' + t.trk.name + '» ' + row.day + ': +' + t.pages + ' стр. (чтение «' + t.title + '»)' }] : [] });
     }
+    /* «какая книга открыта»: настройка modules.library.open в базе (видна на всех компьютерах) + копия в браузере на случай отсутствия связи */
+    const OPEN_ID = 'modules.library.open';
+    function setOpen(id) {
+      ui.open = id || null; saveUi(); const now = core.now();
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: OPEN_ID, scope: 'modules', key: 'library.open', value: id ? { id } : {}, created_at: now, updated_at: now, deleted_at: id ? null : now }] }], journal: [] }); } catch (e) { /* повторит очередь */ }
+    }
+    async function readOpen() {
+      try { const r = (await core.select('app_settings', { filters: ['id=eq.' + OPEN_ID] }))[0]; return { ok: true, id: (r && !r.deleted_at && r.value && r.value.id) || null }; } catch (e) { return { ok: false, id: null }; }
+    }
     const TRK_ID = 'modules.library.track';
     async function loadTrkSel() {
       try {
@@ -6315,7 +6327,7 @@ window.LifeLibCss = `
       marks.push({ ch: rd.ci, pi: rd.pi, text, ts: core.now() }); S.saveProgress(rd.id, { ch: rd.ci, pi: rd.pi, percent: rd.pc || 0, bookmarks: marks }, true); toast('Закладка поставлена'); if (rd.drawer === 'marks') paintDrawer();
     }
     function toast(t) { const l = $r('[data-pc]'); if (!l) return; rd.toasting = true; l.textContent = t; setTimeout(() => { if (rd) rd.toasting = false; if (l.isConnected && rd) l.textContent = pcText(); }, 1600); }
-    function leaveReader() { track(true); S.flushProgress(); closePop(); view = 'shelf'; tmSync(); rd = null; paintShelf(); S.load(); }
+    function leaveReader() { track(true); S.flushProgress(); closePop(); setOpen(null); view = 'shelf'; tmSync(); rd = null; paintShelf(); S.load(); }
 
     /* ---------------- события ---------------- */
     root.addEventListener('click', e => {
@@ -6362,7 +6374,19 @@ window.LifeLibCss = `
     window.addEventListener('blur', onFocus); window.addEventListener('focus', onFocus); window.addEventListener('pagehide', onFocus); window.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onFocus);
     root.addEventListener('load', () => { clearTimeout(rsT); rsT = setTimeout(relayout, 100); }, true);
     tmTick = setInterval(() => { if (alive) tmSync(); }, 1000);
-    loadTrkSel(); paintShelf(); S.load();
+    /* возвращение в модуль: если книга была открыта и вы не нажимали «← Библиотека», открываем её на последней странице, а не полку.
+       Какая книга открыта, берётся из базы (так же на втором компьютере); без связи — из копии в этом браузере. */
+    root.addEventListener('click', () => { touched = true; }, true);
+    loadTrkSel();
+    if (ui.open) { view = 'resume'; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю книгу…</div></div></div>'; } else paintShelf();
+    (async () => {
+      await Promise.resolve(S.load()); const db = await readOpen(); if (!alive) return;
+      const want = db.ok ? db.id : ui.open; if (db.ok && ui.open !== want) { ui.open = want; saveUi(); }
+      const has = !!want && S.books.some(b => b.id === want);
+      if (has && !touched && view !== 'reader') { openBook(want); return; }
+      if (want && !has && S.state === 'ready' && S.hasTable) setOpen(null);   /* книгу удалили или она больше не доступна */
+      if (view === 'resume') { view = 'shelf'; paintShelf(); }
+    })();
     return {
       unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
     };
