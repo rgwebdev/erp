@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D144_M42_S33";</script>
+<script>window.LIFE_BUILD = "D146_M42_S33";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -6145,7 +6145,7 @@ window.LifeLibCss = `
       try {
         const book = await LM.openStored(await S.file(id)), p = S.progressOf(id);
         rd = { id, meta, book, ci: Math.min(Math.max(0, p.ch || 0), book.chapters.length - 1), pi: p.pi || 0, drawer: null, res: null, q: '', n: 0, els: [], set: false };
-        paintReader(); showChapter(rd.ci, rd.pi); ensureTimer(); tmSync();
+        paintReader(); showChapter(rd.ci, rd.pi); tmSync();
       } catch (e) { view = 'shelf'; say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
     }
     function paintReader() {
@@ -6220,7 +6220,7 @@ window.LifeLibCss = `
     }
 
     /* ---------------- время чтения и треки ---------------- */
-    let tm = null, tmLast = 0, tmTick = 0, tmCard = null, tmP = null, trkT = 0, trkList = null;
+    let tm = null, tmLast = 0, tmTick = 0, trkT = 0, trkList = null;
     const TZ = core.TZ || 'UTC', hex = () => core.uuid().replace(/-/g, '').slice(0, 12), isoOf = ms => new Date(ms).toISOString();
     const dayOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
     const posKey = () => (rd ? rd.ci * 1e5 + (rd.pg || 0) : 0);
@@ -6235,33 +6235,7 @@ window.LifeLibCss = `
     }
     function tmStop() {
       const t = tm; if (!t) return; tm = null; const end = Date.now(), sec = Math.round((end - t.start) / 1000); tmLast = sec;
-      flushTrk(t, true); if (sec > 20) writeSession(t, end, sec);
-    }
-    /* карточка таймера «Библиотека» и её дело: находим или заводим один раз */
-    function ensureTimer() {
-      if (tmCard) return Promise.resolve(tmCard); if (tmP) return tmP;
-      tmP = (async () => {
-        try {
-          const cards = await core.select('timer_cards', { filters: ['deleted_at=is.null'] });
-          let c = cards.find(x => String(x.name || '').trim().toLowerCase() === 'библиотека'), tg = null;
-          if (c) { const ts = (await core.select('timer_targets', { filters: ['card_id=eq.' + c.id, 'deleted_at=is.null'] })).sort((a, b) => (a.sort || 0) - (b.sort || 0)); tg = ts[0] || null; }
-          if (!c || !tg) {
-            const now = isoOf(Date.now()), tgId = 'tg_' + hex(), cid = c ? c.id : 'tc_' + hex(), rows = [];
-            tg = { id: tgId, card_id: cid, kind: 'label', label: '', item_id: null, sort: 1024, created_at: now, updated_at: core.now(), deleted_at: null };
-            if (!c) { c = { id: cid, name: 'Библиотека', sort: cards.reduce((m, r) => Math.max(m, r.sort || 0), 0) + 1024, last_start: null, last_target: tgId, archived_from: null, created_at: now, updated_at: core.now(), deleted_at: null }; rows.push({ table: 'timer_cards', rows: [c] }); }
-            rows.push({ table: 'timer_targets', rows: [tg] });
-            core.commit({ writes: rows, journal: [{ op: 'create', module: 'timers', entity_kind: 'card', entity_id: cid, summary: 'Таймер добавлен: Библиотека (время чтения)' }] });
-          }
-          tmCard = { card: c.id, target: tg.id }; return tmCard;
-        } catch (e) { return null; } finally { tmP = null; }
-      })();
-      return tmP;
-    }
-    async function writeSession(t, end, sec) {
-      const ids = tmCard || await ensureTimer(); if (!ids) return;
-      const row = { id: t.id, subject_module: 'timers', subject_kind: 'target', subject_id: ids.target, kind: 'session', duration_sec: sec, started_at: isoOf(t.start), ended_at: isoOf(end), local_date: dayOf(t.start), tz: TZ, comment: '', tags: [],
-        meta: { card: ids.card, target: ids.target, book: t.title }, source_device: (core.config && core.config.device) || 'desktop', created_at: isoOf(t.start), updated_at: core.now(), deleted_at: null };
-      core.commit({ writes: [{ table: 'time_entries', rows: [row] }], journal: [{ op: 'create', module: 'timers', entity_kind: 'time_entry', entity_id: t.id, summary: 'Библиотека: чтение «' + t.title + '», ' + Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' с' }] });
+      flushTrk(t, true);   /* время чтения в «Таймеры» не пишется: его считает системный таймер модуля (Настройки → Таймеры) */
     }
     /* страницы: одна запись трека на сессию чтения, обновляется по мере переворотов */
     function countFlip() {
@@ -6516,13 +6490,10 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
     const phrases = (data.phrases || []).map((p, i) => Object.assign({ id: 'p_' + lang + '_' + pad(i), lang, text: p.t, wrong: p.wrong || [], ru: p.ru || '', topic: p.topic || '' }, base)).filter(r => !have.has(r.id));
     return { words, phrases };
   }
-  /* таймер и трек: игра засчитывается в трек, только если подряд проведено не меньше TRK_MIN_SEC секунд; минуты — с одним знаком после запятой */
-  const TRK_MIN_SEC = 30, DBL_MS = 350;
-  const isGame = tab => tab === 'pairs' || tab === 'fill' || tab === 'exam';
-  const trackMinutes = sec => (sec >= TRK_MIN_SEC ? Math.round(sec / 6) / 10 : 0);
+  const DBL_MS = 350;   /* окно двойного клика, мс */
   /* «новое слово»: строка таблицы lang_new (id = n_ + id слова, поэтому повторная пометка не дублирует) */
   const newRow = (w, nowIso, mode) => ({ id: 'n_' + w.id, lang: w.lang, word_id: w.id, word: w.word, tr: w.tr, topic: w.topic || '', mode: mode || 'pairs', marked_at: nowIso, created_at: nowIso, updated_at: nowIso, deleted_at: null });
-  global.LifeLangModel = { TRK_MIN_SEC, DBL_MS, isGame, trackMinutes, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
+  global.LifeLangModel = { DBL_MS, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
 })(window);
 
 </script>
@@ -6558,7 +6529,6 @@ window.LifeLangCss = `
 .lg-res{font-size:34px;font-weight:700}.lg-empty{padding:24px;text-align:center;opacity:.75}
 .lg-p{user-select:none;-webkit-user-select:none}.lg-p.done:hover{background:#d8efdc}
 .lg-mk{background:linear-gradient(transparent 52%,rgba(255,205,0,.75) 52%,rgba(255,205,0,.75) 92%,transparent 92%);border-radius:2px}.lg-mk2{background:rgba(255,205,0,.38);border-radius:3px;padding:1px 3px}
-.lg-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}.lg-tm{font-size:13px}.lg-tm b{font-variant-numeric:tabular-nums;font-size:15px}
 @media (max-width:560px){.lg-app{padding:8px}.lg-pairs{gap:8px}.lg-w b{min-width:110px}.lg-sent{font-size:17px}}
 `;
 
@@ -6569,9 +6539,9 @@ window.LifeLangCss = `
    Данные пользователя читаются целиком при открытии модуля (две-три тысячи коротких строк); записи — через core.commit (офлайн-очередь). */
 (function (global) {
   'use strict';
-  const M = global.LifeLangModel, MOD = 'lang', TRK_ID = 'modules.lang.tracks';
+  const M = global.LifeLangModel, MOD = 'lang';
   function create(core) {
-    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, tracks: {}, state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, state: 'loading', note: '', hasTable: true, onChange: null };
     const changed = () => { if (S.onChange) S.onChange(); };
     const strip = r => { const o = Object.assign({}, r); delete o.user_id; delete o.updated_by; return o; };
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
@@ -6582,10 +6552,9 @@ window.LifeLangCss = `
         const live = ['deleted_at=is.null'];
         const [w, p, s] = await Promise.all([core.select('lang_words', { filters: live }), core.select('lang_phrases', { filters: live }), core.select('lang_sessions', { filters: live, order: 'started_at.desc' })]);
         S.words = w; S.phrases = p; S.sessions = s; S.hasTable = true; S.state = 'ready'; S.note = '';
-        /* «новые слова» (SQL 0024) и трек языка читаются отдельно: если их ещё нет, остальной модуль работает как раньше */
+        /* «новые слова» (SQL 0024) читаются отдельно: если их ещё нет, остальной модуль работает как раньше */
         try { S.news = await core.select('lang_new', { filters: live }); S.newOk = true; }
         catch (e) { if (e.status === 404 || /lang_new|PGRST205|relation/i.test(String(e.message || ''))) { S.newOk = false; S.news = []; } }
-        try { const r = (await core.select('app_settings', { filters: ['id=eq.' + TRK_ID] }))[0]; S.tracks = r && !r.deleted_at && r.value && typeof r.value === 'object' ? r.value : {}; } catch (e) { /* нет связи: остаётся копия на этом устройстве */ }
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
         else if (e.status === 404 || /lang_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Языки заработают после обновления базы: выполните SQL-файл 0022_languages.sql в Supabase.'; }
@@ -6648,13 +6617,6 @@ window.LifeLangCss = `
       changed(); return { ok: true, on: true };
     };
 
-    /* трек для языка: одна настройка app_settings на все языки, значение {код языка: {id, name}} (без нового SQL) */
-    S.setTrack = function (lang, trk) {
-      const map = Object.assign({}, S.tracks), now = core.now(); if (trk) map[lang] = { id: trk.id, name: trk.name || '' }; else delete map[lang]; S.tracks = map;
-      const empty = !Object.keys(map).length;
-      core.commit({ writes: [{ table: 'app_settings', rows: [{ id: TRK_ID, scope: 'modules', key: 'lang.tracks', value: map, created_at: now, updated_at: now, deleted_at: empty ? now : null }] }],
-        journal: [{ op: 'change', module: MOD, entity_kind: 'setting', entity_id: TRK_ID, summary: trk ? 'Языки (' + lang + '): трек занятий — «' + trk.name + '»' : 'Языки (' + lang + '): трек занятий отключён' }] });
-    };
     return S;
   }
   global.LifeLangStore = { create };
@@ -6678,10 +6640,9 @@ window.LifeLangCss = `
     const core = ctxIn.core || global.LifeCore, S = global.LifeLangStore.create(core), DATA = () => global.LifeLangData || {};
     if (!document.getElementById('lg-css')) { const s = document.createElement('style'); s.id = 'lg-css'; s.textContent = global.LifeLangCss; document.head.appendChild(s); }
     const root = document.createElement('div'); root.className = 'lg-app'; el.appendChild(root);
-    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs', trk: u0.trk || {} };
-    S.tracks = Object.assign({}, ui.trk);
+    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs' };
     const saveUi = () => core.store.set(UIK, ui);
-    let alive = true, trkOpen = false, trkList = undefined, seg = null, tmLast = 0, sessMin = 0, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
+    let alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
     const later = (f, ms) => { const t = setTimeout(() => { if (alive) f(); }, ms); timers.push(t); };
     const langs = () => M.LANGS.filter(l => !l.soon || DATA()[l.code]);
     const D = () => S.of(ui.lang);
@@ -6763,9 +6724,6 @@ window.LifeLangCss = `
     function render() {
       if (!alive) return; const fo = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement : null, fk = fo && fo.dataset.f, pos = fo && fo.selectionStart;
       const ls = langs(); let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${l.name}</button>`).join('')}</div>`;
-      const trk = S.tracks[ui.lang];
-      h += `<div class="lg-top"><span class="lg-tm">⏱ <b data-tm>0:00</b> <span class="lg-mut" data-tms></span></span><button class="lg-btn sm ${trk ? 'on' : ''}" data-act="trk" title="Трек этого языка: сюда пишутся минуты занятий играми">${trk ? 'Трек: ' + esc(trk.name) : 'Привязать трек'}</button></div>`;
-      if (trkOpen) h += trkHtml();
       h += `<div class="lg-tabs">${TABS.map(t => `<button class="lg-tab ${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}</div>`;
       if (S.state === 'loading') h += '<div class="lg-empty">Загрузка…</div>';
       else if (S.state === 'error') h += `<div class="lg-card lg-empty">${esc(S.note)} <button class="lg-btn" data-act="reload">Повторить</button></div>`;
@@ -6776,7 +6734,7 @@ window.LifeLangCss = `
         else if (game && game.tab === ui.tab) h += game.done ? resultHtml() : (game.mode === 'pairs' ? pairsHtml() : game.mode === 'fill' ? fillHtml() : examHtml());
         else if (ui.tab === 'stats') h += statsHtml(); else if (ui.tab === 'dict') h += dictHtml(); else h += introHtml(ui.tab);
       }
-      root.innerHTML = h; tmSync();
+      root.innerHTML = h;
       if (fk) { const n = root.querySelector('[data-f="' + fk + '"]'); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { /* поле без выделения */ } } }
     }
 
@@ -6843,55 +6801,6 @@ window.LifeLangCss = `
       render();
     }
 
-    /* ---------- таймер и трек ----------
-       Таймер запускается при открытии модуля и идёт только на вкладках игр (Пары, Впиши слово, Экзамен), пока окно в фокусе.
-       Отрезок = непрерывное время в одной игре одного языка. Смена игры или языка, потеря фокуса, уход из модуля закрывают отрезок:
-       если он ≥ 30 с и к языку привязан трек, минуты пишутся в трек; короче — не прибавляются. */
-    const TZ = core.TZ || 'UTC', dayOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
-    const fmtT = n => Math.floor(n / 3600) ? Math.floor(n / 3600) + ':' + String(Math.floor(n % 3600 / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') : Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
-    const focused = () => !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
-    const tmActive = () => alive && S.state === 'ready' && S.hasTable && M.isGame(ui.tab) && (D().words.length > 0 || D().phrases.length > 0) && focused();
-    function paintTm() {
-      const e = root.querySelector('[data-tm]'), m = root.querySelector('[data-tms]'); if (!e) return;
-      const sec = seg ? Math.floor((Date.now() - seg.start) / 1000) : tmLast; e.textContent = fmtT(sec); let msg;
-      if (!seg) msg = !M.isGame(ui.tab) ? 'идёт только на вкладках игр' : (focused() ? '' : 'пауза: окно не в фокусе');
-      else if (!seg.trk) msg = 'трек не привязан, время не записывается';
-      else if (sec < M.TRK_MIN_SEC) msg = 'до записи в трек ещё ' + (M.TRK_MIN_SEC - sec) + ' с';
-      else msg = 'в трек: ' + String(M.trackMinutes(sec)).replace('.', ',') + ' мин';
-      if (sessMin > 0) msg += (msg ? ' · ' : '') + 'записано за сессию: ' + String(Math.round(sessMin * 10) / 10).replace('.', ',') + ' мин';
-      m.textContent = msg;
-    }
-    function flushTrk(t, sec, fin) {
-      if (!t.trk) return; const min = M.trackMinutes(sec); if (!min) return;
-      const row = { id: 'te_lg_' + t.id.replace(/-/g, '').slice(0, 10), track_id: t.trk.id, day: dayOf(t.start), value: min, updated_at: core.now(), deleted_at: null };
-      sessMin += min - (t.counted || 0); t.counted = min;
-      core.commit({ writes: [{ table: 'track_entries', rows: [row] }], journal: fin ? [{ op: 'create', module: 'tracks', entity_kind: 'cell', entity_id: t.trk.id + '@' + row.day, summary: '«' + t.trk.name + '» ' + row.day + ': +' + String(min).replace('.', ',') + ' мин (языки: ' + t.lang + ')' }] : [] });
-    }
-    function tmStopNow() { const t = seg; if (!t) return; seg = null; const sec = Math.round((Date.now() - t.start) / 1000); tmLast = sec; flushTrk(t, sec, true); }
-    function tmSync() {
-      const key = ui.lang + '|' + ui.tab, on = tmActive();
-      if (seg && (!on || seg.key !== key)) tmStopNow();
-      if (on && !seg) seg = { id: core.uuid(), key, lang: ui.lang, start: Date.now(), trk: S.tracks[ui.lang] || null, lastF: 0, counted: 0 };
-      paintTm();
-    }
-    function tick() { tmSync(); if (seg && seg.trk) { const sec = Math.floor((Date.now() - seg.start) / 1000); if (sec >= M.TRK_MIN_SEC && sec - seg.lastF >= M.TRK_MIN_SEC) { seg.lastF = sec; flushTrk(seg, sec, false); } } paintTm(); }
-    async function loadTracks() {
-      try { const r = await core.select('tracks', { filters: ['deleted_at=is.null'], columns: 'id,name,kind,status,unit,sort_order' }); trkList = r.filter(x => x.kind === 'habit' && x.status !== 'off').sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); }
-      catch (e) { trkList = null; }
-      render();
-    }
-    function trkSet(x) {
-      /* смена трека посреди отрезка: время до этого уходит в прежний трек; если трека не было, уже прошедшее время идёт в новый */
-      if (seg) { if (seg.trk) { tmStopNow(); } else { seg.trk = x ? { id: x.id, name: x.name } : null; } }
-      S.setTrack(ui.lang, x); ui.trk = Object.assign({}, S.tracks); saveUi(); trkOpen = false; render();
-    }
-    function trkHtml() {
-      const cur = S.tracks[ui.lang], list = trkList, name = (langs().find(l => l.code === ui.lang) || {}).name || '';
-      return `<div class="lg-card"><h2>Трек для языка «${esc(name)}»</h2><div class="lg-mut">Минуты занятий играми этого языка пишутся в выбранный трек. Засчитывается время в одной игре подряд, если оно не меньше ${M.TRK_MIN_SEC} секунд. Выберите трек с единицей «мин».</div>
-        ${list === undefined ? '<div class="lg-mut">Загрузка…</div>' : list === null ? '<div class="lg-warn">Не удалось загрузить список треков.</div>' : (list.length ? '' : '<div class="lg-mut">Нет подходящих треков. Денежные не предлагаются. Создайте трек, например «Французский».</div>')}
-        <div class="lg-row">${(list || []).map(x => `<button class="lg-btn ${cur && cur.id === x.id ? 'on' : ''}" data-act="trkpick" data-id="${esc(x.id)}">${esc(x.name)}${x.unit ? ' <small>(' + esc(x.unit) + ')</small>' : ''}</button>`).join('')}${cur ? '<button class="lg-btn" data-act="trkpick" data-id="">Не вести трек</button>' : ''}</div></div>`;
-    }
-
     /* ---------- события ---------- */
     root.addEventListener('click', ev => {
       const t = ev.target.closest('button'); if (!t) return; const a = t.dataset.act;
@@ -6901,8 +6810,6 @@ window.LifeLangCss = `
       if (a === 'lang') { ui.lang = t.dataset.l; game = null; dictQ = ''; dictTopic = ''; dictShow = 100; saveUi(); render(); }
       else if (a === 'tab') { ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
       else if (a === 'reload') S.load();
-      else if (a === 'trk') { trkOpen = !trkOpen; if (trkOpen && trkList === undefined) loadTracks(); render(); }
-      else if (a === 'trkpick') { const x = (trkList || []).find(r => r.id === t.dataset.id); trkSet(x || null); }
       else if (a === 'seed') { seedMsg = 'Загрузка…'; render(); S.seed(ui.lang, DATA()[ui.lang], (d, n) => { seedMsg = 'Загрузка: ' + d + ' из ' + n; render(); }).then(r => { seedMsg = ''; render(); }).catch(e => { seedMsg = ''; addMsg = ''; S.note = 'Не удалось загрузить: ' + (e.message || e); render(); }); }
       else if (a === 'start') start(t.dataset.k);
       else if (a === 'leave') { game = null; render(); }
@@ -6921,11 +6828,8 @@ window.LifeLangCss = `
     document.addEventListener('keydown', onKey);
     S.onChange = () => { if (alive && !(game && !game.done)) render(); };
     const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 1500);
-    window.addEventListener('blur', tmSync); window.addEventListener('focus', tmSync); window.addEventListener('pagehide', tmStopNow); document.addEventListener('visibilitychange', tmSync);
-    const tmTick = setInterval(() => { if (alive) tick(); }, 1000);
-    const loadAll = () => Promise.resolve(S.load()).then(() => { ui.trk = Object.assign({}, S.tracks); saveUi(); tmSync(); });
-    render(); loadAll();
-    return { unmount() { alive = false; tmStopNow(); clearInterval(tmTick); window.removeEventListener('blur', tmSync); window.removeEventListener('focus', tmSync); window.removeEventListener('pagehide', tmStopNow); document.removeEventListener('visibilitychange', tmSync); clearInterval(onAuth); timers.forEach(clearTimeout); document.removeEventListener('keydown', onKey); S.onChange = null; root.remove(); } };
+    render(); S.load();
+    return { unmount() { alive = false; clearInterval(onAuth); timers.forEach(clearTimeout); document.removeEventListener('keydown', onKey); S.onChange = null; root.remove(); } };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.lang = { mount };
 })(window);
