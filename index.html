@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D150_M42_S34";</script>
+<script>window.LIFE_BUILD = "D151_M42_S35";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5973,7 +5973,7 @@ window.LifeLibCss = `
 .lb-nav{display:flex;justify-content:space-between;gap:10px;max-width:var(--w);margin:28px auto 0}
 .lb-nav .lb-btn{background:transparent;border-color:var(--ln);color:var(--fg)}
 .lb-dr{width:330px;max-width:46%;border-left:1px solid var(--ln);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
-.lb-dt{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--ln)}.lb-dt button{flex:1;border:1px solid var(--ln);background:transparent;border-radius:6px;padding:4px 6px;color:var(--fg)}.lb-dt button.on{background:var(--ln);font-weight:700}
+.lb-dt{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--ln)}.lb-dt button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;border:1px solid var(--ln);background:transparent;border-radius:6px;padding:4px 3px;color:var(--fg)}.lb-dt button.on{background:var(--ln);font-weight:700}
 .lb-dl{overflow:auto;flex:1;padding:8px}.lb-it{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;color:var(--fg);line-height:1.3}.lb-it:hover{background:var(--ln)}.lb-it.cur{font-weight:700}.lb-it small{display:block;color:var(--mut)}
 .lb-sq{display:flex;gap:6px;margin-bottom:8px}.lb-sq input{flex:1;min-width:0;border:1px solid var(--ln);border-radius:6px;padding:5px 8px;font:inherit;background:transparent;color:var(--fg)}
 .lb-hit{font-weight:800;background:rgba(255,200,0,.4)}
@@ -5989,6 +5989,18 @@ window.LifeLibCss = `
 .lb-trk{position:absolute;right:10px;top:48px;z-index:5;background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 30px rgba(0,0,0,.25);min-width:250px;max-height:70%;overflow:auto}
 .lb-trk h4{margin:0 0 4px;font-size:13px}.lb-trk button{text-align:left;border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:5px 9px}.lb-trk button.on{background:var(--ui-main);color:var(--ui-on-main,#fff);border-color:var(--ui-main)}.lb-trk small{color:var(--ui-muted,#888)}
 .lb-prog{height:3px;background:var(--ln)}.lb-prog i{display:block;height:100%;background:var(--ui-main)}
+.lb-text mark.lb-nt{border-radius:2px;padding:0;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}.lb-text mark.lb-nt.sel{outline:2px solid var(--fg);outline-offset:0}
+.lb-gh{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;margin:10px 0 4px;font-size:13px}.lb-gh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lb-gh small{opacity:.75}.lb-gh button{border:0;background:transparent;color:inherit;padding:0 4px;opacity:.8}.lb-gh button:hover{opacity:1}
+.lb-ni{border-left:4px solid var(--ln);margin:2px 0;border-radius:0 6px 6px 0}.lb-ni.sel{background:var(--ln)}.lb-ni .lb-it{padding:5px 8px}
+.lb-nc{width:100%;border:1px solid var(--ln);border-radius:6px;background:transparent;color:var(--fg);font:inherit;font-size:13px;padding:5px 8px;margin:2px 0 4px;resize:vertical}
+.lb-row2{display:flex;gap:6px;align-items:center;margin:4px 0}.lb-row2 select{flex:1;min-width:0;border:1px solid var(--ln);border-radius:6px;background:transparent;color:var(--fg);padding:3px 6px;font:inherit;font-size:13px}.lb-dr .lb-btn{background:transparent;border-color:var(--ln);color:var(--fg)}.lb-dr .lb-btn.primary{background:var(--fg);color:var(--bg)}
+.lb-gf{border:1px solid var(--ln);border-radius:8px;padding:8px;margin-bottom:6px;background:rgba(127,127,127,.08)}.lb-gf input{width:100%;border:1px solid var(--ln);border-radius:6px;background:transparent;color:var(--fg);padding:5px 8px;font:inherit}
+.lb-sw{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}.lb-sw button{width:24px;height:24px;border-radius:50%;border:2px solid transparent;padding:0}.lb-sw button.on{border-color:var(--fg)}
+.lb-tabs{display:flex;gap:6px;margin-bottom:4px}.lb-tabs button{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 14px}.lb-tabs button.on{background:var(--ui-main);color:var(--ui-on-main);border-color:var(--ui-main);font-weight:700}.lb-tabs small{margin-left:6px;opacity:.8}
+.lb-chips{display:flex;gap:6px;flex-wrap:wrap}.lb-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:999px;padding:4px 12px;font-size:13px}.lb-chip.on{border-color:var(--ui-main);background:var(--ui-soft);font-weight:700}.lb-chip i{width:12px;height:12px;border-radius:50%;display:inline-block}.lb-chip small{opacity:.7}
+.lb-nsq{flex:1;min-width:0;border:1px solid var(--ui-line);border-radius:8px;padding:6px 10px;font:inherit;background:var(--ui-card);color:var(--ui-text)}
+.lb-nlist .lb-gh{margin-top:14px}.lb-nrow{border-left:5px solid var(--ui-line);background:var(--ui-card);border-radius:0 8px 8px 0;padding:8px 12px;margin:4px 0;cursor:pointer;border-top:1px solid var(--ui-line);border-right:1px solid var(--ui-line);border-bottom:1px solid var(--ui-line)}.lb-nrow:hover{background:var(--ui-soft)}.lb-nrow.off{opacity:.55;cursor:default}
+.lb-nrow .lb-nq{font-size:14px;line-height:1.4}.lb-nrow .lb-ncm{font-size:13px;font-style:italic;margin-top:3px;color:var(--ui-mut)}.lb-nrow small{display:block;margin-top:4px;color:var(--ui-mut)}
 @media (max-width:760px){.lb-body{flex-direction:column;height:calc(100vh - 170px)}.lb-dr{width:auto;max-width:none;border-left:0;border-top:1px solid var(--ln);max-height:45%}}
 `;
 
@@ -6091,6 +6103,95 @@ window.LifeLibCss = `
 
 </script>
 <script>
+/* ---- modules/library-notes.js ---- */
+/* «Библиотека»: заметки на полях (SQL 0026). LifeLibNotes.create(core) → N.
+   Группы (название + цвет) общие для всех книг пользователя; заметка = книга + глава + абзац + начало/конец выделения + текст + комментарий + группа.
+   Группа пустая — заметка «без группы» (чёрная, текст белый). Заметки и группы в журнал не пишутся. Только свои (user_id = я). */
+(function (global) {
+  'use strict';
+  const CACHE = 'library-notes';
+  const COLORS = ['#fde047', '#86efac', '#7dd3fc', '#f9a8d4', '#fdba74', '#c4b5fd', '#fca5a5', '#d1d5db'];
+  const NONE = { bg: '#111111', ink: '#ffffff' };
+  const clip = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+
+  /* Какая группа следующая при нажатии TAB: по кругу группы…, затем «новая группа» (null), затем снова первая. cur — id группы или '' */
+  function nextGroup(groups, cur) {
+    if (!groups.length) return '';
+    if (!cur) return groups[0].id;
+    const i = groups.findIndex(g => g.id === cur); return i < 0 || i === groups.length - 1 ? '' : groups[i + 1].id;
+  }
+  /* Разбить абзац на куски по заметкам: перекрытия — побеждает более поздняя заметка. notes: [{id,s,e,created_at}] → [{a,b,id}] */
+  function segments(notes, len) {
+    const pts = new Set([0, len]); notes.forEach(n => { pts.add(Math.max(0, Math.min(len, n.s))); pts.add(Math.max(0, Math.min(len, n.e))); });
+    const xs = Array.from(pts).sort((a, b) => a - b), out = [], ord = notes.slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+    for (let k = 0; k + 1 < xs.length; k++) {
+      const a = xs[k], b = xs[k + 1]; let win = null; ord.forEach(n => { if (n.s <= a && n.e >= b) win = n; });
+      if (win) { const l = out[out.length - 1]; if (l && l.id === win.id && l.b === a) l.b = b; else out.push({ a, b, id: win.id }); }
+    }
+    return out;
+  }
+
+  function create(core) {
+    const N = { groups: [], notes: [], state: 'loading', hasTable: true, onChange: null };
+    const changed = () => { if (N.onChange) N.onChange(); };
+    const get = async p => { const r = await core.request('/rest/v1/' + p); return Array.isArray(r.data) ? r.data : []; };
+    const me = () => core.me();
+    const idn = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const sortG = (a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at));
+    N.load = async function () {
+      try {
+        const u = '&user_id=eq.' + me() + '&deleted_at=is.null';
+        const [g, n] = await Promise.all([get('book_note_groups?select=id,name,color,sort,created_at' + u), get('book_notes?select=id,book_id,group_id,ch,pi,s,e,text,comment,created_at' + u + '&order=created_at.asc')]);
+        N.groups = g.sort(sortG); N.notes = n; N.hasTable = true; N.state = 'ready'; try { core.cache.set(CACHE, { groups: N.groups, notes: N.notes }); } catch (e) { /* кеш необязателен */ }
+      } catch (e) {
+        if (e.auth) { N.state = 'error'; return; }
+        if (e.status === 404 || /book_note|PGRST205|relation/i.test(String(e.message || ''))) { N.hasTable = false; N.state = 'ready'; }
+        else { const c = core.cache.get(CACHE); if (c && c.data) { N.groups = c.data.groups || []; N.notes = c.data.notes || []; N.state = 'ready'; } else N.state = 'error'; }
+      }
+      changed();
+    };
+    const put = (table, row) => { try { core.commit({ writes: [{ table, rows: [row] }], journal: [] }); return true; } catch (e) { return false; } };
+    const group = id => N.groups.find(g => g.id === id) || null;
+    const style = id => { const g = group(id); return g ? { bg: g.color, ink: '#111111' } : NONE; };
+    N.group = group; N.style = style;
+    N.ofBook = bid => N.notes.filter(n => n.book_id === bid);
+    N.note = id => N.notes.find(n => n.id === id) || null;
+    N.at = (bid, ch, pi, s, e) => N.notes.find(n => n.book_id === bid && n.ch === ch && n.pi === pi && n.s === s && n.e === e) || null;
+
+    N.addGroup = function (name, color) {
+      name = String(name || '').trim().slice(0, 60); if (!name) return { ok: false, msg: 'Введите название группы' };
+      if (!N.hasTable) return { ok: false, msg: 'Заметки заработают после SQL 0026' };
+      const now = core.now(), row = { id: idn('g'), name, color: COLORS.indexOf(color) >= 0 || /^#[0-9a-f]{6}$/i.test(color || '') ? color : COLORS[N.groups.length % COLORS.length], sort: N.groups.length, created_at: now, updated_at: now, deleted_at: null };
+      N.groups.push(row); put('book_note_groups', row); changed(); return { ok: true, id: row.id };
+    };
+    N.editGroup = function (id, o) {
+      const g = group(id); if (!g) return { ok: false }; const name = o.name != null ? String(o.name).trim().slice(0, 60) : g.name; if (!name) return { ok: false, msg: 'Введите название группы' };
+      Object.assign(g, { name, color: o.color || g.color, updated_at: core.now() }); put('book_note_groups', Object.assign({}, g, { deleted_at: null })); changed(); return { ok: true };
+    };
+    /* удалить группу: заметки остаются, становятся «без группы» */
+    N.delGroup = function (id) {
+      const g = group(id); if (!g) return { ok: false }; const now = core.now();
+      N.notes.filter(n => n.group_id === id).forEach(n => { n.group_id = ''; put('book_notes', Object.assign({}, n, { updated_at: now, deleted_at: null })); });
+      N.groups = N.groups.filter(x => x.id !== id); put('book_note_groups', Object.assign({}, g, { updated_at: now, deleted_at: now })); changed(); return { ok: true };
+    };
+    N.addNote = function (o) {
+      if (!N.hasTable) return { ok: false, msg: 'Заметки заработают после SQL 0026' };
+      const now = core.now(), row = { id: idn('n'), book_id: o.book_id, group_id: o.group_id || '', ch: o.ch, pi: o.pi, s: o.s, e: o.e, text: String(o.text || '').slice(0, 2000), comment: '', created_at: now, updated_at: now, deleted_at: null };
+      N.notes.push(row); put('book_notes', row); changed(); return { ok: true, id: row.id, note: row };
+    };
+    N.editNote = function (id, o) {
+      const n = N.note(id); if (!n) return { ok: false }; Object.assign(n, o, { updated_at: core.now() }); put('book_notes', Object.assign({}, n, { deleted_at: null })); changed(); return { ok: true };
+    };
+    N.delNote = function (id) {
+      const n = N.note(id); if (!n) return { ok: false }; N.notes = N.notes.filter(x => x.id !== id); put('book_notes', Object.assign({}, n, { updated_at: core.now(), deleted_at: core.now() })); changed(); return { ok: true };
+    };
+    return N;
+  }
+  global.LifeLibNotes = { create, nextGroup, segments, COLORS, NONE, clip };
+})(window);
+
+</script>
+<script>
 /* ---- modules/library.js ---- */
 /* «Библиотека»: полка книг FB2 и читалка. Загрузка файла (FB2 / FB2.ZIP), чтение с места остановки на любом устройстве, оглавление, поиск, закладки,
    настройки чтения, доступ к отдельной книге другому аккаунту (только чтение). Данные — library-store.js (SQL 0019), разбор — library-model.js, стили — library-css.js.
@@ -6104,10 +6205,10 @@ window.LifeLibCss = `
   let keep = null;
   function mount(el, ctxIn) {
     ctxIn = ctxIn || {};
-    const core = ctxIn.core || global.LifeCore, S = global.LifeLibStore.create(core);
+    const core = ctxIn.core || global.LifeCore, S = global.LifeLibStore.create(core), NT = global.LifeLibNotes, N = NT.create(core);
     if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
     const root = document.createElement('div'); el.appendChild(root);
-    let alive = true, touched = false, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false;
+    let alive = true, touched = false, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false, backTo = 'shelf', nflt = { g: '*', q: '' };
     let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trkG: null }, core.store.get(UIK, null) || {});
     const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
 
@@ -6141,8 +6242,10 @@ window.LifeLibCss = `
         ${list.length ? list.map(p => `<label class="lb-chk"><input type="checkbox" data-share="${esc(p.user_id)}" ${on.has(p.user_id) ? 'checked' : ''}> ${esc(p.display_name || 'без имени')}</label>`).join('') : '<div class="lb-empty">Других аккаунтов пока нет: пригласите человека, и он появится здесь.</div>'}
         <div class="lb-row"><button type="button" class="lb-btn primary" data-act="share-close">Готово</button></div></div></div>`;
     }
-    function paintShelf() { root.innerHTML = `<div class="lb-app" data-view="shelf">${shelfHtml()}${shareId ? shareHtml() : ''}</div>`; }
-    S.onChange = () => { if (alive && view === 'shelf') paintShelf(); };
+    function tabsHtml() { return `<div class="lb-tabs"><button type="button" data-act="vw" data-v="shelf" class="${view === 'shelf' ? 'on' : ''}">Полка</button><button type="button" data-act="vw" data-v="notes" class="${view === 'notes' ? 'on' : ''}">Мои заметки<small>${N.notes.length || ''}</small></button></div>`; }
+    function paintShelf() { root.innerHTML = view === 'notes' ? `<div class="lb-app" data-view="notes">${tabsHtml()}${notesViewHtml()}</div>` : `<div class="lb-app" data-view="shelf">${tabsHtml()}${shelfHtml()}${shareId ? shareHtml() : ''}</div>`; }
+    S.onChange = () => { if (alive && (view === 'shelf' || view === 'notes')) paintShelf(); };
+    N.onChange = () => { if (alive && view === 'notes') paintShelf(); };
 
     async function addFiles(files) {
       if (busy) return; busy = true;
@@ -6162,21 +6265,21 @@ window.LifeLibCss = `
     /* ---------------- читалка ---------------- */
     const rdVars = () => 'style="--fs:' + ui.fs + 'px;--lh:' + ui.lh + ';--w:' + ui.w + 'px"';
     const saveUi = () => { try { core.store.set(UIK, ui); } catch (e) { /* настройки читалки не критичны */ } };
-    async function openBook(id) {
+    async function openBook(id, goto) {
       const meta = S.books.find(x => x.id === id); if (!meta) return;
-      view = 'reader'; rd = null; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю «' + esc(meta.title) + '»…</div></div></div>';
+      backTo = view === 'notes' ? 'notes' : 'shelf'; view = 'reader'; rd = null; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю «' + esc(meta.title) + '»…</div></div></div>';
       try {
         const book = keep && keep.id === id ? keep.book : await LM.openStored(await S.file(id)), p = S.progressOf(id); keep = { id, book };
-        rd = { id, meta, book, ci: Math.min(Math.max(0, p.ch || 0), book.chapters.length - 1), pi: p.pi || 0, drawer: null, res: null, q: '', n: 0, els: [], set: false };
+        rd = { id, meta, book, ci: Math.min(Math.max(0, goto ? goto.ch : (p.ch || 0)), book.chapters.length - 1), pi: goto ? goto.pi : (p.pi || 0), drawer: goto ? 'notes' : null, nsel: goto ? goto.id : null, gf: null, res: null, q: '', n: 0, els: [], set: false };
         setOpen(id);   /* запомнить: при возвращении в модуль (на любом компьютере) книга откроется на том же месте */
-        paintReader(); showChapter(rd.ci, rd.pi); tmSync();
-      } catch (e) { view = 'shelf'; if (ui.open === id) setOpen(null); say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
+        paintReader(); showChapter(rd.ci, rd.pi, !!goto); if (goto) paintDrawer(); tmSync();
+      } catch (e) { view = backTo; if (ui.open === id) setOpen(null); say('Не удалось открыть книгу: ' + (e.message || e), true); paintShelf(); }
     }
     function paintReader() {
       const b = rd.meta;
       root.innerHTML = `<div class="lb-app" data-view="reader"><div class="lb-rd" data-theme="${ui.theme}" data-ff="${ui.ff}" ${rdVars()}>
         <div class="lb-rt"><button type="button" class="lb-btn sm" data-act="back">← Библиотека</button><div class="lb-rtt">${esc(b.title)}<small>${esc(b.author || '')}</small></div><span class="lb-pc" data-pc></span>
-          <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button>
+          <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button><button type="button" class="lb-btn sm" data-act="d-notes" title="Выделите текст и нажмите TAB — цветная заметка">Заметки</button>
           <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm ${ui.trkG ? 'on' : ''}" data-act="trk" data-trkbtn title="Трек чтения: каждая прочитанная страница прибавляется в него">${ui.trkG ? 'Трек: ' + esc(ui.trkG.name) : 'Трек'}</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button><span class="lb-tm" data-tm title="Время чтения. Идёт, пока книга открыта и окно в фокусе. Сессия дольше 20 секунд записывается в таймер «Библиотека»">0:00</span></div>
         <div class="lb-prog"><i style="width:0"></i></div>
         <div class="lb-body"><div class="lb-scroll ${ui.mode === 'page' ? 'paged' : ''}" tabindex="0"><div class="lb-text"><div class="lb-cols"></div></div><div class="lb-pgbar"><button type="button" data-act="pg-" aria-label="Назад">‹</button><span data-pgn></span><button type="button" data-act="pg+" aria-label="Вперёд">›</button></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
@@ -6188,7 +6291,7 @@ window.LifeLibCss = `
     const idxOf = pi => { const k = rd.els.findIndex(el => +el.dataset.i >= pi); return k < 0 ? Math.max(0, rd.els.length - 1) : k; };
     function showChapter(ci, pi, flash, atEnd) {
       if (!rd) return; const out = LM.render(rd.book, ci); rd.ci = ci; rd.n = out.blocks.length; rd.blocks = out.blocks; rd.pi = pi || 0;
-      const text = $r('.lb-text'), cols = $r('.lb-cols'), sc = $r('.lb-scroll'); sc.classList.toggle('paged', paged()); cols.innerHTML = out.html; rd.els = Array.prototype.slice.call(text.querySelectorAll('[data-i]'));
+      const text = $r('.lb-text'), cols = $r('.lb-cols'), sc = $r('.lb-scroll'); sc.classList.toggle('paged', paged()); cols.innerHTML = out.html; rd.els = Array.prototype.slice.call(text.querySelectorAll('[data-i]')); paintMarks();
       $r('[data-act=prev]').disabled = ci <= 0; $r('[data-act=next]').disabled = ci >= lastCh();
       const t = pi ? text.querySelector('[data-i="' + pi + '"]') : null;
       if (paged()) { layout(); goPage(atEnd ? rd.pages - 1 : (pi && rd.els.length ? rd.pageOf[idxOf(pi)] : 0)); }
@@ -6319,6 +6422,7 @@ window.LifeLibCss = `
     }
     function drawerHtml() {
       const bk = rd.book;
+      if (rd.drawer === 'notes') return notesDrawerHtml();
       if (rd.drawer === 'toc') return bk.chapters.map((c, i) => `<button type="button" class="lb-it ${i === rd.ci ? 'cur' : ''}" data-ch="${i}">${esc(c.title)}</button>`).join('');
       if (rd.drawer === 'search') return `<div class="lb-sq"><input type="search" class="lb-q" placeholder="Что искать в книге" value="${esc(rd.q)}"><button type="button" class="lb-btn sm" data-act="do-search">Найти</button></div>` +
         (rd.res ? (rd.res.length ? `<div class="lb-pc" style="margin-bottom:6px">Найдено: ${rd.res.length}${rd.res.length >= 200 ? '+' : ''}</div>` + rd.res.map(r => `<button type="button" class="lb-it" data-ch="${r.ch}" data-pi="${r.pi}">${esc(r.pre)}<span class="lb-hit">${esc(r.hit)}</span>${esc(r.post)}<small>${esc(bk.chapters[r.ch].title)}</small></button>`).join('') : '<div class="lb-pc">Ничего не найдено.</div>') : '<div class="lb-pc">Введите хотя бы два знака и нажмите Enter.</div>');
@@ -6328,8 +6432,9 @@ window.LifeLibCss = `
     function paintDrawer() {
       const dr = $r('.lb-dr'); if (!dr) return; dr.hidden = !rd.drawer; if (!rd.drawer) return;
       const tab = (k, t) => `<button type="button" data-act="d-${k}" class="${rd.drawer === k ? 'on' : ''}">${t}</button>`;
-      dr.innerHTML = `<div class="lb-dt">${tab('toc', 'Содержание')}${tab('search', 'Поиск')}${tab('marks', 'Закладки')}</div><div class="lb-dl">${drawerHtml()}</div>`;
-      const cur = dr.querySelector('.lb-it.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+      dr.innerHTML = `<div class="lb-dt">${tab('toc', 'Содержание')}${tab('search', 'Поиск')}${tab('marks', 'Закладки')}${tab('notes', 'Заметки')}</div><div class="lb-dl">${drawerHtml()}</div>`;
+      const cur = dr.querySelector('.lb-it.cur') || dr.querySelector('.lb-ni.sel'); if (cur) cur.scrollIntoView({ block: 'center' });
+      if (rd.dv !== !!rd.drawer) { rd.dv = !!rd.drawer; setTimeout(() => { if (rd && alive) relayout(); }, 0); }
     }
     function setHtml() {
       const seg = (k, vals) => '<span class="seg">' + vals.map(v => `<button type="button" data-set="${k}" data-v="${esc(v[0])}" class="${String(ui[k]) === String(v[0]) ? 'on' : ''}">${esc(v[1])}</button>`).join('') + '</span>';
@@ -6348,17 +6453,121 @@ window.LifeLibCss = `
       marks.push({ ch: rd.ci, pi: rd.pi, text, ts: core.now() }); S.saveProgress(rd.id, { ch: rd.ci, pi: rd.pi, percent: rd.pc || 0, bookmarks: marks }, true); toast('Закладка поставлена'); if (rd.drawer === 'marks') paintDrawer();
     }
     function toast(t) { const l = $r('[data-pc]'); if (!l) return; rd.toasting = true; l.textContent = t; setTimeout(() => { if (rd) rd.toasting = false; if (l.isConnected && rd) l.textContent = pcText(); }, 1600); }
-    function leaveReader() { track(true); S.flushProgress(); closePop(); setOpen(null); view = 'shelf'; tmSync(); rd = null; paintShelf(); S.load(); }
+    function leaveReader() { track(true); S.flushProgress(); closePop(); setOpen(null); view = backTo; backTo = 'shelf'; tmSync(); rd = null; paintShelf(); S.load(); N.load(); }
+
+    /* ---------------- заметки на полях ---------------- */
+    const NCOL = NT.COLORS;
+    const nWalk = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), a = []; let n; while ((n = w.nextNode())) a.push(n); return a; };
+    function nUnwrap(box) {
+      box.querySelectorAll('mark.lb-nt').forEach(m => { const par = m.parentNode; while (m.firstChild) par.insertBefore(m.firstChild, m); par.removeChild(m); par.normalize(); });
+    }
+    function nWrap(el, a, b, note, sel) {
+      const st = N.style(note.group_id); let pos = 0;
+      nWalk(el).forEach(tn => {
+        const len = tn.nodeValue.length, lo = Math.max(a, pos), hi = Math.min(b, pos + len); pos += len; if (lo >= hi) return;
+        let mid = lo > pos - len ? tn.splitText(lo - (pos - len)) : tn; if (hi - lo < mid.nodeValue.length) mid.splitText(hi - lo);
+        const mk = document.createElement('mark'); mk.className = 'lb-nt' + (sel ? ' sel' : ''); mk.dataset.nid = note.id; mk.style.background = st.bg; mk.style.color = st.ink;
+        mid.parentNode.insertBefore(mk, mid); mk.appendChild(mid);
+      });
+    }
+    /* подсветить все заметки этой главы (перерисовка без смены вёрстки: только фон у текста) */
+    function paintMarks() {
+      if (!rd || !rd.els) return; const cols = $r('.lb-cols'); if (!cols) return; nUnwrap(cols);
+      const list = N.ofBook(rd.id).filter(n => n.ch === rd.ci); if (!list.length) return;
+      rd.els.forEach(el => {
+        const ns = list.filter(n => n.pi === +el.dataset.i); if (!ns.length) return; const len = el.textContent.length;
+        NT.segments(ns, len).reverse().forEach(sg => nWrap(el, sg.a, sg.b, ns.find(n => n.id === sg.id), sg.id === rd.nsel));
+      });
+    }
+    const blockOf = n => { const e = n && (n.nodeType === 3 ? n.parentElement : n); return e && e.closest ? e.closest('[data-i]') : null; };
+    const offIn = (blk, node, off) => { const r = document.createRange(); r.setStart(blk, 0); r.setEnd(node, off); return r.toString().length; };
+    /* выделение в читалке → {pi, s, e, text}; многоабзацное обрезается первым абзацем */
+    function readSel() {
+      const g = window.getSelection(); if (!g || g.isCollapsed || !g.rangeCount || !rd) return null; const r = g.getRangeAt(0), cols = $r('.lb-cols'); if (!cols || !cols.contains(r.startContainer)) return null;
+      const b1 = blockOf(r.startContainer), b2 = blockOf(r.endContainer); if (!b1) return null; const full = b1.textContent;
+      let s = offIn(b1, r.startContainer, r.startOffset), e = b2 === b1 ? offIn(b1, r.endContainer, r.endOffset) : full.length, cut = b2 !== b1;
+      while (s < e && /\s/.test(full.charAt(s))) s++; while (e > s && /\s/.test(full.charAt(e - 1))) e--; if (s >= e) return null;
+      return { pi: +b1.dataset.i, s, e, text: full.slice(s, e), cut };
+    }
+    function nLocate(el, off) { let pos = 0, last = null; for (const tn of nWalk(el)) { const l = tn.nodeValue.length; if (off <= pos + l) return { node: tn, offset: off - pos }; pos += l; last = tn; } return last ? { node: last, offset: last.nodeValue.length } : null; }
+    function nReselect(pi, s, e) {
+      const el = rd.els.find(x => +x.dataset.i === pi); if (!el) return; const a = nLocate(el, s), z = nLocate(el, e); if (!a || !z) return;
+      const r = document.createRange(); r.setStart(a.node, a.offset); r.setEnd(z.node, z.offset); const g = window.getSelection(); g.removeAllRanges(); g.addRange(r);
+    }
+    /* TAB на выделении: новая заметка в первой группе; повторный TAB — следующая группа; после последней — чёрная (новая группа) */
+    function tabNote(sl) {
+      if (!N.hasTable) { toast('Заметки заработают после SQL 0026'); return; }
+      let n = N.at(rd.id, rd.ci, sl.pi, sl.s, sl.e);
+      if (!n) { const r = N.addNote({ book_id: rd.id, group_id: N.groups.length ? N.groups[0].id : '', ch: rd.ci, pi: sl.pi, s: sl.s, e: sl.e, text: sl.text }); if (!r.ok) { toast(r.msg); return; } n = r.note; }
+      else N.editNote(n.id, { group_id: NT.nextGroup(N.groups, n.group_id) });
+      rd.nsel = n.id; rd.drawer = 'notes'; rd.gf = n.group_id ? null : { id: '', name: '', color: NCOL[N.groups.length % NCOL.length], forNote: n.id };
+      paintMarks(); paintDrawer(); nReselect(sl.pi, sl.s, sl.e);
+      if (rd.gf) { const i = $r('.lb-gn'); if (i) i.focus(); }
+      if (sl.cut) toast('Заметка взята только из первого абзаца выделения');
+    }
+    function gfRead() { const i = $r('.lb-gn'); if (rd && rd.gf && i) rd.gf.name = i.value; }
+    function gfSave() {
+      gfRead(); const f = rd.gf; if (!f) return; const r = f.id ? N.editGroup(f.id, { name: f.name, color: f.color }) : N.addGroup(f.name, f.color);
+      if (!r.ok) { toast(r.msg || 'Не сохранено'); return; }
+      if (f.forNote && N.note(f.forNote)) N.editNote(f.forNote, { group_id: r.id });
+      rd.gf = null; paintMarks(); paintDrawer();
+    }
+    function notesDrawerHtml() {
+      const bk = rd.book, mine = N.ofBook(rd.id).slice().sort((a, b) => (a.ch - b.ch) || (a.pi - b.pi) || (a.s - b.s));
+      let h = '<div class="lb-pc" style="margin-bottom:8px">Выделите текст и нажмите <b>TAB</b>: заметка в первой группе. Ещё TAB — следующая группа, после последней — чёрный цвет: новая группа.</div>';
+      if (!N.hasTable) return h + '<div class="lb-pc">Заметки заработают после SQL 0026 (миграция «Заметки на полях»).</div>';
+      if (rd.gf) {
+        h += `<div class="lb-gf"><input class="lb-gn" maxlength="60" placeholder="Название группы" value="${esc(rd.gf.name)}"><div class="lb-sw">${NCOL.map(c => `<button type="button" data-gc="${c}" class="${c === rd.gf.color ? 'on' : ''}" style="background:${c}" aria-label="Цвет"></button>`).join('')}</div>
+          <div class="lb-row2"><button type="button" class="lb-btn sm primary" data-act="g-save">${rd.gf.id ? 'Сохранить' : 'Создать'}</button><button type="button" class="lb-btn sm" data-act="g-cancel">Отмена</button></div></div>`;
+      } else h += '<div class="lb-row2"><button type="button" class="lb-btn sm" data-act="g-new">+ Группа</button></div>';
+      const sec = (g, list) => {
+        const st = g ? { bg: g.color, ink: '#111' } : NT.NONE, name = g ? g.name : 'Без группы'; if (!list.length && !g) return '';
+        return `<div class="lb-gh" style="background:${st.bg};color:${st.ink}"><b>${esc(name)}</b><small>${list.length}</small>${g ? `<button type="button" data-gedit="${esc(g.id)}" title="Название и цвет">✎</button><button type="button" data-gdel="${esc(g.id)}" title="Удалить группу (заметки останутся без группы)">${rd.askG === g.id ? 'Точно?' : '✕'}</button>` : ''}</div>` +
+          (list.length ? list.map(n => `<div class="lb-ni ${n.id === rd.nsel ? 'sel' : ''}" style="border-left-color:${st.bg}"><button type="button" class="lb-it" data-nj="${esc(n.id)}">${esc(NT.clip(n.text, 140))}<small>${esc(bk.chapters[n.ch] ? bk.chapters[n.ch].title : '')}</small></button>
+            ${n.id === rd.nsel ? `<textarea class="lb-nc" data-nc="${esc(n.id)}" rows="3" maxlength="2000" placeholder="Короткий комментарий">${esc(n.comment || '')}</textarea><div class="lb-row2"><select data-ng="${esc(n.id)}">${N.groups.map(x => `<option value="${esc(x.id)}" ${x.id === n.group_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="" ${n.group_id ? '' : 'selected'}>Без группы</option></select><button type="button" class="lb-btn sm" data-ndel="${esc(n.id)}">Удалить</button></div>` : ''}</div>`).join('') : '<div class="lb-pc" style="padding:4px 8px">Пока нет заметок.</div>');
+      };
+      N.groups.forEach(g => { h += sec(g, mine.filter(n => n.group_id === g.id)); });
+      h += sec(null, mine.filter(n => !n.group_id || !N.group(n.group_id)));
+      if (!N.groups.length && !mine.length) h += '<div class="lb-pc">Заметок в этой книге пока нет.</div>';
+      return h;
+    }
+    /* ---- вкладка «Мои заметки»: заметки со всех книг ---- */
+    function noteListHtml() {
+      const q = nflt.q.trim().toLowerCase(), books = {}; S.books.forEach(b => { books[b.id] = b; });
+      const ok = n => (nflt.g === '*' || (nflt.g === '' ? !N.group(n.group_id) : n.group_id === nflt.g)) && (!q || (n.text + ' ' + (n.comment || '') + ' ' + ((books[n.book_id] || {}).title || '')).toLowerCase().indexOf(q) >= 0);
+      const all = N.notes.filter(ok).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+      if (!all.length) return '<div class="lb-empty">' + (N.notes.length ? 'Ничего не найдено.' : 'Заметок пока нет. В читалке выделите текст и нажмите TAB.') + '</div>';
+      const blk = (g, list) => { if (!list.length) return ''; const st = g ? { bg: g.color, ink: '#111' } : NT.NONE;
+        return `<div class="lb-gh" style="background:${st.bg};color:${st.ink}"><b>${esc(g ? g.name : 'Без группы')}</b><small>${list.length}</small></div>` + list.map(n => { const b = books[n.book_id];
+          return `<div class="lb-nrow ${b ? '' : 'off'}" style="border-left-color:${st.bg}" ${b ? `data-nopen="${esc(n.id)}"` : ''}><div class="lb-nq">${esc(NT.clip(n.text, 400))}</div>${n.comment ? `<div class="lb-ncm">${esc(NT.clip(n.comment, 300))}</div>` : ''}<small>${b ? esc(b.title) + (b.author ? ' · ' + esc(b.author) : '') : 'книга недоступна'}</small></div>`; }).join(''); };
+      return N.groups.map(g => blk(g, all.filter(n => n.group_id === g.id))).join('') + blk(null, all.filter(n => !N.group(n.group_id)));
+    }
+    function notesViewHtml() {
+      if (!N.hasTable) return '<div class="lb-card ui-card"><div class="lb-empty">Заметки заработают после SQL 0026 (миграция «Заметки на полях»).</div></div>';
+      const cnt = id => N.notes.filter(n => (id === '*') || (id === '' ? !N.group(n.group_id) : n.group_id === id)).length;
+      const chip = (id, name, color) => `<button type="button" class="lb-chip ${nflt.g === id ? 'on' : ''}" data-nf="${esc(id)}">${color ? `<i style="background:${color}"></i>` : ''}${esc(name)}<small>${cnt(id)}</small></button>`;
+      return `<div class="lb-card ui-card"><div class="lb-bar"><input type="search" class="lb-nsq" placeholder="Поиск по заметкам и книгам" value="${esc(nflt.q)}"><span class="lb-note">${N.state === 'loading' ? 'Загружаю…' : ''}</span></div>
+        <div class="lb-chips">${chip('*', 'Все')}${N.groups.map(g => chip(g.id, g.name, g.color)).join('')}${chip('', 'Без группы', '#111')}</div><div class="lb-nlist">${noteListHtml()}</div></div>`;
+    }
+    let ncT = 0; const ncSave = (id, v) => { clearTimeout(ncT); ncT = setTimeout(() => N.editNote(id, { comment: v }), 500); };
 
     /* ---------------- события ---------------- */
     root.addEventListener('click', e => {
       closePop(); const t = e.target;
       { const st = root.querySelector('.lb-set'); if (st && !t.closest('.lb-set') && !t.closest('[data-act=aa]')) st.remove(); }
       const note = t.closest('.lb-nl'); if (note && rd) { const txt = rd.book.notes[note.dataset.note]; if (txt) { pop = document.createElement('div'); pop.className = 'lb-pop'; pop.textContent = txt; document.body.appendChild(pop); const r = note.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + 'px'; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + 'px'; } e.stopPropagation(); return; }
+      { const mk = t.closest('mark.lb-nt'); const g0 = window.getSelection(); if (mk && rd && (!g0 || g0.isCollapsed)) { rd.nsel = mk.dataset.nid; rd.drawer = 'notes'; rd.gf = null; paintMarks(); paintDrawer(); return; } }
+      { const x = t.closest('[data-nj]'); if (x && rd) { const n = N.note(x.dataset.nj); if (n) { rd.nsel = n.id; showChapter(n.ch, n.pi, true); } return; } }
+      { const x = t.closest('[data-gc]'); if (x && rd && rd.gf) { gfRead(); rd.gf.color = x.dataset.gc; paintDrawer(); const i = $r('.lb-gn'); if (i) i.focus(); return; } }
+      { const x = t.closest('[data-gedit]'); if (x && rd) { const g = N.group(x.dataset.gedit); if (g) { rd.gf = { id: g.id, name: g.name, color: g.color }; paintDrawer(); const i = $r('.lb-gn'); if (i) i.focus(); } return; } }
+      { const x = t.closest('[data-gdel]'); if (x && rd) { const id = x.dataset.gdel; if (rd.askG === id) { rd.askG = null; N.delGroup(id); paintMarks(); } else { rd.askG = id; setTimeout(() => { if (rd && rd.askG === id) { rd.askG = null; if (rd.drawer === 'notes') paintDrawer(); } }, 4000); } paintDrawer(); return; } }
+      { const x = t.closest('[data-ndel]'); if (x && rd) { N.delNote(x.dataset.ndel); rd.nsel = null; paintMarks(); paintDrawer(); return; } }
+      { const x = t.closest('[data-nopen]'); if (x) { const n = N.note(x.dataset.nopen); if (n && S.books.some(b => b.id === n.book_id)) openBook(n.book_id, n); return; } }
+      { const x = t.closest('[data-nf]'); if (x && view === 'notes') { nflt.g = x.dataset.nf; paintShelf(); return; } }
       const dm = t.closest('[data-delmark]'); if (dm && rd) { const marks = (S.progressOf(rd.id).bookmarks || []).filter((_, i) => i !== +dm.dataset.delmark); S.saveProgress(rd.id, { bookmarks: marks }, true); paintDrawer(); return; }
       const it = t.closest('.lb-it[data-ch]'); if (it && rd) { showChapter(+it.dataset.ch, it.dataset.pi != null ? +it.dataset.pi : 0, it.dataset.pi != null); return; }
       { const tp = t.closest('[data-trkpick]'); if (tp && rd) { pickTrk(tp.dataset.trkpick); return; } const tr = root.querySelector('.lb-trk'); if (tr && !t.closest('.lb-trk') && !t.closest('[data-act=trk]')) tr.remove(); }
-      if (paged() && rd && !t.closest('.lb-nl') && t.closest('.lb-text')) { const r = t.closest('.lb-text').getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.25) { turn(-1); return; } if (x > 0.75) { turn(1); return; } }
+      if (paged() && rd && !t.closest('.lb-nl') && t.closest('.lb-text') && (() => { const g = window.getSelection(); return !g || g.isCollapsed; })()) { const r = t.closest('.lb-text').getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.25) { turn(-1); return; } if (x > 0.75) { turn(1); return; } }
       const sb = t.closest('[data-set]'); if (sb && rd) { const k = sb.dataset.set, v = sb.dataset.v; ui[k] = (k === 'ff' || k === 'theme' || k === 'mode') ? v : +v; refreshSet(); applyUi(); return; }
       const b = t.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
       if (a === 'add') { const f = root.querySelector('.lb-file'); if (f) f.click(); }
@@ -6370,17 +6579,26 @@ window.LifeLibCss = `
       else if (a === 'prev') showChapter(rd.ci - 1, 0); else if (a === 'next') showChapter(rd.ci + 1, 0);
       else if (a.indexOf('d-') === 0 && a !== 'd-search-go') { const k = a.slice(2); rd.drawer = (rd.drawer === k && b.closest('.lb-rt')) ? null : k; paintDrawer(); if (rd.drawer === 'search') { const q = $r('.lb-q'); if (q) q.focus(); } }
       else if (a === 'do-search') doSearch();
+      else if (a === 'vw') { view = b.dataset.v === 'notes' ? 'notes' : 'shelf'; paintShelf(); if (view === 'notes') N.load(); }
+      else if (a === 'g-save') gfSave(); else if (a === 'g-cancel') { rd.gf = null; paintDrawer(); }
+      else if (a === 'g-new') { rd.gf = { id: '', name: '', color: NCOL[N.groups.length % NCOL.length], forNote: null }; paintDrawer(); const i = $r('.lb-gn'); if (i) i.focus(); }
       else if (a === 'mark') addMark();
       else if (a === 'aa') toggleSet();
       else if (a === 'trk') toggleTrk();
       else if (a === 'pg+') turn(1); else if (a === 'pg-') turn(-1);
       else if (a === 'fs-' || a === 'fs+') { const i = Math.max(0, FS.indexOf(ui.fs)), j = Math.min(FS.length - 1, Math.max(0, i + (a === 'fs+' ? 1 : -1))); ui.fs = FS[j]; refreshSet(); applyUi(); }
     });
+    root.addEventListener('input', e => { const c = e.target.closest && e.target.closest('[data-nc]'); if (c) { ncSave(c.dataset.nc, c.value); return; } if (e.target.classList && e.target.classList.contains('lb-nsq')) { nflt.q = e.target.value; const l = root.querySelector('.lb-nlist'); if (l) l.innerHTML = noteListHtml(); } });
     root.addEventListener('change', e => {
+      { const c = e.target.closest && e.target.closest('[data-nc]'); if (c) { clearTimeout(ncT); N.editNote(c.dataset.nc, { comment: c.value }); return; } const g = e.target.closest && e.target.closest('[data-ng]'); if (g && rd) { N.editNote(g.dataset.ng, { group_id: g.value }); paintMarks(); paintDrawer(); return; } }
       const s = e.target.closest('[data-share]'); if (s && shareId) { const r = S.setShare(shareId, s.dataset.share, s.checked); if (!r.ok) say(r.msg, true); return; }
       if (e.target.classList.contains('lb-file')) { const fl = Array.prototype.slice.call(e.target.files); e.target.value = ''; addFiles(fl); }
     });
-    root.addEventListener('keydown', e => { if (e.target.classList && e.target.classList.contains('lb-q') && e.key === 'Enter') { e.preventDefault(); doSearch(); } if (e.key === 'Escape') { if (shareId) { shareId = null; paintShelf(); } else if (rd && $r('.lb-set')) toggleSet(); else if (rd && rd.drawer) { rd.drawer = null; paintDrawer(); } else { const w = root.querySelector('.lb-trk'); if (w) w.remove(); } }
+    root.addEventListener('keydown', e => {
+      if (e.target.classList && e.target.classList.contains('lb-gn') && e.key === 'Enter') { e.preventDefault(); gfSave(); return; }
+      if (e.key === 'Tab' && rd && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !(e.target.closest && e.target.closest('input,textarea,select'))) { const sl = readSel(); if (sl) { e.preventDefault(); tabNote(sl); return; } }
+      if (e.key === 'Escape' && rd && rd.gf) { rd.gf = null; paintDrawer(); return; }
+      if (e.target.classList && e.target.classList.contains('lb-q') && e.key === 'Enter') { e.preventDefault(); doSearch(); } if (e.key === 'Escape') { if (shareId) { shareId = null; paintShelf(); } else if (rd && $r('.lb-set')) toggleSet(); else if (rd && rd.drawer) { rd.drawer = null; paintDrawer(); } else { const w = root.querySelector('.lb-trk'); if (w) w.remove(); } }
       if (rd && paged() && !(e.target.closest && e.target.closest('input,textarea,select')) && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const k = e.key; if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); turn(1); } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); turn(-1); }
       } });
@@ -6398,7 +6616,7 @@ window.LifeLibCss = `
     /* возвращение в модуль: если книга была открыта и вы не нажимали «← Библиотека», открываем её на последней странице, а не полку.
        Какая книга открыта, берётся из базы (так же на втором компьютере); без связи — из копии в этом браузере. */
     root.addEventListener('click', () => { touched = true; }, true);
-    loadTrkSel();
+    loadTrkSel(); N.load().then(() => { if (alive && rd && $r('.lb-cols')) { paintMarks(); if (rd.drawer === 'notes') paintDrawer(); } });
     if (ui.open) { view = 'resume'; root.innerHTML = '<div class="lb-app"><div class="lb-card ui-card"><div class="lb-empty">Открываю книгу…</div></div></div>'; } else paintShelf();
     (async () => {
       await Promise.resolve(S.load()); const db = await readOpen(); if (!alive) return;
