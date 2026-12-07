@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D149_M42_S34";</script>
+<script>window.LIFE_BUILD = "D150_M42_S34";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -4144,7 +4144,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     const V = { n: u0.n === 28 ? 28 : 14, off: 0, showOff: false, onlyMoney: false, onlyTr: false, cell: null, card: null, wishOpen: !!u0.wishOpen, delAsk: null, addOpen: false, hidden: new Set(Array.isArray(u0.hidden) ? u0.hidden : []), hidOpen: false };
     const saveUi = () => core.store.set(UI_KEY, { n: V.n, wishOpen: V.wishOpen, hidden: [...V.hidden] });
     const ctx = { S, D, M, V, core, TZ, esc, E, SM, render: () => render(), alive: () => alive };
-    let alive = true, focusNext = null;
+    let alive = true, focusNext = null, editing = null; /* editing: id клетки в режиме правки (иначе стрелки двигают по клеткам) */
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     el.innerHTML = '<div class="tk-app"></div>'; const root = el.firstChild;
     const OPT = [['okColor', '--ok'], ['okColor', '--cn'], ['badColor', '--bad'], ['incomeColor', '--cin'], ['expenseColor', '--cout']];
@@ -4228,7 +4228,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
       const ae = document.activeElement, hadFocus = ae && ae.classList && ae.classList.contains('tk-ci') ? ae.id : null;
       root.innerHTML = h; window.scrollTo(0, keep);
       if (global.LifeTracksDetails) global.LifeTracksDetails.fill(root, ctx);
-      const want = fx || hadFocus; if (want) { const n = root.querySelector('[id="' + want + '"]'); if (n) { n.focus(); n.select(); } }
+      const want = fx || hadFocus; if (want) { const n = root.querySelector('[id="' + want + '"]'); if (n) { n.focus(); if (editing === want) n.setSelectionRange(n.value.length, n.value.length); else n.select(); } }
     }
 
     /* перерисовка отложенно и не посреди нажатия мыши: иначе клик по строке, с которого ушёл фокус из клетки, теряется (элемент успевают заменить) */
@@ -4239,7 +4239,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     if (E) E.onChange = () => { if (alive) sched(); }; S.onChange = () => { if (alive) sched(); }; /* отложенно: иначе перерисовка отнимает фокус у соседней клетки */
     const dayOf = o => M.shiftDay(S.today(), -o);
     root.addEventListener('focusin', ev => {
-      const i = ev.target; if (!i.classList || !i.classList.contains('tk-ci')) return; i.select();
+      const i = ev.target; if (!i.classList || !i.classList.contains('tk-ci')) return; if (editing !== i.id) editing = null; if (editing === i.id) i.setSelectionRange(i.value.length, i.value.length); else i.select();
       if (V.cell && V.cell.t === i.dataset.t && V.cell.d === i.dataset.d) return;
       V.cell = { t: i.dataset.t, d: i.dataset.d }; V.card = null; const was = i.id; focusNext = was; render();
     });
@@ -4247,18 +4247,32 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     root.addEventListener('keydown', ev => {
       const i = ev.target; if (i.dataset && i.dataset.f === 'addv' && ev.key === 'Enter') { ev.preventDefault(); const b = root.querySelector('[data-act=addv]'); if (b) b.click(); return; }
       if (!i.classList || !i.classList.contains('tk-ci')) return;
-      if (ev.key === 'Escape') { i.value = i.defaultValue; i.blur(); return; }
+      const edit = () => { editing = i.id; i.setSelectionRange(i.value.length, i.value.length); };
+      if (ev.key === 'Escape') { i.value = i.defaultValue; if (editing === i.id) { editing = null; i.select(); } else i.blur(); return; }
+      if (editing !== i.id) { /* режим клеток: стрелки двигаются, Enter/F2 — правка, цифра/Delete — правка с замены значения */
+        const ar = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[ev.key];
+        if (ar && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+          ev.preventDefault(); const t0 = i.dataset.t, d0 = i.dataset.d; let n = null;
+          if (ar[0]) { const rs = rowsList().map(x => x.id), k = rs.indexOf(t0) + ar[0]; if (k >= 0 && k < rs.length) n = root.querySelector('[id="c_' + rs[k] + '_' + d0 + '"]'); }
+          else { const rowIn = Array.from(root.querySelectorAll('input.tk-ci')).filter(x => x.dataset.t === t0), k = rowIn.indexOf(i) + ar[1]; n = rowIn[k] || null; }
+          if (n) n.focus(); return;
+        }
+        if (ev.key === 'Enter' || ev.key === 'F2') { ev.preventDefault(); edit(); return; }
+        if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && (/^[0-9,.+\-]$/.test(ev.key) || ev.key === 'Backspace' || ev.key === 'Delete')) editing = i.id;
+        if (ev.key !== 'Enter') return;
+      }
       if (ev.key !== 'Enter') return; ev.preventDefault(); i.dataset.done = '1';
-      const t = i.dataset.t, d = i.dataset.d, rows = rowsList().map(x => x.id), k = rows.indexOf(t); let nt = t, nd = d;
-      if (ev.shiftKey) { if (k >= 0 && k < rows.length - 1) nt = rows[k + 1]; } else if (d < S.today()) nd = M.shiftDay(d, 1);
+      const t = i.dataset.t, d = i.dataset.d, rows = rowsList().map(x => x.id), k = rows.indexOf(t); let nt = t, nd = d; editing = null;
+      if (ev.shiftKey) { if (d < S.today()) nd = M.shiftDay(d, 1); } else if (k >= 0 && k < rows.length - 1) nt = rows[k + 1];
       const r = commit(i, ev.shiftKey ? 'Shift+Enter' : 'Enter'); focusNext = 'c_' + nt + '_' + nd; V.cell = { t: nt, d: nd }; V.card = null;
       if (!r || r.same || r.rejected) render();
     });
+    root.addEventListener('dblclick', ev => { const i = ev.target; if (i.classList && i.classList.contains('tk-ci')) { editing = i.id; i.setSelectionRange(i.value.length, i.value.length); } });
     root.addEventListener('change', ev => {
       const i = ev.target; if (i.classList && i.classList.contains('tk-ci')) { if (i.dataset.done) { delete i.dataset.done; return; } commit(i, 'потеря фокуса'); return; }
       global.LifeTracksCard.onChange(ctx, ev);
     });
-    root.addEventListener('input', ev => { const i = ev.target; if (i.classList && i.classList.contains('tk-ci')) { const v = i.value.replace(/\./g, ',').replace(/[^0-9,+]/g, ''); if (v !== i.value) i.value = v; return; } global.LifeTracksCard.onInput(ctx, ev); });
+    root.addEventListener('input', ev => { const i = ev.target; if (i.classList && i.classList.contains('tk-ci')) { editing = i.id; const v = i.value.replace(/\./g, ',').replace(/[^0-9,+]/g, ''); if (v !== i.value) i.value = v; return; } global.LifeTracksCard.onInput(ctx, ev); });
     root.addEventListener('click', async ev => {
       const t = ev.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
       if (a === 'nav') { V.off = Math.max(0, V.off + +t.dataset.n); render(); return; }
