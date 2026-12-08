@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D153_M42_S37";</script>
+<script>window.LIFE_BUILD = "D154_M42_S37";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -7193,13 +7193,13 @@ window.LifeLangCss = `
       if (t.dataset.l && !a) { pairsClick('l', t.dataset.l); return; } if (t.dataset.r) { pairsClick('r', t.dataset.r); return; }
       if (t.dataset.slot != null) { slotClick(+t.dataset.slot); return; } if (t.dataset.pool) { poolClick(t.dataset.pool); return; }
       if (t.dataset.opt != null) { const q = game.qs[game.qi], o = q.opts[+t.dataset.opt]; examStore(!!o.right, o.t); return; }
-      if (a === 'lang') { ui.lang = t.dataset.l; game = null; dictQ = ''; dictTopic = ''; dictShow = 100; saveUi(); render(); }
-      else if (a === 'tab') { ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
+      if (a === 'lang') { ui.lang = t.dataset.l; sayMsg = ''; game = null; dictQ = ''; dictTopic = ''; dictShow = 100; saveUi(); render(); }
+      else if (a === 'tab') { sayMsg = ''; ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
       else if (a === 'reload') S.load();
       else if (a === 'seed') { seedMsg = 'Загрузка…'; render(); S.seed(ui.lang, DATA()[ui.lang], (d, n) => { seedMsg = 'Загрузка: ' + d + ' из ' + n; render(); }).then(r => { seedMsg = ''; render(); }).catch(e => { seedMsg = ''; addMsg = ''; S.note = 'Не удалось загрузить: ' + (e.message || e); render(); }); }
       else if (a === 'pw') { ui.pw = t.dataset.v === 'new' ? 'new' : 'all'; saveUi(); render(); }
       else if (a === 'unnew') { const n = D().news.find(x => x.word_id === t.dataset.id); if (n) S.toggleNew(ui.lang, { id: n.word_id, word: n.word, tr: n.tr }, 'pairs'); render(); }
-      else if (a === 'start') start(t.dataset.k);
+      else if (a === 'start') { sayMsg = ''; start(t.dataset.k); }
       else if (a === 'leave') { game = null; render(); }
       else if (a === 'check') fillCheck(); else if (a === 'next') fillNext();
       else if (a === 'answer') { const q = game.qs[game.qi], ok = M.gapOk(q, game.st.slots).every(Boolean); examStore(ok, game.st.slots.map(s => q.pool.find(x => x.id === s).t).join(', ')); }
