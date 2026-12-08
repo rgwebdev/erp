@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D152_M42_S36";</script>
+<script>window.LIFE_BUILD = "D153_M42_S37";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -6768,9 +6768,9 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
       sessions: sessions.length, secs: sessions.reduce((a, s) => a + (s.secs || 0), 0), exams, hard, hardP, topics: Object.keys(topics).map(k => topics[k]).sort((a, b) => a.topic.localeCompare(b.topic, 'ru')) };
   }
   /* стартовый набор → строки таблиц; id детерминированы (повторная загрузка ничего не дублирует) */
-  function seedRows(lang, data, nowIso, have) {
+  function seedRows(lang, data, nowIso, have, withTs) {
     have = have || new Set(); const pad = n => String(n + 1).padStart(4, '0'), base = { src: 'base', ok: 0, bad: 0, streak: 0, last_at: null, created_at: nowIso, updated_at: nowIso, deleted_at: null };
-    const words = (data.words || []).map((w, i) => Object.assign({ id: 'w_' + lang + '_' + pad(i), lang, word: w[0], tr: w[1], topic: w[2] || '', note: '' }, base)).filter(r => !have.has(r.id));
+    const words = (data.words || []).map((w, i) => Object.assign({ id: 'w_' + lang + '_' + pad(i), lang, word: w[0], tr: w[1], topic: w[2] || '', note: '' }, withTs ? { ts: w[3] || '' } : {}, base)).filter(r => !have.has(r.id));
     const phrases = (data.phrases || []).map((p, i) => Object.assign({ id: 'p_' + lang + '_' + pad(i), lang, text: p.t, wrong: p.wrong || [], ru: p.ru || '', topic: p.topic || '' }, base)).filter(r => !have.has(r.id));
     return { words, phrases };
   }
@@ -6781,8 +6781,18 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
   /* номер следующих обоев в списке из n штук (last — номер прошлых или -1); -1 — обои не нужны */
   const pickWall = (mode, n, last, rnd) => { if ((mode !== 'cycle' && mode !== 'random') || n < 1) return -1; if (n === 1) return 0; if (mode === 'cycle') return (last + 1) % n; let i = Math.floor((rnd || Math.random)() * n); if (i === last) i = (i + 1) % n; return i; };
   /* «новое слово»: строка таблицы lang_new (id = n_ + id слова, поэтому повторная пометка не дублирует) */
-  const newRow = (w, nowIso, mode) => ({ id: 'n_' + w.id, lang: w.lang, word_id: w.id, word: w.word, tr: w.tr, topic: w.topic || '', mode: mode || 'pairs', marked_at: nowIso, created_at: nowIso, updated_at: nowIso, deleted_at: null });
-  global.LifeLangModel = { DBL_MS, WALL_MAX, WALL_MIN_B, WALL_MAX_B, wallBright, pickWall, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
+  const newRow = (w, nowIso, mode, v2) => Object.assign({ id: 'n_' + w.id, lang: w.lang, word_id: w.id, word: w.word, tr: w.tr, topic: w.topic || '', mode: mode || 'pairs', marked_at: nowIso, created_at: nowIso, updated_at: nowIso, deleted_at: null }, v2 ? { ts: w.ts || '', streak: 0, ok: 0, bad: 0 } : {});
+  /* игра по «новым словам»: 20 верных подряд — слово выучено и уходит из списка */
+  const NEW_GOAL = 20;
+  /* seq — ответы по порядку (true/false); возвращает новые ok/bad/streak и признак «выучено» (на 20-м верном подряд счёт останавливается) */
+  function newRun(row, seq) {
+    let ok = row.ok || 0, bad = row.bad || 0, st = row.streak || 0, done = false;
+    for (const r of seq) { if (r) { ok++; st++; if (st >= NEW_GOAL) { done = true; break; } } else { bad++; st = 0; } }
+    return { ok, bad, streak: st, done };
+  }
+  /* язык озвучки браузером (speechSynthesis) */
+  const SPEECH = { fr: 'fr-FR', en: 'en-US', kk: 'kk-KZ', it: 'it-IT', de: 'de-DE', es: 'es-ES', tr: 'tr-TR', zh: 'zh-CN', ja: 'ja-JP' };
+  global.LifeLangModel = { NEW_GOAL, newRun, SPEECH, DBL_MS, WALL_MAX, WALL_MIN_B, WALL_MAX_B, wallBright, pickWall, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
 })(window);
 
 </script>
@@ -6815,6 +6825,7 @@ window.LifeLangCss = `
 .lg-tbl{width:100%;border-collapse:collapse;font-size:13px}.lg-tbl td,.lg-tbl th{padding:4px 8px;border-top:1px solid var(--line);text-align:left}.lg-tbl th{font-weight:600;opacity:.75;border-top:0}
 .lg-bar{display:inline-block;height:10px;border-radius:5px;background:var(--ui-main,#404040);vertical-align:middle}.lg-bar.bad{background:#d0586f}.lg-bar.good{background:#4a9a5c}
 .lg-in{border:1px solid var(--ui-line,#c9c9c9);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff)}
+.lg-ts{font-size:.78em;opacity:.65;font-weight:400}.lg-sp{display:inline-flex;vertical-align:middle;margin-left:8px;cursor:pointer;opacity:.55;padding:2px;border-radius:4px}.lg-sp:hover{opacity:1;background:rgba(127,127,127,.18)}.lg-tsi{width:150px;flex:none}.lg-badge{background:#fde047;color:#111;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}.lg-say{margin-left:auto;display:inline-flex;gap:6px;align-items:center}
 .lg-w{display:flex;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding:5px 2px}.lg-w:first-child{border-top:0}.lg-w b{min-width:180px}.lg-w span.t{flex:1}.lg-w .s{font-size:12px;opacity:.65;white-space:nowrap}
 .lg-res{font-size:34px;font-weight:700}.lg-empty{padding:24px;text-align:center;opacity:.75}
 .lg-wrap{background:var(--ui-card,#fff);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.lg-wrap .lg-card{background:transparent}
@@ -6836,7 +6847,7 @@ window.LifeLangCss = `
   const WCACHE = {};   /* адреса уже загруженных обоев: живут, пока открыта страница */
   const M = global.LifeLangModel, MOD = 'lang';
   function create(core) {
-    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, walls: [], wallOk: true, wallCfg: {}, state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, hasTs: false, newV2: false, walls: [], wallOk: true, wallCfg: {}, state: 'loading', note: '', hasTable: true, onChange: null };
     const changed = () => { if (S.onChange) S.onChange(); };
     const strip = r => { const o = Object.assign({}, r); delete o.user_id; delete o.updated_by; return o; };
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
@@ -6847,6 +6858,9 @@ window.LifeLangCss = `
         const live = ['deleted_at=is.null'];
         const [w, p, s] = await Promise.all([core.select('lang_words', { filters: live }), core.select('lang_phrases', { filters: live }), core.select('lang_sessions', { filters: live, order: 'started_at.desc' })]);
         S.words = w; S.phrases = p; S.sessions = s; S.hasTable = true; S.state = 'ready'; S.note = '';
+        /* есть ли столбцы SQL 0028 (транскрипция, счёт новых слов): без них эти поля не пишем, чтобы не сломать сохранение */
+        const probe = (t, cols) => core.select(t, { filters: ['id=eq.__probe__'], columns: cols }).then(() => true, () => false);
+        S.hasTs = S.words.some(x => 'ts' in x) || await probe('lang_words', 'id,ts');
         /* «новые слова» (SQL 0024) читаются отдельно: если их ещё нет, остальной модуль работает как раньше */
         /* обои (SQL 0025): список без самих картинок, режим смены и яркость — из настройки modules.lang.wall */
         try { S.walls = await core.select('lang_wallpapers', { filters: live, columns: 'id,lang,name,sort,created_at' }); S.wallOk = true; }
@@ -6854,6 +6868,7 @@ window.LifeLangCss = `
         try { const r = (await core.select('app_settings', { filters: ['id=eq.modules.lang.wall'] }))[0]; S.wallCfg = r && !r.deleted_at && r.value && typeof r.value === 'object' ? r.value : {}; } catch (e) { /* нет связи: прежнее */ }
         try { S.news = await core.select('lang_new', { filters: live }); S.newOk = true; }
         catch (e) { if (e.status === 404 || /lang_new|PGRST205|relation/i.test(String(e.message || ''))) { S.newOk = false; S.news = []; } }
+        S.newV2 = S.newOk && (S.news.some(x => 'streak' in x) || await probe('lang_new', 'id,ts,streak,ok,bad'));
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
         else if (e.status === 404 || /lang_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Языки заработают после обновления базы: выполните SQL-файл 0022_languages.sql в Supabase.'; }
@@ -6873,7 +6888,7 @@ window.LifeLangCss = `
 
     /* стартовый набор: пачками, чтобы запрос не был огромным; уже загруженные строки пропускаются */
     S.seed = async function (lang, data, progress) {
-      const have = new Set(S.words.concat(S.phrases).map(x => x.id)), now = core.now(), r = M.seedRows(lang, data, now, have), batch = 150, tasks = [];
+      const have = new Set(S.words.concat(S.phrases).map(x => x.id)), now = core.now(), r = M.seedRows(lang, data, now, have, S.hasTs), batch = 150, tasks = [];
       r.words.forEach((x, i) => { if (i % batch === 0) tasks.push({ table: 'lang_words', rows: [] }); tasks[tasks.length - 1].rows.push(x); });
       const tp = []; r.phrases.forEach((x, i) => { if (i % batch === 0) tp.push({ table: 'lang_phrases', rows: [] }); tp[tp.length - 1].rows.push(x); });
       const all = tasks.concat(tp); let done = 0;
@@ -6897,12 +6912,20 @@ window.LifeLangCss = `
       core.commit({ writes, journal: [{ op: 'create', module: MOD, entity_kind: 'session', entity_id: id, summary: 'Языки (' + res.lang + '): ' + name + ', верно ' + res.correct + ' из ' + res.total + (res.mode === 'exam' ? (res.passed ? ', зачёт' : ', не сдан') : '') }] });
       changed(); return sess;
     };
-    S.addWord = function (lang, word, tr, topic) {
+    S.addWord = function (lang, word, tr, topic, ts) {
       word = String(word || '').trim(); tr = String(tr || '').trim(); if (!word || !tr) return { error: 'Введите слово и перевод.' };
       if (S.words.some(x => x.lang === lang && M.norm(x.word) === M.norm(word))) return { error: 'Такое слово уже есть.' };
       const now = core.now(), row = { id: newId('w'), lang, word, tr, topic: String(topic || '').trim(), note: '', src: 'own', ok: 0, bad: 0, streak: 0, last_at: null, created_at: now, updated_at: now, deleted_at: null };
+      if (S.hasTs) row.ts = String(ts || '').trim().slice(0, 80);
       S.words.push(Object.assign({ user_id: core.me() }, row));
       core.commit({ writes: [{ table: 'lang_words', rows: [row] }], journal: [{ op: 'create', module: MOD, entity_kind: 'word', entity_id: row.id, summary: 'Языки (' + lang + '): добавлено слово «' + word + '»' }] }); changed(); return { ok: true };
+    };
+    /* транскрипция слова (правка в «Словаре»); без SQL 0028 не сохраняется */
+    S.setTs = function (id, ts) {
+      if (!S.hasTs) return { error: 'Транскрипция заработает после SQL 0028_lang_ts_newgame.sql.' };
+      const i = S.words.findIndex(x => x.id === id); if (i < 0) return { error: 'Слово не найдено.' }; ts = String(ts || '').trim().slice(0, 80); if ((S.words[i].ts || '') === ts) return { ok: true };
+      S.words[i] = Object.assign({}, S.words[i], { ts, updated_at: core.now() });
+      core.commit({ writes: [{ table: 'lang_words', rows: [strip(S.words[i])] }], journal: [{ op: 'change', module: MOD, entity_kind: 'word', entity_id: id, summary: 'Языки (' + S.words[i].lang + '): транскрипция слова «' + S.words[i].word + '»' }] }); return { ok: true };
     };
     S.removeWord = function (id) {
       const i = S.words.findIndex(x => x.id === id); if (i < 0) return; const w = S.words[i], now = core.now(); S.words.splice(i, 1);
@@ -6918,9 +6941,21 @@ window.LifeLangCss = `
         core.commit({ writes: [{ table: 'lang_new', rows: [Object.assign(strip(old), { deleted_at: now, updated_at: now })] }], journal: [{ op: 'delete', module: MOD, entity_kind: 'new_word', entity_id: old.id, summary: 'Языки (' + lang + '): снята пометка «новое» со слова «' + w.word + '»' }] });
         changed(); return { ok: true, on: false };
       }
-      const row = M.newRow(Object.assign({}, w, { lang }), now, mode); S.news.push(Object.assign({ user_id: core.me() }, row));
+      const row = M.newRow(Object.assign({}, w, { lang }), now, mode, S.newV2); S.news.push(Object.assign({ user_id: core.me() }, row));
       core.commit({ writes: [{ table: 'lang_new', rows: [row] }], journal: [{ op: 'create', module: MOD, entity_kind: 'new_word', entity_id: row.id, summary: 'Языки (' + lang + '): новое слово «' + w.word + '» — ' + w.tr }] });
       changed(); return { ok: true, on: true };
+    };
+
+    /* итог игры по новым словам: apps = {id слова: [верно/неверно по порядку появления]}. На 20 верных подряд слово убирается из новых */
+    S.newRun = function (lang, apps) {
+      const gone = [], rows = [], now = core.now(); if (!S.newV2) return { gone, upd: 0, off: true };
+      Object.keys(apps).forEach(wid => {
+        const i = S.news.findIndex(x => x.word_id === wid); if (i < 0) return; const old = S.news[i], r = M.newRun(old, apps[wid]);
+        if (r.done) { S.news.splice(i, 1); gone.push(old); rows.push(Object.assign(strip(old), { ok: r.ok, bad: r.bad, streak: M.NEW_GOAL, deleted_at: now, updated_at: now })); }
+        else { S.news[i] = Object.assign({}, old, { ok: r.ok, bad: r.bad, streak: r.streak, updated_at: now }); rows.push(strip(S.news[i])); }
+      });
+      if (rows.length) core.commit({ writes: [{ table: 'lang_new', rows }], journal: gone.map(w => ({ op: 'delete', module: MOD, entity_kind: 'new_word', entity_id: w.id, summary: 'Языки (' + lang + '): слово «' + w.word + '» выучено (' + M.NEW_GOAL + ' верных подряд), убрано из новых' })) });
+      changed(); return { gone, upd: rows.length };
     };
 
     return S;
@@ -6946,9 +6981,9 @@ window.LifeLangCss = `
     const core = ctxIn.core || global.LifeCore, S = global.LifeLangStore.create(core), DATA = () => global.LifeLangData || {};
     if (!document.getElementById('lg-css')) { const s = document.createElement('style'); s.id = 'lg-css'; s.textContent = global.LifeLangCss; document.head.appendChild(s); }
     const root = document.createElement('div'); root.className = 'lg-app'; el.appendChild(root);
-    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs', wi: u0.wi || {} };
+    const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs', wi: u0.wi || {}, pw: u0.pw === 'new' ? 'new' : 'all', say: !!u0.say };
     const saveUi = () => core.store.set(UIK, ui);
-    let alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
+    let sayMsg = '', alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
     const later = (f, ms) => { const t = setTimeout(() => { if (alive) f(); }, ms); timers.push(t); };
     const langs = () => M.LANGS.filter(l => !l.soon || DATA()[l.code]);
     /* флаги рисуем сами (SVG): эмодзи-флаги в Windows показываются буквами */
@@ -6969,6 +7004,17 @@ window.LifeLangCss = `
     const D = () => S.of(ui.lang);
 
     /* ---------- экраны ---------- */
+    /* озвучка голосом браузера/системы (speechSynthesis): ничего не хранится */
+    const SPK = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
+    const spk = text => `<span class="lg-sp" data-say="${esc(text)}" role="button" title="Произнести">${SPK}</span>`;
+    function say(text) {
+      sayMsg = ''; const ss = window.speechSynthesis;
+      if (!ss || typeof SpeechSynthesisUtterance === 'undefined') { sayMsg = 'Этот браузер не умеет озвучивать слова.'; render(); return; }
+      const lang = M.SPEECH[ui.lang] || ui.lang, vs = ss.getVoices(), v = vs.find(x => x.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) || vs.find(x => x.lang.toLowerCase().indexOf(lang.slice(0, 2)) === 0);
+      if (vs.length && !v) { sayMsg = 'В вашей системе нет голоса для этого языка (' + lang + '). Голос можно добавить в настройках Windows/браузера: «Язык и речь».'; render(); return; }
+      try { ss.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = lang; if (v) u.voice = v; u.rate = 0.9; ss.speak(u); } catch (e) { sayMsg = 'Не удалось озвучить.'; render(); }
+    }
+    const newPool = d => d.news.map(n => { const w = d.words.find(x => x.id === n.word_id); return w ? Object.assign({}, w, { ts: w.ts || n.ts || '' }) : { id: n.word_id, word: n.word, tr: n.tr, topic: n.topic || '', ts: n.ts || '', ok: 0, bad: 0, streak: 0 }; });
     function seedHtml() {
       const d = DATA()[ui.lang];
       if (!d) return '<div class="lg-card lg-empty">Словарь для этого языка ещё не подготовлен.</div>';
@@ -6978,23 +7024,25 @@ window.LifeLangCss = `
     function introHtml(kind) {
       const d = D(), last = d.sessions.filter(s => s.mode === kind)[0];
       const T = {
-        pairs: ['Пары слов', 'Слева слово на иностранном языке, справа его перевод. Нажмите на слово и на его перевод. ' + M.PAIRS_ROUNDS + ' раундов по ' + M.PAIRS_N + ' слов. Новые и трудные слова попадаются чаще.', d.words.length >= 2],
+        pairs: [ui.pw === 'new' ? 'Пары: новые слова' : 'Пары слов', ui.pw === 'new' ? 'Игра только по словам, которые вы отметили двойным кликом. У каждого слова свой счёт: после ' + M.NEW_GOAL + ' верных ответов подряд оно исчезает из новых (ошибка обнуляет счёт). Основной словарь и его статистика не меняются.' : 'Слева слово на иностранном языке, справа его перевод. Нажмите на слово и на его перевод. ' + M.PAIRS_ROUNDS + ' раундов по ' + M.PAIRS_N + ' слов. Новые и трудные слова попадаются чаще.', ui.pw === 'new' ? d.news.length >= 2 : d.words.length >= 2],
         fill: ['Впиши слово', 'В предложении пропущено слово или несколько. Выберите нужные теги внизу, нажмите «Проверить». ' + M.FILL_N + ' предложений за раз.', d.phrases.length > 0],
         exam: ['Экзамен', M.EXAM_WORDS + ' слов (выбор перевода) и ' + M.EXAM_PHRASES + ' предложений с пропусками. Ответы показываются только в конце. Зачёт: не менее ' + Math.round(M.PASS * 100) + '%.', d.words.length >= 4]
       }[kind];
       const nn = kind === 'pairs' ? ' Новых слов: ' + d.news.length + '.' : '';
       const lastTxt = (last ? 'Прошлый раз: верно ' + last.correct + ' из ' + last.total + (last.mode === 'exam' ? (last.passed ? ', зачёт' : ', не сдан') : '') + ', ' + new Date(last.started_at).toLocaleDateString('ru-RU', { timeZone: core.TZ }) + '.' : 'Здесь пока нет результатов.') + nn;
-      return `<div class="lg-card"><h2>${T[0]}</h2><div class="lg-mut">${T[1]}</div><div class="lg-row"><button class="lg-btn primary" data-act="start" data-k="${kind}" ${T[2] ? '' : 'disabled'}>Начать</button><span class="lg-mut">${lastTxt}</span></div></div>`;
+      const sw = kind === 'pairs' && S.newOk ? `<div class="lg-row"><button class="lg-btn ${ui.pw !== 'new' ? 'primary' : ''}" data-act="pw" data-v="all">Все слова</button><button class="lg-btn ${ui.pw === 'new' ? 'primary' : ''}" data-act="pw" data-v="new">Новые слова (${d.news.length})</button></div>` : '';
+      const warn = kind === 'pairs' && ui.pw === 'new' && !S.newV2 ? '<div class="lg-warn">Счёт «20 подряд» заработает после SQL 0028_lang_ts_newgame.sql.</div>' : (kind === 'pairs' && ui.pw === 'new' && d.news.length < 2 ? '<div class="lg-warn">Нужно хотя бы 2 новых слова: отметьте их двойным кликом в игре «Пары».</div>' : '');
+      return `<div class="lg-card"><h2>${T[0]}</h2>${sw}<div class="lg-mut">${T[1]}</div>${warn}<div class="lg-row"><button class="lg-btn primary" data-act="start" data-k="${kind}" ${T[2] ? '' : 'disabled'}>Начать</button><span class="lg-mut">${lastTxt}</span></div></div>`;
     }
     const progHtml = (i, n) => `<div class="lg-prog"><i style="width:${Math.round(100 * i / n)}%"></i></div>`;
 
     function pairsHtml() {
       const g = game, rd = g.rounds[g.ri], sel = g.sel, fl = g.flash, tot = g.rounds.length;
-      const btn = (side, w) => { const id = w.id, done = g.matched.has(id), isSel = sel && sel.side === side && sel.id === id, err = fl && (side === 'l' ? fl.l === id : fl.r === id), nw = S.isNew(id);
-        return `<button class="lg-p ${done ? 'done' : ''} ${isSel ? 'sel' : ''} ${err ? 'err' : ''}" data-${side}="${esc(id)}"><span class="${nw ? (side === 'l' ? 'lg-mk' : 'lg-mk2') : ''}">${esc(side === 'l' ? w.word : w.tr)}</span></button>`; };
-      return `<div class="lg-card"><div class="lg-row"><b>Раунд ${g.ri + 1} из ${tot}</b><span class="lg-mut">Ошибок: ${g.errs}</span></div>${progHtml(g.ri, tot)}
+      const btn = (side, w) => { const id = w.id, done = g.matched.has(id), isSel = sel && sel.side === side && sel.id === id, err = fl && (side === 'l' ? fl.l === id : fl.r === id), nw = !g.nw && S.isNew(id);
+        return `<button class="lg-p ${done ? 'done' : ''} ${isSel ? 'sel' : ''} ${err ? 'err' : ''}" data-${side}="${esc(id)}"><span class="${nw ? (side === 'l' ? 'lg-mk' : 'lg-mk2') : ''}">${esc(side === 'l' ? w.word : w.tr)}</span>${side === 'l' && w.ts ? ` <span class="lg-ts">${esc(w.ts)}</span>` : ''}${side === 'l' ? spk(w.word) : ''}</button>`; };
+      return `<div class="lg-card"><div class="lg-row"><b>Раунд ${g.ri + 1} из ${tot}</b>${g.nw ? '<span class="lg-badge">Новые слова</span>' : ''}<span class="lg-mut">Ошибок: ${g.errs}</span><label class="lg-mut lg-say"><input type="checkbox" data-f="say" ${ui.say ? 'checked' : ''}> Озвучивать слово при выборе</label></div>${progHtml(g.ri, tot)}
         <div class="lg-stage">${g.wp ? `<div class="lg-wp" style="background-image:url('${g.wp}');opacity:${g.wpBright / 100}"></div>` : ''}<div class="lg-pairs"><div class="lg-col">${rd.left.map(w => btn('l', w)).join('')}</div><div class="lg-col">${rd.right.map(w => btn('r', w)).join('')}</div></div></div>
-        <div class="lg-mut">Не знаете слово? Нажмите на него дважды: оно закрасится жёлтым, а пара попадёт в «новые слова». Ещё два нажатия снимают пометку.</div>${g.note ? `<div class="${g.noteBad ? 'lg-warn' : 'lg-mut'}">${esc(g.note)}</div>` : ''}</div>`;
+        <div class="lg-mut">${g.nw ? 'Слово уйдёт из новых после ' + M.NEW_GOAL + ' верных ответов подряд; одна ошибка обнуляет счёт.' : 'Не знаете слово? Нажмите на него дважды: оно закрасится жёлтым, а пара попадёт в «новые слова». Ещё два нажатия снимают пометку.'}</div>${sayMsg ? `<div class="lg-warn">${esc(sayMsg)}</div>` : ''}${g.note ? `<div class="${g.noteBad ? 'lg-warn' : 'lg-mut'}">${esc(g.note)}</div>` : ''}</div>`;
     }
     function fillBody(q, st, checked) {
       const ok = checked ? M.gapOk(q, st.slots) : [];
@@ -7019,7 +7067,8 @@ window.LifeLangCss = `
       const g = game, s = g.sess, pct = s.total ? Math.round(100 * s.correct / s.total) : 0;
       const head = g.mode === 'exam' ? `<div class="lg-res ${s.passed ? 'lg-ok' : 'lg-warn'}">${s.correct} из ${s.total} · ${pct}% · ${s.passed ? 'Зачёт' : 'Не сдан'}</div>` : `<div class="lg-res">${s.correct} из ${s.total}</div><div class="lg-mut">Верно с первого раза.</div>`;
       const errs = g.review.length ? `<div class="lg-st" style="margin-top:10px"><b style="font-size:14px">Ошибки (${g.review.length})</b>${g.review.map(r => `<div class="lg-w"><span class="t">${r}</span></div>`).join('')}</div>` : '<div class="lg-fb good">Без ошибок!</div>';
-      return `<div class="lg-card"><h2>${{ pairs: 'Пары', fill: 'Впиши слово', exam: 'Экзамен' }[g.mode]}: итог</h2>${head}<div class="lg-mut">Время: ${fmtMin(s.secs)}</div>${errs}<div class="lg-row"><button class="lg-btn primary" data-act="start" data-k="${g.mode}">Ещё раз</button><button class="lg-btn" data-act="leave">К началу</button></div></div>`;
+      const nr = g.nres ? (g.nres.off ? '<div class="lg-warn">Счёт новых слов заработает после SQL 0028.</div>' : (g.nres.gone.length ? `<div class="lg-fb good">Выучено и убрано из новых: ${g.nres.gone.map(w => '<b>' + esc(w.word) + '</b>').join(', ')}</div>` : '') + `<div class="lg-mut">Осталось новых слов: ${D().news.length}</div>`) : '';
+      return `<div class="lg-card"><h2>${g.nw ? 'Пары: новые слова' : { pairs: 'Пары', fill: 'Впиши слово', exam: 'Экзамен' }[g.mode]}: итог</h2>${head}<div class="lg-mut">Время: ${fmtMin(s.secs)}</div>${nr}${errs}<div class="lg-row"><button class="lg-btn primary" data-act="start" data-k="${g.mode}">Ещё раз</button><button class="lg-btn" data-act="leave">К началу</button></div></div>`;
     }
     function statsHtml() {
       const d = D(), st = M.summary(d.words, d.phrases, d.sessions);
@@ -7037,8 +7086,9 @@ window.LifeLangCss = `
     function dictHtml() {
       const d = D(), q = M.norm(dictQ), topics = Array.from(new Set(d.words.map(w => w.topic).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ru'));
       const list = d.words.filter(w => (!dictTopic || w.topic === dictTopic) && (!q || M.norm(w.word).includes(q) || M.norm(w.tr).includes(q))).sort((a, b) => a.word.localeCompare(b.word, ui.lang === 'kk' ? 'kk' : ui.lang));
-      const rows = list.slice(0, dictShow).map(w => `<div class="lg-w"><b>${esc(w.word)}</b><span class="t">${esc(w.tr)}</span><span class="s">${esc(w.topic)} · <span class="lg-ok">${w.ok}</span>/<span class="lg-warn">${w.bad}</span></span>${w.src === 'own' ? `<button class="lg-btn sm" data-act="delword" data-id="${esc(w.id)}" title="Удалить своё слово">×</button>` : ''}</div>`).join('');
-      return `<div class="lg-card"><h2>Добавить своё слово</h2><div class="lg-row"><input class="lg-in" data-f="nw" placeholder="Слово" maxlength="80"><input class="lg-in" data-f="ntr" placeholder="Перевод" maxlength="120"><input class="lg-in" data-f="ntopic" list="lg-topics" placeholder="Тема" maxlength="40"><datalist id="lg-topics">${topics.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="lg-btn" data-act="addword">Добавить</button></div>${addMsg ? `<div class="lg-warn">${esc(addMsg)}</div>` : ''}</div>
+      const rows = list.slice(0, dictShow).map(w => `<div class="lg-w"><b>${esc(w.word)}${spk(w.word)}</b><span class="t">${esc(w.tr)}</span>${S.hasTs ? `<input class="lg-in lg-tsi" data-f="wts" data-id="${esc(w.id)}" placeholder="транскрипция" maxlength="80" value="${esc(w.ts || '')}">` : ''}<span class="s">${esc(w.topic)} · <span class="lg-ok">${w.ok}</span>/<span class="lg-warn">${w.bad}</span></span>${w.src === 'own' ? `<button class="lg-btn sm" data-act="delword" data-id="${esc(w.id)}" title="Удалить своё слово">×</button>` : ''}</div>`).join('');
+      const nwc = S.newOk && d.news.length ? `<div class="lg-card"><h2>Новые слова (${d.news.length})</h2><div class="lg-mut">Отмечены двойным кликом. Играть по ним: «Пары» → «Новые слова». После ${M.NEW_GOAL} верных подряд слово убирается.</div>${d.news.map(n => `<div class="lg-w"><b>${esc(n.word)}${spk(n.word)}</b><span class="t">${esc(n.tr)}</span><span class="s">${S.newV2 ? (n.streak || 0) + ' из ' + M.NEW_GOAL + ' подряд' : ''}</span><button class="lg-btn sm" data-act="unnew" data-id="${esc(n.word_id)}" title="Убрать из новых">×</button></div>`).join('')}</div>` : '';
+      return `${sayMsg ? `<div class="lg-card lg-warn">${esc(sayMsg)}</div>` : ''}${nwc}<div class="lg-card"><h2>Добавить своё слово</h2><div class="lg-row"><input class="lg-in" data-f="nw" placeholder="Слово" maxlength="80"><input class="lg-in" data-f="ntr" placeholder="Перевод" maxlength="120"><input class="lg-in" data-f="ntopic" list="lg-topics" placeholder="Тема" maxlength="40"><datalist id="lg-topics">${topics.map(t => `<option value="${esc(t)}">`).join('')}</datalist>${S.hasTs ? '<input class="lg-in" data-f="nts" placeholder="Транскрипция" maxlength="80">' : ''}<button class="lg-btn" data-act="addword">Добавить</button></div>${addMsg ? `<div class="lg-warn">${esc(addMsg)}</div>` : ''}</div>
         <div class="lg-card"><div class="lg-row"><input class="lg-in" data-f="dq" placeholder="Поиск по слову или переводу" value="${esc(dictQ)}"><select class="lg-in" data-f="dtopic"><option value="">Все темы</option>${topics.map(t => `<option ${t === dictTopic ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><span class="lg-mut">Найдено: ${list.length}</span></div>${rows || '<div class="lg-mut">Ничего не найдено.</div>'}${list.length > dictShow ? `<div class="lg-row"><button class="lg-btn" data-act="more">Показать ещё</button></div>` : ''}</div>`;
     }
 
@@ -7063,7 +7113,7 @@ window.LifeLangCss = `
     const newSt = q => ({ slots: q.gaps.map(() => null) });
     function start(kind) {
       const d = D(), started = Date.now(); game = { mode: kind, tab: kind, started, done: false, review: [] };
-      if (kind === 'pairs') { Object.assign(game, { rounds: M.pairsSession(d.words), ri: 0, matched: new Set(), sel: null, flash: null, res: {}, errs: 0 }); if (!game.rounds.length) { game = null; } else pickWall(game); }
+      if (kind === 'pairs') { const nw = ui.pw === 'new', pool = nw ? newPool(d) : d.words; Object.assign(game, { nw, pool, rounds: M.pairsSession(pool), ri: 0, matched: new Set(), sel: null, flash: null, res: {}, errs: 0, rr: {}, apps: {} }); if (!game.rounds.length) { game = null; } else pickWall(game); }
       else if (kind === 'fill') { game.qs = M.pick(d.phrases, M.FILL_N).map(p => M.fillQuestion(p)); game.qi = 0; game.st = newSt(game.qs[0]); game.checked = false; game.res = {}; game.wrongL = []; }
       else { game.qs = M.examSet(d.words, d.phrases); game.qi = 0; game.st = newSt(game.qs[0].kind === 'fill' ? game.qs[0] : { gaps: [] }); game.ans = []; }
       ui.tab = kind; saveUi(); render();
@@ -7079,11 +7129,11 @@ window.LifeLangCss = `
       const g = game, total = extra.total, secs = (Date.now() - g.started) / 1000;
       g.sess = S.finish(Object.assign({ lang: ui.lang, mode: g.mode, started: g.started, secs, total }, extra)); g.done = true;
     }
-    const wordOf = id => S.words.find(x => x.id === id), phraseOf = id => S.phrases.find(x => x.id === id);
+    const wordOf = id => S.words.find(x => x.id === id) || (game && game.pool && game.pool.find(x => x.id === id)), phraseOf = id => S.phrases.find(x => x.id === id);
     /* двойной клик: первое нажатие обрабатывается как обычно, но если оно замкнуло бы пару (было выбрано слово с другой стороны), оно ждёт DBL_MS, чтобы случайная «ошибка» не засчиталась */
     function flushPend() { if (pend) { const f = pend.f; clearTimeout(pend.t); pend = null; f(); } }
     function pairsClick(side, id) {
-      const g = game, now = Date.now(), dbl = lastClk && lastClk.id === id && lastClk.side === side && now - lastClk.t < M.DBL_MS;
+      const g = game, now = Date.now(), dbl = !g.nw && lastClk && lastClk.id === id && lastClk.side === side && now - lastClk.t < M.DBL_MS;
       if (dbl) { lastClk = null; if (pend) { clearTimeout(pend.t); pend = null; } pairsMark(id); return; }
       flushPend(); lastClk = { id, side, t: now };
       if (g.sel && g.sel.side !== side && !g.matched.has(id) && !g.flash) { const f = () => pairsPick(side, id), t = setTimeout(() => { if (pend && pend.t === t) { pend = null; if (alive) f(); } }, M.DBL_MS); timers.push(t); pend = { f, t }; }
@@ -7095,16 +7145,23 @@ window.LifeLangCss = `
     }
     function pairsPick(side, id) {
       const g = game; if (g.matched.has(id) || g.flash) return;
-      if (!g.sel || g.sel.side === side) { g.sel = { side, id }; render(); return; }
+      if (!g.sel || g.sel.side === side) { g.sel = { side, id }; render(); if (ui.say && side === 'l') { const w = wordOf(id); if (w) say(w.word); } return; }
       const lid = side === 'l' ? id : g.sel.id, rid = side === 'r' ? id : g.sel.id; g.sel = null;
       if (lid === rid) {
         g.matched.add(lid); if (!(lid in g.res)) g.res[lid] = true; render();
-        if (g.matched.size === g.rounds[g.ri].left.length) later(() => { g.ri++; g.matched = new Set(); if (g.ri >= g.rounds.length) { pairsDone(); } render(); }, 650);
-      } else { g.res[lid] = false; g.errs++; g.flash = { l: lid, r: rid }; render(); later(() => { g.flash = null; render(); }, 600); }
+        if (g.matched.size === g.rounds[g.ri].left.length) later(() => { endRound(); g.ri++; g.matched = new Set(); if (g.ri >= g.rounds.length) { pairsDone(); } render(); }, 650);
+      } else { g.res[lid] = false; g.rr[lid] = false; g.errs++; g.flash = { l: lid, r: rid }; render(); later(() => { g.flash = null; render(); }, 600); }
     }
+    /* конец раунда: у каждого слова раунда — один ответ (верно, если не было ошибки) в порядке появления; нужен счёту «новых слов» */
+    function endRound() { const g = game; g.rounds[g.ri].left.forEach(w => { (g.apps[w.id] = g.apps[w.id] || []).push(g.rr[w.id] !== false); }); g.rr = {}; }
     function pairsDone() {
       const g = game, ids = Object.keys(g.res), total = g.rounds.reduce((a, r) => a + r.left.length, 0), bad = ids.filter(k => !g.res[k]);
       g.review = bad.map(k => { const w = wordOf(k); return w ? '<b>' + esc(w.word) + '</b> — ' + esc(w.tr) : ''; });
+      if (g.nw) { /* в новых словах слов мало, они повторяются по раундам: считаем каждое появление */
+        const all = Object.keys(g.apps); g.review = all.filter(k => g.apps[k].includes(false)).map(k => { const w = wordOf(k); return w ? '<b>' + esc(w.word) + '</b> — ' + esc(w.tr) + (g.apps[k].filter(x => !x).length > 1 ? ' (×' + g.apps[k].filter(x => !x).length + ')' : '') : ''; });
+        const tot = all.reduce((a, k) => a + g.apps[k].length, 0), okn = all.reduce((a, k) => a + g.apps[k].filter(Boolean).length, 0);
+        g.ri = g.rounds.length - 1; finish({ total: tot, correct: okn, wrong: all.filter(k => g.apps[k].includes(false)).map(k => ({ k: 'w', id: k, n: g.apps[k].filter(x => !x).length })), w: {}, p: {} }); g.nres = S.newRun(ui.lang, g.apps); return;
+      }
       g.ri = g.rounds.length - 1; finish({ total, correct: ids.length - bad.length, wrong: bad.map(k => ({ k: 'w', id: k, n: 1 })), w: g.res, p: {} });
     }
     function slotClick(i) { const g = game, st = g.st; if (g.checked) return; st.slots[i] = null; render(); }
@@ -7131,6 +7188,7 @@ window.LifeLangCss = `
 
     /* ---------- события ---------- */
     root.addEventListener('click', ev => {
+      const sp = ev.target.closest('[data-say]'); if (sp) { ev.stopPropagation(); say(sp.dataset.say); return; }
       const t = ev.target.closest('button'); if (!t) return; const a = t.dataset.act;
       if (t.dataset.l && !a) { pairsClick('l', t.dataset.l); return; } if (t.dataset.r) { pairsClick('r', t.dataset.r); return; }
       if (t.dataset.slot != null) { slotClick(+t.dataset.slot); return; } if (t.dataset.pool) { poolClick(t.dataset.pool); return; }
@@ -7139,16 +7197,18 @@ window.LifeLangCss = `
       else if (a === 'tab') { ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
       else if (a === 'reload') S.load();
       else if (a === 'seed') { seedMsg = 'Загрузка…'; render(); S.seed(ui.lang, DATA()[ui.lang], (d, n) => { seedMsg = 'Загрузка: ' + d + ' из ' + n; render(); }).then(r => { seedMsg = ''; render(); }).catch(e => { seedMsg = ''; addMsg = ''; S.note = 'Не удалось загрузить: ' + (e.message || e); render(); }); }
+      else if (a === 'pw') { ui.pw = t.dataset.v === 'new' ? 'new' : 'all'; saveUi(); render(); }
+      else if (a === 'unnew') { const n = D().news.find(x => x.word_id === t.dataset.id); if (n) S.toggleNew(ui.lang, { id: n.word_id, word: n.word, tr: n.tr }, 'pairs'); render(); }
       else if (a === 'start') start(t.dataset.k);
       else if (a === 'leave') { game = null; render(); }
       else if (a === 'check') fillCheck(); else if (a === 'next') fillNext();
       else if (a === 'answer') { const q = game.qs[game.qi], ok = M.gapOk(q, game.st.slots).every(Boolean); examStore(ok, game.st.slots.map(s => q.pool.find(x => x.id === s).t).join(', ')); }
       else if (a === 'more') { dictShow += 100; render(); }
-      else if (a === 'addword') { const v = n => (root.querySelector('[data-f="' + n + '"]') || {}).value; const r = S.addWord(ui.lang, v('nw'), v('ntr'), v('ntopic')); addMsg = r.error || ''; render(); }
+      else if (a === 'addword') { const v = n => (root.querySelector('[data-f="' + n + '"]') || {}).value; const r = S.addWord(ui.lang, v('nw'), v('ntr'), v('ntopic'), v('nts')); addMsg = r.error || ''; render(); }
       else if (a === 'delword') { S.removeWord(t.dataset.id); render(); }
     });
     root.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dq') { dictQ = ev.target.value; dictShow = 100; render(); } });
-    root.addEventListener('change', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dtopic') { dictTopic = ev.target.value; dictShow = 100; render(); } });
+    root.addEventListener('change', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dtopic') { dictTopic = ev.target.value; dictShow = 100; render(); } else if (f === 'say') { ui.say = ev.target.checked; saveUi(); } else if (f === 'wts') { const r = S.setTs(ev.target.dataset.id, ev.target.value); if (r.error) { addMsg = r.error; render(); } } });
     const onKey = ev => {
       if (!alive || !game || game.done || ev.key !== 'Enter' || ev.target.closest('input,select,textarea')) return;
       const b = root.querySelector('[data-act=check]:not(:disabled), [data-act=next], [data-act=answer]:not(:disabled)'); if (b) { ev.preventDefault(); b.click(); }
