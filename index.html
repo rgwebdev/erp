@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D151_M42_S35";</script>
+<script>window.LIFE_BUILD = "D152_M42_S36";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -3600,7 +3600,15 @@ window.LifeDiaryCss += `
     return { tracks, entries, notes, skipped, cfg: st.cfg || null };
   }
 
-  global.LifeTracksModel = { STATUS, KIND, GROUPS, SUMMARY, SUMMARY_SIGN, THR, WD, isDay, dayKey, shiftDay, daysBetween, weekday, round1, fmt, groupOf, parseCell, sumOf, indexEntries, summarize, okThreshold, lastEventDay, daysSince, lastEntryDay, dormantDays, periodStats, legacyRows };
+  /* «Значение = цвет»: ровно 5 пар {v: число или null, c: '#rrggbb'}; v пустое — пара не используется */
+  const CC_N = 5, CC_DEF = ['#fde047', '#86efac', '#7dd3fc', '#f9a8d4', '#fdba74'];
+  function cellColors(a) {
+    a = Array.isArray(a) ? a : []; return Array.from({ length: CC_N }, (_, k) => { const p = a[k] || {}, v = p.v == null || p.v === '' ? null : parseFloat(String(p.v).replace(',', '.')); return { v: isFinite(v) ? v : null, c: /^#[0-9a-f]{6}$/i.test(p.c || '') ? String(p.c).toLowerCase() : CC_DEF[k] }; });
+  }
+  /* цвет клетки по значению s (первая подходящая пара) или null */
+  function colorFor(a, s) { const p = cellColors(a).find(x => x.v != null && Math.abs(x.v - s) < 1e-9); return p ? p.c : null; }
+
+  global.LifeTracksModel = { cellColors, colorFor, CC_N, STATUS, KIND, GROUPS, SUMMARY, SUMMARY_SIGN, THR, WD, isDay, dayKey, shiftDay, daysBetween, weekday, round1, fmt, groupOf, parseCell, sumOf, indexEntries, summarize, okThreshold, lastEventDay, daysSince, lastEntryDay, dormantDays, periodStats, legacyRows };
 })(window);
 
 
@@ -3658,6 +3666,7 @@ window.LifeTracksCss = `
 .tk-btn:disabled{opacity:.45;cursor:default}
 .tk-btn:focus-visible,.tk-in:focus,.tk-sel:focus,.tk-ta:focus{outline:2px solid color-mix(in srgb,var(--ui-main) 45%,transparent);outline-offset:1px}
 .tk-mut{font-size:12px;color:var(--ui-mut)}.tk-warn{color:var(--ui-bad);font-size:13px;margin:4px 0}
+.tk-ccp{display:inline-flex;align-items:center;gap:4px}.tk-clr{width:30px;height:26px;padding:0;border:1px solid var(--ui-line,#ccc);border-radius:6px;background:transparent;cursor:pointer}
 .tk-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0}
 .tk-in,.tk-sel,.tk-ta{border:1px solid var(--ui-line);border-radius:var(--ui-r-s);padding:6px 10px;font:inherit;background:var(--ui-card);color:var(--ui-text);min-width:0}
 .tk-in::placeholder,.tk-ta::placeholder{color:var(--ui-mut)}
@@ -3728,6 +3737,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     S.cfg = Object.assign({ cap: 3, sl: 60, thr: 75 }, core.store.get(CFG_KEY, null) || {});
     S.setCfg = (k, v) => { v = parseInt(v, 10); if (!(v > 0) || v > 365) return false; S.cfg[k] = v; core.store.set(CFG_KEY, S.cfg); changed(); return true; };
     S.hasShark = false; S.hasCycles = false; /* есть ли столбцы tracks.sharkdays… и таблица track_cycles (миграция 0016) */
+    S.hasColors = false; /* есть ли столбец tracks.cell_colors (миграция 0027): цвета клеток по значениям */
     S.hasHidden = false; /* есть ли в базе столбец tracks.hidden (миграция 0015): иначе скрытие хранится только на устройстве */
     const track = id => D.tracks.find(t => t.id === id) || null; S.track = track;
     let idx = null; const reindex = () => { idx = M.indexEntries(D.entries); };
@@ -3735,7 +3745,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     const noteOf = (id, day) => D.notes.find(n => n.track_id === id && n.day === day) || null; S.noteOf = noteOf;
 
     function apply(d) {
-      D.tracks = (d.tracks || []).filter(r => !r.deleted_at); S.hasHidden = D.tracks.some(t => 'hidden' in t); S.hasShark = D.tracks.some(t => 'sharkdays' in t); D.cycles = (d.cycles || []).filter(r => !r.deleted_at); S.hasCycles = d.cycles != null; const live = new Set(D.tracks.map(t => t.id));
+      D.tracks = (d.tracks || []).filter(r => !r.deleted_at); S.hasHidden = D.tracks.some(t => 'hidden' in t); S.hasColors = D.tracks.some(t => 'cell_colors' in t); S.hasShark = D.tracks.some(t => 'sharkdays' in t); D.cycles = (d.cycles || []).filter(r => !r.deleted_at); S.hasCycles = d.cycles != null; const live = new Set(D.tracks.map(t => t.id));
       D.entries = (d.entries || []).filter(r => !r.deleted_at && live.has(r.track_id)); D.notes = (d.notes || []).filter(r => !r.deleted_at && live.has(r.track_id)); reindex();
     }
     const saveCache = () => core.cache.set(CACHE, { tracks: D.tracks, entries: D.entries, notes: D.notes, cycles: S.hasCycles ? D.cycles : null });
@@ -3792,7 +3802,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
       return T;
     }
     const tr = (t, o) => Object.assign({ id: t.id, name: t.name, kind: t.kind, unit: t.unit, status: t.status, created: t.created, started: t.started || null, acked: t.acked || null, need: t.need || '', released: t.released || null,
-      threshold_mode: t.threshold_mode || 'none', threshold_value: t.threshold_value || 0, show_days_since: !!t.show_days_since, baseline_last: t.baseline_last || null, sort_order: t.sort_order || 0, summary_mode: t.summary_mode || 'auto', deleted_at: null }, S.hasHidden ? { hidden: !!t.hidden } : {}, S.hasShark ? { sharkdays: !!t.sharkdays, cycle_len: global.LifeTracksShark.planOf(t), ovulation: t.ovulation || '11-14' } : {}, o || {});
+      threshold_mode: t.threshold_mode || 'none', threshold_value: t.threshold_value || 0, show_days_since: !!t.show_days_since, baseline_last: t.baseline_last || null, sort_order: t.sort_order || 0, summary_mode: t.summary_mode || 'auto', deleted_at: null }, S.hasHidden ? { hidden: !!t.hidden } : {}, S.hasColors ? { cell_colors: M.cellColors(t.cell_colors) } : {}, S.hasShark ? { sharkdays: !!t.sharkdays, cycle_len: global.LifeTracksShark.planOf(t), ovulation: t.ovulation || '11-14' } : {}, o || {});
     const er = (e, o) => Object.assign({ id: e.id, track_id: e.track_id, day: e.day, value: e.value, deleted_at: null }, o || {});
     const nr = (n, o) => Object.assign({ id: n.id, track_id: n.track_id, day: n.day, note: n.note, deleted_at: null }, o || {});
     let seq = 0; const newId = p => p + Date.now().toString(36) + (seq++).toString(36);
@@ -3804,13 +3814,13 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
       const t = tr({ id: 'h' + Date.now(), name, kind, unit: money ? 'тыс. ₸' : String(unit || '').trim().slice(0, 20), status: st, created: now, started: st === 'new' ? now : null, sort_order: nextSort(kind) });
       const T = tx(); T.put('tracks', t); T.log('create', 'track', t.id, (money ? (kind === 'in' ? 'Доход' : 'Расход') : 'Трек') + ' «' + name + '», статус ' + M.STATUS[st]); T.commit(); return { ok: true, id: t.id };
     };
-    const LBL = { name: 'название', need: 'потребность / причина', unit: 'единица', threshold_mode: 'порог: режим', threshold_value: 'порог: значение', show_days_since: 'дни с последнего события', baseline_last: 'базовая дата', summary_mode: 'последний столбец', hidden: 'скрыт/показан в таблице', sharkdays: 'SHARKDAYS (календарь цикла)', cycle_len: 'длина цикла', ovulation: 'овуляция' };
+    const LBL = { name: 'название', need: 'потребность / причина', unit: 'единица', threshold_mode: 'порог: режим', threshold_value: 'порог: значение', show_days_since: 'дни с последнего события', baseline_last: 'базовая дата', summary_mode: 'последний столбец', hidden: 'скрыт/показан в таблице', cell_colors: 'цвета клеток по значениям', sharkdays: 'SHARKDAYS (календарь цикла)', cycle_len: 'длина цикла', ovulation: 'овуляция' };
     S.editTrack = function (id, patch) {
       const t = track(id); if (!t) return { ok: false, msg: 'Трек не найден' }; const T = tx(), next = tr(t); let any = false;
       Object.keys(patch).forEach(k => {
         let v = patch[k]; if (k === 'name') { v = String(v || '').trim(); if (!v) return; } if (k === 'threshold_value') v = parseFloat(String(v).replace(',', '.')) || 0; if (k === 'baseline_last') v = M.isDay(v) ? v : null;
-        if (k === 'need' || k === 'unit') v = String(v || '').trim(); if (k === 'show_days_since' || k === 'hidden' || k === 'sharkdays') v = !!v; if (k === 'cycle_len') { v = Math.round(parseFloat(String(v).replace(',', '.'))); if (!(v >= 10 && v <= 90)) return; } if (k === 'ovulation') { const o = global.LifeTracksShark.parseOv(v); if (!o) return; v = o[0] === o[1] ? String(o[0]) : o[0] + '-' + o[1]; } if (k === 'summary_mode' && !M.SUMMARY[v]) return; if (k === 'threshold_mode' && !M.THR[v]) return;
-        if (!(k in next) || String(next[k] == null ? '' : next[k]) === String(v == null ? '' : v)) return;
+        if (k === 'cell_colors') v = M.cellColors(v); if (k === 'need' || k === 'unit') v = String(v || '').trim(); if (k === 'show_days_since' || k === 'hidden' || k === 'sharkdays') v = !!v; if (k === 'cycle_len') { v = Math.round(parseFloat(String(v).replace(',', '.'))); if (!(v >= 10 && v <= 90)) return; } if (k === 'ovulation') { const o = global.LifeTracksShark.parseOv(v); if (!o) return; v = o[0] === o[1] ? String(o[0]) : o[0] + '-' + o[1]; } if (k === 'summary_mode' && !M.SUMMARY[v]) return; if (k === 'threshold_mode' && !M.THR[v]) return;
+        const sv = x => (x && typeof x === 'object' ? JSON.stringify(x) : String(x == null ? '' : x)); if (!(k in next) || sv(next[k]) === sv(v)) return;
         next[k] = v; any = true; T.log('change', 'track', id, 'Трек «' + t.name + '»: ' + (LBL[k] || k) + (k === 'need' ? ' изменено' : ''));
       });
       if (any) { T.put('tracks', next); T.commit(); } return { ok: true };
@@ -4033,11 +4043,20 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
       (st === 'cur' && !money && since(le || t.created) >= 30 ? `<div class="tk-warn">Записей не было ${since(le || t.created)} дн. Сделать неактивной? <button class="tk-btn sm" data-act="status" data-t="${esc(t.id)}" data-st="off">Да, неактивная</button></div>` : '') +
       (money ? '' : `<div class="tk-row"><input class="tk-in" data-f="tneed" data-t="${esc(t.id)}" style="flex:1;min-width:240px" placeholder="Какая потребность за этим / причина" value="${esc(t.need)}"></div>`) +
       (money ? '' : `<div class="tk-row"><span class="tk-mut">Единица</span><input class="tk-in" data-f="tunit" data-t="${esc(t.id)}" style="width:110px" maxlength="20" value="${esc(t.unit)}"><span class="tk-mut">Порог</span><select class="tk-sel" data-f="tthm" data-t="${esc(t.id)}">${opt(M.THR, t.threshold_mode || 'none')}</select><input class="tk-in" data-f="tthv" data-t="${esc(t.id)}" style="width:80px" inputmode="decimal" value="${esc(String(t.threshold_value || 0).replace('.', ','))}"><span class="tk-mut">зелёная клетка: норма, красная: нет</span></div>`) +
+      (money ? '' : colorsRow(c, t)) +
       `<div class="tk-row"><span class="tk-mut" title="Последний столбец таблицы считается по видимым клеткам этой строки">Последний столбец</span><select class="tk-sel" data-f="tsum" data-t="${esc(t.id)}">${opt(M.SUMMARY, t.summary_mode || 'auto')}</select></div>` +
       (money ? '' : `<div class="tk-row"><label class="tk-mut"><input type="checkbox" data-f="tdsl" data-t="${esc(t.id)}" ${t.show_days_since ? 'checked' : ''}> Показывать дней с последнего события в клетке сегодняшнего дня</label></div>` +
         `<div class="tk-row"><span class="tk-mut" title="Нужна только для событий, которых ещё нет в таблице">Базовая дата (вручную)</span><input class="tk-in" type="date" data-f="tlast" data-t="${esc(t.id)}" value="${esc(t.baseline_last || '')}"><span class="tk-mut">${M.lastEventDay(t, by, today) ? 'с учётом записей: ' + M.lastEventDay(t, by, today) + ', дней назад: ' + M.daysSince(t, by, today) : 'события пока нет'}</span></div>`) +
       (money ? '' : shark(c, t)) +
       `<div class="tk-row">${mvBtns}<button class="tk-btn sm" data-act="deltrack" data-t="${esc(t.id)}">${V.delAsk === t.id ? 'Точно удалить?' : 'Удалить'}</button></div></div>`;
+  }
+
+  /* «Значение = цвет»: до 5 пар, клетка с таким значением красится в этот цвет (сильнее порога и обычной подсветки) */
+  function colorsRow(c, t) {
+    const { S, M, esc } = c; if (!S.hasColors) return `<div class="tk-row"><span class="tk-mut">Цвета по значениям: сначала примените в базе файл 0027_tracks_cell_colors.sql и обновите данные.</span></div>`;
+    const a = M.cellColors(t.cell_colors);
+    return `<div class="tk-row tk-cc"><span class="tk-mut" title="Если значение в клетке равно указанному — клетка красится в выбранный цвет. Пустое значение — пара не используется.">Значение = цвет</span>` +
+      a.map((p, k) => `<span class="tk-ccp"><input class="tk-in" data-f="tcv" data-t="${esc(t.id)}" data-k="${k}" style="width:64px" inputmode="decimal" placeholder="знач." value="${p.v == null ? '' : esc(String(p.v).replace('.', ','))}"><span class="tk-mut">=</span><input type="color" class="tk-clr" data-f="tcc" data-t="${esc(t.id)}" data-k="${k}" value="${esc(p.c)}"></span>`).join('') + '</div>';
   }
 
   /* SHARKDAYS: переключатель, длина цикла, овуляция, история циклов */
@@ -4090,6 +4109,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     else if (f === 'tname') S.editTrack(t, { name: i.value }); else if (f === 'tneed') S.editTrack(t, { need: i.value }); else if (f === 'tunit') S.editTrack(t, { unit: i.value });
     else if (f === 'tthm') S.editTrack(t, { threshold_mode: i.value }); else if (f === 'tthv') S.editTrack(t, { threshold_value: i.value }); else if (f === 'tsum') S.editTrack(t, { summary_mode: i.value });
     else if (f === 'tshk') S.editTrack(t, { sharkdays: i.checked }); else if (f === 'tcyc') { S.editTrack(t, { cycle_len: i.value }); c.render(); } else if (f === 'tov') { S.editTrack(t, { ovulation: i.value }); c.render(); }
+    else if (f === 'tcv' || f === 'tcc') { const a = M.cellColors((S.D.tracks.find(x => x.id === t) || {}).cell_colors), k = +i.dataset.k; if (f === 'tcv') a[k].v = String(i.value).trim() === '' ? null : parseFloat(String(i.value).replace(',', '.')); else a[k].c = i.value; S.editTrack(t, { cell_colors: a }); c.render(); }
     else if (f === 'tdsl') S.editTrack(t, { show_days_since: i.checked }); else if (f === 'tlast') S.editTrack(t, { baseline_last: i.value });
     else if (f === 'cfg') { if (!S.setCfg(i.dataset.k, i.value)) c.render(); }
     else if (f === 'addkind') { add.kind = i.value; c.render(); }
@@ -4210,6 +4230,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
           days.forEach((d, j) => {
             const s = sums[j], has = s != null, cm = S.noteOf(t.id, d), on = V.cell && V.cell.t === t.id && V.cell.d === d; let bg = '';
             if (has) { if (thr) bg = `color-mix(in srgb,${M.okThreshold(thr.threshold_mode, thr.threshold_value, s) ? 'var(--ok)' : 'var(--bad)'} 55%,transparent)`; else if (s > 0) bg = `color-mix(in srgb,${col} ${Math.round(25 + s / (mx || 1) * 65)}%,transparent)`; }
+            if (has && S.hasColors) { const cc = M.colorFor(t.cell_colors, s); if (cc) bg = `color-mix(in srgb,${cc} 80%,transparent)`; }
             const li = shk ? shk(d) : null, sk1 = !!(shk && has && Math.abs(s - 1) < 1e-9);
             if (shk) bg = sk1 ? 'color-mix(in srgb,var(--bad) 85%,transparent)' : (li && li.ovul ? 'color-mix(in srgb,#e8579a 10%,transparent)' : bg);
             const ph = shk ? (li && !has ? ` placeholder="${li.n}"` : '') : (!has && ds != null && offs[j] === 0 ? ` placeholder="${ds}"` : '');
