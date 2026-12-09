@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D154_M42_S37";</script>
+<script>window.LIFE_BUILD = "D155_M42_S38";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2246,7 +2246,7 @@
           o[m.id] = { on: x.on === true, sec: Number.isFinite(sec) ? Math.min(3600, Math.max(1, sec)) : TCFG_DEF.sec, blur: x.blur !== false, trk: x.trk && typeof x.trk.id === 'string' && x.trk.id ? { id: x.trk.id.slice(0, 64), name: String(x.trk.name || '').slice(0, 80) } : null, mode: x.mode === 'visits' ? 'visits' : 'time' }; });
         return o; }
       case 'wallcfg': { const o = {}, src = v && typeof v === 'object' ? v : {};
-        WALL_LANGS.forEach(l => { const x = src[l[0]]; if (!x || typeof x !== 'object') return; o[l[0]] = { mode: ['cycle', 'random'].includes(x.mode) ? x.mode : 'off', bright: Math.min(25, Math.max(5, Math.round(+x.bright) || 15)) }; });
+        Object.keys(src).filter(k => /^[a-z]{2,3}$/.test(k)).forEach(k => { const x = src[k]; if (!x || typeof x !== 'object') return; o[k] = { mode: ['cycle', 'random'].includes(x.mode) ? x.mode : 'off', bright: Math.min(25, Math.max(5, Math.round(+x.bright) || 15)) }; });
         return o; }
       case 'subset': return Array.isArray(v) ? c.of.filter(x => v.includes(x)) : [];
     }
@@ -6774,6 +6774,108 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
     const phrases = (data.phrases || []).map((p, i) => Object.assign({ id: 'p_' + lang + '_' + pad(i), lang, text: p.t, wrong: p.wrong || [], ru: p.ru || '', topic: p.topic || '' }, base)).filter(r => !have.has(r.id));
     return { words, phrases };
   }
+
+  /* ---------- файл языка (импорт): правила для ИИ и разбор ---------- */
+  const IMP = { WORDS: 5000, PHRASES: 2000 };
+  const RULES_MD = `# Правила файла языка для LifeERP (модуль «Языки»)
+
+Ты составляешь файл словаря нового языка для изучающего русскоговорящего. Результат — ОДИН файл JSON в кодировке UTF-8, без комментариев и без текста вокруг (только сам JSON). Имя файла: код языка + .json, например it.json.
+
+## Структура
+{
+  "format": "lifeerp-lang",
+  "version": 1,
+  "lang": { "code": "it", "name": "Итальянский", "speech": "it-IT", "flag": "it" },
+  "words": [
+    { "w": "ciao", "tr": "привет", "topic": "приветствия", "ts": "[ˈtʃa.o]" }
+  ],
+  "phrases": [
+    { "t": "Io {voglio} un caffè.", "wrong": ["vuoi", "vuole", "vogliamo"], "ru": "Я хочу кофе.", "topic": "кафе" }
+  ]
+}
+
+## Поле lang
+- code — код языка, 2–3 маленькие латинские буквы (ISO 639): fr, it, de, es, tr, ja, zh, pl… Обязательно.
+- name — название языка по-русски («Итальянский»). Обязательно для нового языка.
+- speech — код голоса для озвучки в браузере (BCP-47): it-IT, de-DE, es-ES, ja-JP… Желательно.
+- flag — код страны для флага, 2 маленькие буквы (it, de, es, tr, ja, zh…). Необязательно; если нет — будет значок с кодом языка.
+
+## Слова (words)
+- w — слово на изучаемом языке, без перевода и пояснений. Существительные с артиклем, если он есть в языке (le chat, la maison, der Hund). Глаголы в начальной форме. До 80 знаков.
+- tr — перевод на русский, коротко: одно основное значение, при необходимости два через « / ». До 120 знаков. Обязателен для нового слова.
+- topic — тема по-русски, 1–2 слова, маленькими буквами (еда, семья, глаголы, город, время). Одинаковые темы пиши одинаково. До 40 знаков.
+- ts — транскрипция: как читается слово. Международный фонетический алфавит (МФА) в квадратных скобках: [ʃa]. До 80 знаков. Если не уверен — оставь "" (пустая строка), не выдумывай.
+- Слова не повторяются (без учёта регистра). Только полезная повседневная лексика, от простого к сложному. Обычный объём: 500–600 слов, не больше 5000.
+- Для уже существующего языка (например, чтобы добавить транскрипцию) можно дать только w и ts: слова найдутся по w, а их транскрипция обновится. Остальное у существующих слов не меняется.
+
+## Предложения (phrases) — для игры «Впиши слово»
+- t — предложение на изучаемом языке. Пропускаемые слова взяты в фигурные скобки: Io {voglio} un caffè. Скобок — от 1 до 3; в скобках одно слово (или короткая устойчивая форма).
+- wrong — 2–4 неверных варианта (слова, которые похожи по смыслу или форме, но в этом предложении не подходят). Они не должны совпадать со словом в скобках и между собой. Массив строк.
+- ru — перевод всего предложения на русский (без скобок).
+- topic — тема (как у слов), необязательно.
+- Предложения простые, повседневные, грамматически правильные. Обычный объём: 150–200, не больше 2000.
+
+## Требования к файлу
+- Корректный JSON: двойные кавычки, запятые между элементами, нет запятой после последнего элемента.
+- Не используй поля, которых нет в этом описании. Не добавляй комментарии.
+- В конце сам проверь: нет ли повторов слов, у каждого предложения есть {скобки} и ru, у каждого нового слова есть tr.
+`;
+  const h36 = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+  const strOf = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  /* разбор файла языка: ошибки (err) блокируют импорт, предупреждения (warn) — нет; битые строки пропускаются */
+  function parseLangFile(o) {
+    const err = [], warn = [], res = { err, warn, lang: null, words: [], phrases: [], skipped: 0 };
+    if (!o || typeof o !== 'object' || Array.isArray(o)) { err.push('Файл должен быть JSON-объектом { … }.'); return res; }
+    if (o.format !== 'lifeerp-lang') err.push('В файле нет "format": "lifeerp-lang".'); if (o.version !== 1) err.push('Поддерживается только "version": 1.');
+    const l = o.lang && typeof o.lang === 'object' ? o.lang : {}, code = strOf(l.code, 8).toLowerCase();
+    if (!/^[a-z]{2,3}$/.test(code)) err.push('lang.code: нужен код языка из 2–3 латинских букв (например it).');
+    let speech = strOf(l.speech, 20); if (speech && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(speech)) { warn.push('lang.speech «' + speech + '» не похож на код голоса (it-IT): озвучка будет по коду языка.'); speech = ''; }
+    let flag = strOf(l.flag, 4).toLowerCase(); if (flag && !/^[a-z]{2}$/.test(flag)) { warn.push('lang.flag должен быть кодом страны из 2 букв: флаг не используется.'); flag = ''; }
+    res.lang = { code, name: strOf(l.name, 40), speech, flag };
+    const W = o.words == null ? [] : o.words, P = o.phrases == null ? [] : o.phrases;
+    if (!Array.isArray(W)) err.push('"words" должно быть списком [ … ].'); if (!Array.isArray(P)) err.push('"phrases" должно быть списком [ … ].');
+    if (err.length) return res;
+    if (W.length > IMP.WORDS) err.push('Слов больше ' + IMP.WORDS + ': разбейте файл.'); if (P.length > IMP.PHRASES) err.push('Предложений больше ' + IMP.PHRASES + ': разбейте файл.');
+    if (!W.length && !P.length) err.push('В файле нет ни слов, ни предложений.');
+    if (err.length) return res;
+    const seen = new Set(); let dup = 0, bad = 0;
+    W.forEach((x, i) => {
+      const it = Array.isArray(x) ? { w: x[0], tr: x[1], topic: x[2], ts: x[3] } : x, w = it && typeof it === 'object' ? strOf(it.w, 80) : '';
+      if (!w) { bad++; if (bad <= 5) warn.push('Слово №' + (i + 1) + ': нет поля "w" — пропущено.'); return; }
+      const k = norm(w); if (seen.has(k)) { dup++; return; } seen.add(k);
+      res.words.push({ w, tr: strOf(it.tr, 120), topic: strOf(it.topic, 40), ts: strOf(it.ts, 80) });
+    });
+    if (bad > 5) warn.push('Ещё слов без поля "w": ' + (bad - 5) + '.'); if (dup) warn.push('Повторов слов в файле: ' + dup + ' (оставлено первое).');
+    res.skipped += bad + dup; const seenP = new Set(); let pb = 0;
+    P.forEach((x, i) => {
+      const it = x && typeof x === 'object' && !Array.isArray(x) ? x : {}, t = strOf(it.t, 300), gaps = t ? parsePhrase(t).gaps : [];
+      if (!t || !gaps.length) { pb++; if (pb <= 5) warn.push('Предложение №' + (i + 1) + ': нет текста или нет слова в {скобках} — пропущено.'); return; }
+      const key = norm(plain(t)); if (seenP.has(key)) { pb++; return; } seenP.add(key);
+      const wrong = (Array.isArray(it.wrong) ? it.wrong : []).map(v => strOf(v, 40)).filter(Boolean).slice(0, 6);
+      res.phrases.push({ t, wrong, ru: strOf(it.ru, 300), topic: strOf(it.topic, 40) });
+    });
+    if (pb > 5) warn.push('Ещё предложений пропущено: ' + (pb - 5) + '.'); res.skipped += pb;
+    return res;
+  }
+  /* что произойдёт при импорте. have = { builtin: [коды встроенных], custom: [{id,name}], words: [слова языка], phrases: [предложения языка], hasTs, langOk } */
+  function planImport(p, have, nowIso) {
+    const code = p.lang.code, errs = [], known = have.builtin.includes(code) || have.custom.some(c => c.id === code), taken = new Set(have.words.concat(have.phrases).map(x => x.id));
+    if (!known && !p.lang.name) errs.push('Новый язык: заполните lang.name (название по-русски).');
+    if (!known && !have.langOk) errs.push('Чтобы добавить новый язык, сначала выполните SQL 0029_lang_custom.sql в Supabase и обновите страницу.');
+    const anyTs = p.words.some(w => w.ts); if (anyTs && !have.hasTs) errs.push('В файле есть транскрипции: сначала выполните SQL 0028_lang_ts_newgame.sql в Supabase и обновите страницу.');
+    const byW = new Map(have.words.map(w => [norm(w.word), w])), byP = new Set(have.phrases.map(x => norm(plain(x.text))));
+    const base = { src: 'base', ok: 0, bad: 0, streak: 0, last_at: null, created_at: nowIso, updated_at: nowIso, deleted_at: null };
+    const uid = pre => { let n = 0, id; do { id = pre + (n ? '_' + n : ''); n++; } while (taken.has(id)); taken.add(id); return id; };
+    const addW = [], updW = [], addP = []; let same = 0, noTr = 0;
+    p.words.forEach(w => {
+      const ex = byW.get(norm(w.w));
+      if (ex) { if (w.ts && w.ts !== (ex.ts || '')) updW.push(Object.assign({}, ex, { ts: w.ts, updated_at: nowIso })); else same++; return; }
+      if (!w.tr) { noTr++; return; }
+      addW.push(Object.assign({ id: uid('w_' + code + '_i' + h36(norm(w.w))), lang: code, word: w.w, tr: w.tr, topic: w.topic, note: '' }, have.hasTs ? { ts: w.ts } : {}, base));
+    });
+    p.phrases.forEach(x => { if (byP.has(norm(plain(x.t)))) { same++; return; } addP.push(Object.assign({ id: uid('p_' + code + '_i' + h36(norm(plain(x.t)))), lang: code, text: x.t, wrong: x.wrong, ru: x.ru, topic: x.topic }, base)); });
+    return { code, known, errs, addW, updW, addP, same, noTr, lang: p.lang };
+  }
   const DBL_MS = 350;   /* окно двойного клика, мс */
   /* обои под карточками «Пар»: режим смены (off — не менять, cycle — по кругу, random — случайно), яркость 5–25 %, до 10 штук на язык */
   const WALL_MAX = 10, WALL_MIN_B = 5, WALL_MAX_B = 25;
@@ -6792,7 +6894,7 @@ window.LifeLangData.kk = {"words":[["сәлем","привет","приветс�
   }
   /* язык озвучки браузером (speechSynthesis) */
   const SPEECH = { fr: 'fr-FR', en: 'en-US', kk: 'kk-KZ', it: 'it-IT', de: 'de-DE', es: 'es-ES', tr: 'tr-TR', zh: 'zh-CN', ja: 'ja-JP' };
-  global.LifeLangModel = { NEW_GOAL, newRun, SPEECH, DBL_MS, WALL_MAX, WALL_MIN_B, WALL_MAX_B, wallBright, pickWall, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
+  global.LifeLangModel = { RULES_MD, parseLangFile, planImport, NEW_GOAL, newRun, SPEECH, DBL_MS, WALL_MAX, WALL_MIN_B, WALL_MAX_B, wallBright, pickWall, newRow, LANGS, PASS, PAIRS_N, PAIRS_ROUNDS, FILL_N, EXAM_WORDS, EXAM_PHRASES, norm, plain, parsePhrase, shuffle, weight, pick, pairsSession, choiceQuestion, fillQuestion, gapOk, applyAnswer, examSet, summary, seedRows, accOf };
 })(window);
 
 </script>
@@ -6825,6 +6927,7 @@ window.LifeLangCss = `
 .lg-tbl{width:100%;border-collapse:collapse;font-size:13px}.lg-tbl td,.lg-tbl th{padding:4px 8px;border-top:1px solid var(--line);text-align:left}.lg-tbl th{font-weight:600;opacity:.75;border-top:0}
 .lg-bar{display:inline-block;height:10px;border-radius:5px;background:var(--ui-main,#404040);vertical-align:middle}.lg-bar.bad{background:#d0586f}.lg-bar.good{background:#4a9a5c}
 .lg-in{border:1px solid var(--ui-line,#c9c9c9);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff)}
+.lg-fc{display:inline-flex;align-items:center;justify-content:center;width:24px;height:16px;font-size:9px;font-weight:700;background:#cfd4da;color:#333;border-radius:2px;text-transform:uppercase}.lg-add{border-style:dashed}.lg-file{cursor:pointer;display:inline-flex;align-items:center}
 .lg-ts{font-size:.78em;opacity:.65;font-weight:400}.lg-sp{display:inline-flex;vertical-align:middle;margin-left:8px;cursor:pointer;opacity:.55;padding:2px;border-radius:4px}.lg-sp:hover{opacity:1;background:rgba(127,127,127,.18)}.lg-tsi{width:150px;flex:none}.lg-badge{background:#fde047;color:#111;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}.lg-say{margin-left:auto;display:inline-flex;gap:6px;align-items:center}
 .lg-w{display:flex;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding:5px 2px}.lg-w:first-child{border-top:0}.lg-w b{min-width:180px}.lg-w span.t{flex:1}.lg-w .s{font-size:12px;opacity:.65;white-space:nowrap}
 .lg-res{font-size:34px;font-weight:700}.lg-empty{padding:24px;text-align:center;opacity:.75}
@@ -6847,7 +6950,7 @@ window.LifeLangCss = `
   const WCACHE = {};   /* адреса уже загруженных обоев: живут, пока открыта страница */
   const M = global.LifeLangModel, MOD = 'lang';
   function create(core) {
-    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, hasTs: false, newV2: false, walls: [], wallOk: true, wallCfg: {}, state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { words: [], phrases: [], sessions: [], news: [], newOk: true, hasTs: false, newV2: false, langs: [], langOk: false, walls: [], wallOk: true, wallCfg: {}, state: 'loading', note: '', hasTable: true, onChange: null };
     const changed = () => { if (S.onChange) S.onChange(); };
     const strip = r => { const o = Object.assign({}, r); delete o.user_id; delete o.updated_by; return o; };
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
@@ -6862,6 +6965,9 @@ window.LifeLangCss = `
         const probe = (t, cols) => core.select(t, { filters: ['id=eq.__probe__'], columns: cols }).then(() => true, () => false);
         S.hasTs = S.words.some(x => 'ts' in x) || await probe('lang_words', 'id,ts');
         /* «новые слова» (SQL 0024) читаются отдельно: если их ещё нет, остальной модуль работает как раньше */
+        /* свои языки из файла (SQL 0029) */
+        try { S.langs = (await core.select('lang_langs', { filters: live })).sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at))); S.langOk = true; }
+        catch (e) { S.langs = []; S.langOk = false; }
         /* обои (SQL 0025): список без самих картинок, режим смены и яркость — из настройки modules.lang.wall */
         try { S.walls = await core.select('lang_wallpapers', { filters: live, columns: 'id,lang,name,sort,created_at' }); S.wallOk = true; }
         catch (e) { if (e.status === 404 || /lang_wallpapers|PGRST205|relation/i.test(String(e.message || ''))) { S.wallOk = false; S.walls = []; } }
@@ -6927,6 +7033,25 @@ window.LifeLangCss = `
       S.words[i] = Object.assign({}, S.words[i], { ts, updated_at: core.now() });
       core.commit({ writes: [{ table: 'lang_words', rows: [strip(S.words[i])] }], journal: [{ op: 'change', module: MOD, entity_kind: 'word', entity_id: id, summary: 'Языки (' + S.words[i].lang + '): транскрипция слова «' + S.words[i].word + '»' }] }); return { ok: true };
     };
+    /* импорт файла языка (план — M.planImport): язык, обновлённые слова (транскрипция), новые слова и предложения; порциями по 150 строк */
+    S.importLang = async function (plan, progress) {
+      const now = core.now(), code = plan.code, tasks = [], batch = 150;
+      if (!plan.known) { tasks.push({ table: 'lang_langs', rows: [{ id: code, name: plan.lang.name, speech: plan.lang.speech || '', flag: plan.lang.flag || '', sort: S.langs.length, created_at: now, updated_at: now, deleted_at: null }] }); }
+      const chunk = (table, rows) => { for (let i = 0; i < rows.length; i += batch) tasks.push({ table, rows: rows.slice(i, i + batch).map(strip) }); };
+      chunk('lang_words', plan.updW); chunk('lang_words', plan.addW); chunk('lang_phrases', plan.addP);
+      let done = 0; for (const t of tasks) { core.commit({ writes: [t] }); done++; if (progress) progress(done, tasks.length); }
+      core.commit({ writes: [], journal: [{ op: 'create', module: MOD, entity_kind: 'import', entity_id: code, summary: 'Языки (' + code + '): импорт файла — новых слов ' + plan.addW.length + ', транскрипций обновлено ' + plan.updW.length + ', предложений ' + plan.addP.length + (plan.known ? '' : ', добавлен язык «' + plan.lang.name + '»') }] });
+      if (!plan.known) S.langs = S.langs.concat([Object.assign({ user_id: core.me() }, tasks[0].rows[0])]);
+      const upd = new Map(plan.updW.map(r => [r.id, r])); S.words = S.words.map(w => upd.get(w.id) || w).concat(plan.addW); S.phrases = S.phrases.concat(plan.addP);
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      changed(); return { words: plan.addW.length, ts: plan.updW.length, phrases: plan.addP.length };
+    };
+    /* убрать добавленный из файла язык из списка (слова остаются; повторный импорт вернёт язык) */
+    S.hideLang = function (code) {
+      const i = S.langs.findIndex(l => l.id === code); if (i < 0) return { ok: false }; const l = S.langs[i], now = core.now(); S.langs.splice(i, 1);
+      core.commit({ writes: [{ table: 'lang_langs', rows: [Object.assign(strip(l), { deleted_at: now, updated_at: now })] }], journal: [{ op: 'delete', module: MOD, entity_kind: 'lang', entity_id: code, summary: 'Языки: язык «' + l.name + '» убран из списка' }] });
+      changed(); return { ok: true };
+    };
     S.removeWord = function (id) {
       const i = S.words.findIndex(x => x.id === id); if (i < 0) return; const w = S.words[i], now = core.now(); S.words.splice(i, 1);
       core.commit({ writes: [{ table: 'lang_words', rows: [Object.assign(strip(w), { deleted_at: now, updated_at: now })] }], journal: [{ op: 'delete', module: MOD, entity_kind: 'word', entity_id: id, summary: 'Языки (' + w.lang + '): удалено слово «' + w.word + '»' }] }); changed();
@@ -6983,9 +7108,10 @@ window.LifeLangCss = `
     const root = document.createElement('div'); root.className = 'lg-app'; el.appendChild(root);
     const u0 = core.store.get(UIK, null) || {}, ui = { lang: u0.lang || 'fr', tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'pairs', wi: u0.wi || {}, pw: u0.pw === 'new' ? 'new' : 'all', say: !!u0.say };
     const saveUi = () => core.store.set(UIK, ui);
-    let sayMsg = '', alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
+    let imp = null, sayMsg = '', alive = true, lastClk = null, pend = null, game = null, seedMsg = '', dictQ = '', dictTopic = '', dictShow = 100, addMsg = '', timers = [];
     const later = (f, ms) => { const t = setTimeout(() => { if (alive) f(); }, ms); timers.push(t); };
-    const langs = () => M.LANGS.filter(l => !l.soon || DATA()[l.code]);
+    const langs = () => { const base = M.LANGS.filter(l => !l.soon || DATA()[l.code]); return base.concat(S.langs.filter(c => !base.some(b => b.code === c.id)).map(c => ({ code: c.id, name: c.name, custom: true }))); };
+    const speechOf = code => { const cl = S.langs.find(l => l.id === code); return cl && cl.speech ? cl.speech : (M.SPEECH[code] || code); };
     /* флаги рисуем сами (SVG): эмодзи-флаги в Windows показываются буквами */
     const star = (cx, cy, r, f) => '<polygon fill="' + f + '" points="' + Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.4 : r; return (cx + q * Math.cos(a)).toFixed(2) + ',' + (cy + q * Math.sin(a)).toFixed(2); }).join(' ') + '"/>';
     const FLAG = {
@@ -6998,9 +7124,11 @@ window.LifeLangCss = `
       zh: '<rect width="30" height="20" fill="#DE2910"/>' + star(5, 5, 3, '#FFDE00') + star(10, 2, 1, '#FFDE00') + star(12, 4.5, 1, '#FFDE00') + star(12, 8, 1, '#FFDE00') + star(10, 10.5, 1, '#FFDE00'),
       kk: '<rect width="30" height="20" fill="#00AFCA"/><circle cx="15" cy="8" r="3" fill="#FEC50C"/>' + Array.from({ length: 16 }, (_, i) => { const a = i * Math.PI / 8; return '<line x1="' + (15 + 4 * Math.cos(a)).toFixed(2) + '" y1="' + (8 + 4 * Math.sin(a)).toFixed(2) + '" x2="' + (15 + 5.6 * Math.cos(a)).toFixed(2) + '" y2="' + (8 + 5.6 * Math.sin(a)).toFixed(2) + '" stroke="#FEC50C" stroke-width=".7"/>'; }).join('') + '<path d="M7 14.2Q15 11 23 14.2Q15 17.8 7 14.2Z" fill="#FEC50C"/><rect x="1.2" width="1.4" height="20" fill="#FEC50C"/>'
     };
-    const flag = code => code === 'en'
+    const flag0 = code => code === 'en'
       ? '<svg class="lg-flag" viewBox="0 0 60 40" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><clipPath id="lg-uk"><path d="M30,20h30v20zv20h-30zh-30v-20zv-20h30z"/></clipPath><rect width="60" height="40" fill="#012169"/><path d="M0,0L60,40M60,0L0,40" stroke="#fff" stroke-width="7"/><path d="M0,0L60,40M60,0L0,40" clip-path="url(#lg-uk)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v40M0,20h60" stroke="#fff" stroke-width="12"/><path d="M30,0v40M0,20h60" stroke="#C8102E" stroke-width="7"/></svg>'
       : FLAG[code] ? '<svg class="lg-flag" viewBox="0 0 30 20" aria-hidden="true">' + FLAG[code] + '</svg>' : '';
+    /* язык из файла: флаг по коду страны из файла, иначе значок с кодом языка */
+    const flag = c0 => { const cl = S.langs.find(l => l.id === c0), c = FLAG[c0] || c0 === 'en' ? c0 : (cl && cl.flag && (FLAG[cl.flag] || cl.flag === 'en') ? cl.flag : ''); return c ? flag0(c) : '<span class="lg-flag lg-fc">' + esc(c0) + '</span>'; };
     const D = () => S.of(ui.lang);
 
     /* ---------- экраны ---------- */
@@ -7010,11 +7138,42 @@ window.LifeLangCss = `
     function say(text) {
       sayMsg = ''; const ss = window.speechSynthesis;
       if (!ss || typeof SpeechSynthesisUtterance === 'undefined') { sayMsg = 'Этот браузер не умеет озвучивать слова.'; render(); return; }
-      const lang = M.SPEECH[ui.lang] || ui.lang, vs = ss.getVoices(), v = vs.find(x => x.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) || vs.find(x => x.lang.toLowerCase().indexOf(lang.slice(0, 2)) === 0);
+      const lang = speechOf(ui.lang), vs = ss.getVoices(), v = vs.find(x => x.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) || vs.find(x => x.lang.toLowerCase().indexOf(lang.slice(0, 2)) === 0);
       if (vs.length && !v) { sayMsg = 'В вашей системе нет голоса для этого языка (' + lang + '). Голос можно добавить в настройках Windows/браузера: «Язык и речь».'; render(); return; }
       try { ss.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = lang; if (v) u.voice = v; u.rate = 0.9; ss.speak(u); } catch (e) { sayMsg = 'Не удалось озвучить.'; render(); }
     }
     const newPool = d => d.news.map(n => { const w = d.words.find(x => x.id === n.word_id); return w ? Object.assign({}, w, { ts: w.ts || n.ts || '' }) : { id: n.word_id, word: n.word, tr: n.tr, topic: n.topic || '', ts: n.ts || '', ok: 0, bad: 0, streak: 0 }; });
+    /* ---------- язык из файла ---------- */
+    function impHtml() {
+      const m = imp, p = m.plan, pr = m.parsed; let h = `<div class="lg-card"><h2>Язык из файла</h2><div class="lg-mut">Файл создаёт ИИ по правилам: скачайте правила, отдайте их ИИ вместе с пожеланием («сделай файл итальянского, 500 слов, с транскрипцией»), полученный .json загрузите сюда. Тот же файл может дополнить существующий язык — например, добавить транскрипцию словам.</div>
+        <div class="lg-row"><button class="lg-btn" data-act="rules">Скачать правила для ИИ</button><label class="lg-btn primary lg-file">Выбрать файл языка (.json)<input type="file" accept=".json,application/json" data-f="impfile" hidden></label><button class="lg-btn" data-act="impclose">Закрыть</button></div>`;
+      if (m.msg) h += `<div class="${m.bad ? 'lg-warn' : 'lg-fb good'}">${esc(m.msg)}</div>`;
+      if (pr && !m.done) {
+        const errs = pr.err.concat(p ? p.errs : []);
+        h += `<div class="lg-st" style="margin-top:10px"><b>Файл «${esc(m.name || '')}»</b>`;
+        if (p) h += `<div>Язык: <b>${esc(p.lang.name || p.code)}</b> (${esc(p.code)}${p.known ? '' : ', новый'}). Новых слов: <b>${p.addW.length}</b>, транскрипций обновится: <b>${p.updW.length}</b>, новых предложений: <b>${p.addP.length}</b>, уже есть и не меняется: ${p.same}${p.noTr ? ', новых слов без перевода пропущено: ' + p.noTr : ''}.</div>`;
+        h += errs.map(x => `<div class="lg-warn">${esc(x)}</div>`).join('') + pr.warn.map(x => `<div class="lg-mut">⚠ ${esc(x)}</div>`).join('');
+        const any = p && (p.addW.length || p.updW.length || p.addP.length);
+        h += `<div class="lg-row">${!errs.length && any ? `<button class="lg-btn primary" data-act="impgo" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Загрузка…' : 'Импортировать'}</button>` : (!errs.length ? '<span class="lg-mut">Нечего добавлять: всё уже есть.</span>' : '')}</div></div>`;
+      }
+      if (m.done) h += `<div class="lg-row"><button class="lg-btn primary" data-act="impopen">Открыть язык</button></div>`;
+      return h + '</div>';
+    }
+    function impFile(file) {
+      imp = { name: file.name, msg: '', bad: false }; render();
+      file.text().then(txt => {
+        let o; try { o = JSON.parse(txt.replace(/^\uFEFF/, '')); } catch (e) { imp.msg = 'Файл не читается как JSON: ' + (e.message || e) + '. Проверьте запятые и кавычки или попросите ИИ исправить.'; imp.bad = true; render(); return; }
+        imp.parsed = M.parseLangFile(o);
+        if (!imp.parsed.err.length) { const code = imp.parsed.lang.code; imp.plan = M.planImport(imp.parsed, { builtin: M.LANGS.filter(l => !l.soon).map(l => l.code), custom: S.langs.map(l => ({ id: l.id, name: l.name })), words: S.words.filter(x => x.lang === code), phrases: S.phrases.filter(x => x.lang === code), hasTs: S.hasTs, langOk: S.langOk }, core.now()); }
+        render();
+      }).catch(e => { imp.msg = 'Не удалось прочитать файл: ' + (e.message || e); imp.bad = true; render(); });
+    }
+    function impGo() {
+      const m = imp, p = m.plan; if (!p || m.busy) return; m.busy = true; m.msg = ''; render();
+      S.importLang(p, (d, n) => { m.msg = 'Загрузка: ' + d + ' из ' + n; render(); }).then(r => { m.busy = false; m.done = true; m.code = p.code; m.msg = 'Готово: новых слов ' + r.words + ', транскрипций ' + r.ts + ', предложений ' + r.phrases + '.'; render(); })
+        .catch(e => { m.busy = false; m.bad = true; m.msg = 'Не удалось импортировать: ' + (e.message || e); render(); });
+    }
+    function rulesDownload() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([M.RULES_MD], { type: 'text/markdown;charset=utf-8' })); a.download = 'LifeERP-pravila-faila-yazyka.md'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }
     function seedHtml() {
       const d = DATA()[ui.lang];
       if (!d) return '<div class="lg-card lg-empty">Словарь для этого языка ещё не подготовлен.</div>';
@@ -7088,20 +7247,21 @@ window.LifeLangCss = `
       const list = d.words.filter(w => (!dictTopic || w.topic === dictTopic) && (!q || M.norm(w.word).includes(q) || M.norm(w.tr).includes(q))).sort((a, b) => a.word.localeCompare(b.word, ui.lang === 'kk' ? 'kk' : ui.lang));
       const rows = list.slice(0, dictShow).map(w => `<div class="lg-w"><b>${esc(w.word)}${spk(w.word)}</b><span class="t">${esc(w.tr)}</span>${S.hasTs ? `<input class="lg-in lg-tsi" data-f="wts" data-id="${esc(w.id)}" placeholder="транскрипция" maxlength="80" value="${esc(w.ts || '')}">` : ''}<span class="s">${esc(w.topic)} · <span class="lg-ok">${w.ok}</span>/<span class="lg-warn">${w.bad}</span></span>${w.src === 'own' ? `<button class="lg-btn sm" data-act="delword" data-id="${esc(w.id)}" title="Удалить своё слово">×</button>` : ''}</div>`).join('');
       const nwc = S.newOk && d.news.length ? `<div class="lg-card"><h2>Новые слова (${d.news.length})</h2><div class="lg-mut">Отмечены двойным кликом. Играть по ним: «Пары» → «Новые слова». После ${M.NEW_GOAL} верных подряд слово убирается.</div>${d.news.map(n => `<div class="lg-w"><b>${esc(n.word)}${spk(n.word)}</b><span class="t">${esc(n.tr)}</span><span class="s">${S.newV2 ? (n.streak || 0) + ' из ' + M.NEW_GOAL + ' подряд' : ''}</span><button class="lg-btn sm" data-act="unnew" data-id="${esc(n.word_id)}" title="Убрать из новых">×</button></div>`).join('')}</div>` : '';
-      return `${sayMsg ? `<div class="lg-card lg-warn">${esc(sayMsg)}</div>` : ''}${nwc}<div class="lg-card"><h2>Добавить своё слово</h2><div class="lg-row"><input class="lg-in" data-f="nw" placeholder="Слово" maxlength="80"><input class="lg-in" data-f="ntr" placeholder="Перевод" maxlength="120"><input class="lg-in" data-f="ntopic" list="lg-topics" placeholder="Тема" maxlength="40"><datalist id="lg-topics">${topics.map(t => `<option value="${esc(t)}">`).join('')}</datalist>${S.hasTs ? '<input class="lg-in" data-f="nts" placeholder="Транскрипция" maxlength="80">' : ''}<button class="lg-btn" data-act="addword">Добавить</button></div>${addMsg ? `<div class="lg-warn">${esc(addMsg)}</div>` : ''}</div>
+      return `${sayMsg ? `<div class="lg-card lg-warn">${esc(sayMsg)}</div>` : ''}${nwc}<div class="lg-card"><h2>Добавить своё слово</h2><div class="lg-row"><input class="lg-in" data-f="nw" placeholder="Слово" maxlength="80"><input class="lg-in" data-f="ntr" placeholder="Перевод" maxlength="120"><input class="lg-in" data-f="ntopic" list="lg-topics" placeholder="Тема" maxlength="40"><datalist id="lg-topics">${topics.map(t => `<option value="${esc(t)}">`).join('')}</datalist>${S.hasTs ? '<input class="lg-in" data-f="nts" placeholder="Транскрипция" maxlength="80">' : ''}<button class="lg-btn" data-act="addword">Добавить</button></div>${addMsg ? `<div class="lg-warn">${esc(addMsg)}</div>` : ''}<div class="lg-row"><button class="lg-btn" data-act="imp">Дополнить из файла (слова, транскрипция)</button>${S.langs.some(l => l.id === ui.lang) ? '<button class="lg-btn" data-act="hidelang">Убрать язык из списка</button>' : ''}</div></div>
         <div class="lg-card"><div class="lg-row"><input class="lg-in" data-f="dq" placeholder="Поиск по слову или переводу" value="${esc(dictQ)}"><select class="lg-in" data-f="dtopic"><option value="">Все темы</option>${topics.map(t => `<option ${t === dictTopic ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><span class="lg-mut">Найдено: ${list.length}</span></div>${rows || '<div class="lg-mut">Ничего не найдено.</div>'}${list.length > dictShow ? `<div class="lg-row"><button class="lg-btn" data-act="more">Показать ещё</button></div>` : ''}</div>`;
     }
 
     function render() {
       if (!alive) return; const fo = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement : null, fk = fo && fo.dataset.f, pos = fo && fo.selectionStart;
-      const ls = langs(); let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn lg-lb ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${flag(l.code)}<span>${l.name}</span></button>`).join('')}</div>`;
+      const ls = langs(); if (ls.length && !ls.some(l => l.code === ui.lang)) ui.lang = ls[0].code; let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn lg-lb ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${flag(l.code)}<span>${esc(l.name)}</span></button>`).join('')}<button class="lg-btn lg-add" data-act="imp" title="Добавить язык или дополнить словарь из файла">+ Файл языка</button></div>`;
       h += `<div class="lg-tabs">${TABS.map(t => `<button class="lg-tab ${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}<span class="sh-stm lg-tm" data-sys-slot hidden></span></div>`;   /* сюда системный таймер модуля (Настройки → Таймеры) кладёт «⏱ м:сс»: серый до порога, голубой после */
       if (S.state === 'loading') h += '<div class="lg-empty">Загрузка…</div>';
       else if (S.state === 'error') h += `<div class="lg-card lg-empty">${esc(S.note)} <button class="lg-btn" data-act="reload">Повторить</button></div>`;
       else if (!S.hasTable) h += `<div class="lg-card lg-empty">${esc(S.note)}</div>`;
       else {
         const d = D();
-        if (!d.words.length && !d.phrases.length) h += seedHtml();
+        if (imp) h += impHtml();
+        else if (!d.words.length && !d.phrases.length) h += DATA()[ui.lang] ? seedHtml() : '<div class="lg-card lg-empty">В этом языке пока нет слов. <button class="lg-btn primary" data-act="imp">Добавить из файла</button></div>';
         else if (game && game.tab === ui.tab) h += game.done ? resultHtml() : (game.mode === 'pairs' ? pairsHtml() : game.mode === 'fill' ? fillHtml() : examHtml());
         else if (ui.tab === 'stats') h += statsHtml(); else if (ui.tab === 'dict') h += dictHtml(); else h += introHtml(ui.tab);
       }
@@ -7193,8 +7353,14 @@ window.LifeLangCss = `
       if (t.dataset.l && !a) { pairsClick('l', t.dataset.l); return; } if (t.dataset.r) { pairsClick('r', t.dataset.r); return; }
       if (t.dataset.slot != null) { slotClick(+t.dataset.slot); return; } if (t.dataset.pool) { poolClick(t.dataset.pool); return; }
       if (t.dataset.opt != null) { const q = game.qs[game.qi], o = q.opts[+t.dataset.opt]; examStore(!!o.right, o.t); return; }
-      if (a === 'lang') { ui.lang = t.dataset.l; sayMsg = ''; game = null; dictQ = ''; dictTopic = ''; dictShow = 100; saveUi(); render(); }
-      else if (a === 'tab') { sayMsg = ''; ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
+      if (a === 'imp') { imp = {}; render(); }
+      else if (a === 'impclose') { imp = null; render(); }
+      else if (a === 'rules') rulesDownload();
+      else if (a === 'impgo') impGo();
+      else if (a === 'impopen') { ui.lang = imp.code || ui.lang; imp = null; game = null; saveUi(); render(); }
+      else if (a === 'hidelang') { if (window.confirm('Убрать язык из списка? Слова останутся, повторный импорт файла вернёт язык.')) { S.hideLang(ui.lang); game = null; render(); } }
+      else if (a === 'lang') { imp = null; ui.lang = t.dataset.l; sayMsg = ''; game = null; dictQ = ''; dictTopic = ''; dictShow = 100; saveUi(); render(); }
+      else if (a === 'tab') { imp = null; sayMsg = ''; ui.tab = t.dataset.t; if (game && !game.done && game.tab !== ui.tab) game = null; saveUi(); render(); }
       else if (a === 'reload') S.load();
       else if (a === 'seed') { seedMsg = 'Загрузка…'; render(); S.seed(ui.lang, DATA()[ui.lang], (d, n) => { seedMsg = 'Загрузка: ' + d + ' из ' + n; render(); }).then(r => { seedMsg = ''; render(); }).catch(e => { seedMsg = ''; addMsg = ''; S.note = 'Не удалось загрузить: ' + (e.message || e); render(); }); }
       else if (a === 'pw') { ui.pw = t.dataset.v === 'new' ? 'new' : 'all'; saveUi(); render(); }
@@ -7208,7 +7374,7 @@ window.LifeLangCss = `
       else if (a === 'delword') { S.removeWord(t.dataset.id); render(); }
     });
     root.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dq') { dictQ = ev.target.value; dictShow = 100; render(); } });
-    root.addEventListener('change', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dtopic') { dictTopic = ev.target.value; dictShow = 100; render(); } else if (f === 'say') { ui.say = ev.target.checked; saveUi(); } else if (f === 'wts') { const r = S.setTs(ev.target.dataset.id, ev.target.value); if (r.error) { addMsg = r.error; render(); } } });
+    root.addEventListener('change', ev => { const f = ev.target.dataset && ev.target.dataset.f; if (f === 'dtopic') { dictTopic = ev.target.value; dictShow = 100; render(); } else if (f === 'impfile') { const fl = ev.target.files && ev.target.files[0]; if (fl) impFile(fl); } else if (f === 'say') { ui.say = ev.target.checked; saveUi(); } else if (f === 'wts') { const r = S.setTs(ev.target.dataset.id, ev.target.value); if (r.error) { addMsg = r.error; render(); } } });
     const onKey = ev => {
       if (!alive || !game || game.done || ev.key !== 'Enter' || ev.target.closest('input,select,textarea')) return;
       const b = root.querySelector('[data-act=check]:not(:disabled), [data-act=next], [data-act=answer]:not(:disabled)'); if (b) { ev.preventDefault(); b.click(); }
@@ -8667,6 +8833,7 @@ window.LifeSettingsCss = `
     async function loadWalls() {
       try { wl.rows = await core.select('lang_wallpapers', { filters: ['deleted_at=is.null'], columns: 'id,lang,name,thumb,bytes,created_at' }); wl.msg = ''; }
       catch (e) { wl.rows = null; wl.msg = (e.status === 404 || /lang_wallpapers|PGRST205|relation/i.test(String(e.message || ''))) ? 'Сначала выполните SQL 0025_lang_wallpapers.sql в Supabase и обновите страницу.' : 'Не удалось загрузить обои: ' + (e.message || e); }
+      try { wl.extra = (await core.select('lang_langs', { filters: ['deleted_at=is.null'], columns: 'id,name,sort,created_at' })).filter(x => !M.WALL_LANGS.some(l => l[0] === x.id)).map(x => [x.id, x.name]); } catch (e) { wl.extra = []; }
       wl.loading = false; if (alive && sec === 'theme') render();
     }
     function wallPatch(lang, patch) { const cur = Object.assign({}, V(WK)); cur[lang] = Object.assign(wcOf(lang), patch); S.set(WK, cur); }
@@ -8702,7 +8869,7 @@ window.LifeSettingsCss = `
       if (wl.rows === undefined && !wl.loading) { wl.loading = true; loadWalls(); }
       const c = wcOf(wl.lang), mine = (wl.rows || []).filter(r => r.lang === wl.lang), full = mine.length >= M.WALL_MAX;
       return `<div class="se-sub">Обои для игры «Пары» (Языки)</div><div class="ui-mut">Картинка под карточками слов. Яркость от 5 до 25 %: чем меньше, тем бледнее обои. До ${M.WALL_MAX} штук на язык, хранятся в базе. Если выбрана смена, обои меняются при каждом заходе в игру.</div>
-        <div class="se-row"><div class="l">Язык</div><div class="v"><span class="se-chips">${M.WALL_LANGS.map(l => `<button type="button" class="ui-chip ${wl.lang === l[0] ? 'on' : ''}" data-wlang="${l[0]}">${esc(l[1])}</button>`).join('')}</span></div></div>
+        <div class="se-row"><div class="l">Язык</div><div class="v"><span class="se-chips">${M.WALL_LANGS.concat(wl.extra || []).map(l => `<button type="button" class="ui-chip ${wl.lang === l[0] ? 'on' : ''}" data-wlang="${l[0]}">${esc(l[1])}</button>`).join('')}</span></div></div>
         <div class="se-row"><div class="l">Смена обоев</div><div class="v"><span class="se-chips">${M.WALL_MODES.map(m => `<button type="button" class="ui-chip ${c.mode === m[0] ? 'on' : ''}" data-wmode="${m[0]}">${m[1]}</button>`).join('')}</span></div></div>
         <div class="se-row"><div class="l">Яркость обоев</div><div class="v"><input type="range" min="5" max="25" step="1" value="${c.bright}" data-wbright="${wl.lang}"> <b data-wout>${c.bright}%</b></div></div>
         <div class="se-wl">${mine.map(r => `<figure class="se-wi"><img src=\"${esc(r.thumb)}\" alt="${esc(r.name)}"><button type="button" class="ui-btn sm" data-wdel="${esc(r.id)}" title="Удалить обои" aria-label="Удалить обои">×</button></figure>`).join('') || (wl.rows === undefined ? '<span class="ui-mut">Загрузка…</span>' : '<span class="ui-mut">Обоев для этого языка пока нет.</span>')}</div>
