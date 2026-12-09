@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D155_M42_S38";</script>
+<script>window.LIFE_BUILD = "D156_M42_S38";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2143,7 +2143,9 @@
   };
   /* Системные таймеры модулей (раздел «Таймеры»): по одному на модуль из MODULES; значение хранится одной настройкой modules.timers.cfg = {id модуля: {on, sec, blur, trk, mode}}.
      sec — фиксировать время после N секунд; blur — останавливать при потере фокуса; trk — {id, name} трека или null; mode — 'time' (минуты) или 'visits' (заходы). */
-  const TCFG_DEF = { on: false, sec: 30, blur: true, trk: null, mode: 'time' };
+  const TCFG_DEF = { on: false, sec: 30, blur: true, trk: null, mode: 'time', trkBy: {} };
+  /* модули, у которых можно выбрать свой трек для каждого языка / книги (ключ → {id,name,lbl}); модуль сообщает таймеру текущий ключ через LifeSysTimers.ctx */
+  const TCFG_SUB = { lang: { title: 'Трек по языкам', what: 'языка' }, library: { title: 'Трек по книгам', what: 'книги' } };
   /* Обои игры «Пары» (Языки): режим смены и яркость по языкам. Сами картинки лежат в таблице lang_wallpapers (SQL 0025), до WALL_MAX на язык. */
   const WALL_LANGS = [['fr', 'Французский'], ['en', 'Английский'], ['kk', 'Казахский']], WALL_MAX = 10, WALL_MODES = [['off', 'Не менять'], ['cycle', 'По кругу'], ['random', 'Случайно']];
   const idsOf = list => list.map(x => (Array.isArray(x) ? x[0] : x.id));
@@ -2241,9 +2243,9 @@
       case 'text': return typeof v === 'string' ? v.trim().slice(0, c.max || 200) : c.def;
       case 'image': return v && typeof v === 'object' && typeof v.data === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(v.data) && v.data.length <= 200000 ? v.data : '';
       case 'list': { const seen = [], arr = Array.isArray(v) ? v : []; arr.forEach(x => { if (c.of.includes(x) && !seen.includes(x)) seen.push(x); }); c.of.forEach(x => { if (!seen.includes(x)) seen.push(x); }); return seen; }
-      case 'tcfg': { const o = {}, src = v && typeof v === 'object' ? v : {};
+      case 'tcfg': { const tby = w => { const r = {}; if (!w || typeof w !== 'object') return r; Object.keys(w).slice(0, 300).forEach(k => { const t = w[k]; if (k && k.length <= 64 && t && typeof t.id === 'string' && t.id) r[k] = { id: t.id.slice(0, 64), name: String(t.name || '').slice(0, 80), lbl: String(t.lbl || '').slice(0, 120) }; }); return r; }; const o = {}, src = v && typeof v === 'object' ? v : {};
         MODULES.forEach(m => { const x = src[m.id]; if (!x || typeof x !== 'object') return; const sec = Math.round(+x.sec);
-          o[m.id] = { on: x.on === true, sec: Number.isFinite(sec) ? Math.min(3600, Math.max(1, sec)) : TCFG_DEF.sec, blur: x.blur !== false, trk: x.trk && typeof x.trk.id === 'string' && x.trk.id ? { id: x.trk.id.slice(0, 64), name: String(x.trk.name || '').slice(0, 80) } : null, mode: x.mode === 'visits' ? 'visits' : 'time' }; });
+          o[m.id] = { on: x.on === true, sec: Number.isFinite(sec) ? Math.min(3600, Math.max(1, sec)) : TCFG_DEF.sec, blur: x.blur !== false, trk: x.trk && typeof x.trk.id === 'string' && x.trk.id ? { id: x.trk.id.slice(0, 64), name: String(x.trk.name || '').slice(0, 80) } : null, mode: x.mode === 'visits' ? 'visits' : 'time', trkBy: tby(x.trkBy) }; });
         return o; }
       case 'wallcfg': { const o = {}, src = v && typeof v === 'object' ? v : {};
         Object.keys(src).filter(k => /^[a-z]{2,3}$/.test(k)).forEach(k => { const x = src[k]; if (!x || typeof x !== 'object') return; o[k] = { mode: ['cycle', 'random'].includes(x.mode) ? x.mode : 'off', bright: Math.min(25, Math.max(5, Math.round(+x.bright) || 15)) }; });
@@ -2317,7 +2319,7 @@
     { id: 'b_night', name: 'Ночь', data: { 'theme.mode': 'dark', 'theme.accent': '#5fbf93', 'theme.income': '#4cc0b8', 'theme.expense': '#e0a94a', 'theme.bg': '', 'theme.card': '', 'theme.text': '' } }
   ];
 
-  global.LifeSettingsModel = { WALL_LANGS, WALL_MAX, WALL_MODES, TCFG_DEF, MODULE_OPTS, DIARY_PARAMS, diaryKey, entry, PAGE_PARAMS, effective, pageKey, pageOwn, CATALOG, KEYS, MODULES, OV_BLOCKS, OV_SIDE, OV_TILES, FONTS, BUILTIN_THEMES, DENS, idOf, split, norm, pack, defaults, resolve, visibleModules, startModule, themeCss, onColor, isColor, presetKeys, presetData, presetClean };
+  global.LifeSettingsModel = { TCFG_SUB, WALL_LANGS, WALL_MAX, WALL_MODES, TCFG_DEF, MODULE_OPTS, DIARY_PARAMS, diaryKey, entry, PAGE_PARAMS, effective, pageKey, pageOwn, CATALOG, KEYS, MODULES, OV_BLOCKS, OV_SIDE, OV_TILES, FONTS, BUILTIN_THEMES, DENS, idOf, split, norm, pack, defaults, resolve, visibleModules, startModule, themeCss, onColor, isColor, presetKeys, presetData, presetClean };
 })(window);
 
 </script>
@@ -5099,7 +5101,7 @@ window.LifePlanCss = `
   function normalize(rows) {
     return rows.filter(e => e.meta && (e.meta.card || e.meta.sys) && e.kind !== 'plan' && !e.deleted_at).map(e => {
       const sys = !e.meta.card, card = sys ? 'sys_' + e.meta.sys : e.meta.card;
-      return { id: e.id, card, tag: sys ? card : (e.meta.target || '~' + e.meta.card), day: e.local_date, sec: +e.duration_sec || 0, sys, title: sys ? String(e.meta.title || e.meta.sys) : '', ord: sys ? (+e.meta.ord || 0) : 0,
+      return { id: e.id, card, tag: sys ? card : (e.meta.target || '~' + e.meta.card), day: e.local_date, sec: +e.duration_sec || 0, sys, title: sys ? String(e.meta.title || e.meta.sys) : '', ctx: sys && e.meta.ctxName ? String(e.meta.ctxName) : '', ord: sys ? (+e.meta.ord || 0) : 0,
         start: e.started_at ? Date.parse(e.started_at) : null, end: e.ended_at ? Date.parse(e.ended_at) : null, comment: e.comment || '', kind: e.kind };
     });
   }
@@ -5284,7 +5286,7 @@ window.LifePlanCss = `
         if (shown >= 300) { h += '<div class="tq-empty">…показаны первые 300 записей</div>'; break; }
         if (e.day !== cur) { cur = e.day; const dsum = list.filter(x => x.day === cur).reduce((s, x) => s + x.sec, 0); h += '<div class="tq-dd"><span>' + T.dayLabel(cur) + '</span><span>' + T.fmt(dsum) + '</span></div>'; }
         const [cn, tn] = info[e.tag] || ['?', '?'], when = e.start && e.end ? hm(e.start, TZ) + '–' + hm(e.end, TZ) : e.kind === 'correction' ? 'поправка' : 'вручную';
-        h += '<div class="tq-ss' + (e.sys ? ' sys' : '') + '"><span class="m">' + when + '</span><span>' + (e.sys ? '<span class="sn">' + esc(cn) + '</span>' : esc(cn)) + (tn && tn !== cn ? ' · ' + esc(tn) : '') + (e.comment ? '<span class="cm">' + esc(e.comment) + '</span>' : '') + '</span><span>' + T.fmt(e.sec) + '</span></div>'; shown++;
+        h += '<div class="tq-ss' + (e.sys ? ' sys' : '') + '"><span class="m">' + when + '</span><span>' + (e.sys ? '<span class="sn">' + esc(cn) + '</span>' : esc(cn)) + (tn && tn !== cn ? ' · ' + esc(tn) : '') + (e.ctx ? ' · ' + esc(e.ctx) : '') + (e.comment ? '<span class="cm">' + esc(e.comment) + '</span>' : '') + '</span><span>' + T.fmt(e.sec) + '</span></div>'; shown++;
       }
       return h + '</div>';
     }
@@ -6377,6 +6379,7 @@ window.LifeLibCss = `
     function paintTm() { const e = $r('[data-tm]'); if (!e) return; e.textContent = fmtT(tm ? Math.floor((Date.now() - tm.start) / 1000) : tmLast); e.classList.toggle('run', !!tm); }
     function tmSync() {
       const on = tmActive();
+      if (window.LifeSysTimers && window.LifeSysTimers.ctx) window.LifeSysTimers.ctx('library', alive && view === 'reader' && rd ? rd.id : null, rd && rd.meta ? rd.meta.title : '');   /* системный таймер: время идёт в трек открытой книги */
       if (on && !tm) { tm = { id: core.uuid(), seq: 0, start: Date.now(), pages: 0, maxKey: posKey(), book: rd.id, title: rd.meta.title, trk: null }; }
       else if (!on && tm) tmStop();
       paintTm();
@@ -6648,7 +6651,7 @@ window.LifeLibCss = `
       if (view === 'resume') { view = 'shelf'; paintShelf(); }
     })();
     return {
-      unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
+      unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); if (window.LifeSysTimers && window.LifeSysTimers.ctx) window.LifeSysTimers.ctx('library', null); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
     };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.library = { mount };
@@ -7253,7 +7256,8 @@ window.LifeLangCss = `
 
     function render() {
       if (!alive) return; const fo = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement : null, fk = fo && fo.dataset.f, pos = fo && fo.selectionStart;
-      const ls = langs(); if (ls.length && !ls.some(l => l.code === ui.lang)) ui.lang = ls[0].code; let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn lg-lb ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${flag(l.code)}<span>${esc(l.name)}</span></button>`).join('')}<button class="lg-btn lg-add" data-act="imp" title="Добавить язык или дополнить словарь из файла">+ Файл языка</button></div>`;
+      const ls = langs(); if (ls.length && !ls.some(l => l.code === ui.lang)) ui.lang = ls[0].code; { const cl = ls.find(l => l.code === ui.lang); if (global.LifeSysTimers && global.LifeSysTimers.ctx && cl) global.LifeSysTimers.ctx('lang', cl.code, cl.name); }   /* системный таймер: время идёт в трек выбранного языка */
+      let h = `<div class="lg-langs">${ls.map(l => `<button class="lg-btn lg-lb ${ui.lang === l.code ? 'on' : ''}" data-act="lang" data-l="${l.code}">${flag(l.code)}<span>${esc(l.name)}</span></button>`).join('')}<button class="lg-btn lg-add" data-act="imp" title="Добавить язык или дополнить словарь из файла">+ Файл языка</button></div>`;
       h += `<div class="lg-tabs">${TABS.map(t => `<button class="lg-tab ${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}<span class="sh-stm lg-tm" data-sys-slot hidden></span></div>`;   /* сюда системный таймер модуля (Настройки → Таймеры) кладёт «⏱ м:сс»: серый до порога, голубой после */
       if (S.state === 'loading') h += '<div class="lg-empty">Загрузка…</div>';
       else if (S.state === 'error') h += `<div class="lg-card lg-empty">${esc(S.note)} <button class="lg-btn" data-act="reload">Повторить</button></div>`;
@@ -7383,7 +7387,7 @@ window.LifeLangCss = `
     S.onChange = () => { if (alive && !(game && !game.done)) render(); };
     const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 1500);
     render(); S.load();
-    return { unmount() { alive = false; clearInterval(onAuth); timers.forEach(clearTimeout); document.removeEventListener('keydown', onKey); S.onChange = null; root.remove(); } };
+    return { unmount() { alive = false; if (global.LifeSysTimers && global.LifeSysTimers.ctx) global.LifeSysTimers.ctx('lang', null); clearInterval(onAuth); timers.forEach(clearTimeout); document.removeEventListener('keydown', onKey); S.onChange = null; root.remove(); } };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.lang = { mount };
 })(window);
@@ -8906,13 +8910,29 @@ window.LifeSettingsCss = `
     }
     /* Системные таймеры: по одному на модуль из правого меню. Идут, пока модуль открыт; параметры и запись в трек — ниже */
     const TCK = 'modules.timers.cfg', tcOf = id => Object.assign({}, M.TCFG_DEF, (V(TCK) || {})[id] || {});
-    let trksBusy = false;
+    let trksBusy = false; const subs = {}, subsBusy = {};   /* списки для «трек по языкам / книгам»: undefined — не читали, null — не удалось */
+    async function loadSub(m) {
+      subsBusy[m] = true;
+      try {
+        if (m === 'lang') { const L = global.LifeLangModel, base = (L ? L.LANGS.filter(l => !l.soon) : [{ code: 'fr', name: 'Французский' }, { code: 'en', name: 'Английский' }, { code: 'kk', name: 'Казахский' }]).map(l => ({ key: l.code, name: l.name }));
+          let extra = []; try { extra = (await core.select('lang_langs', { filters: ['deleted_at=is.null'] })).map(l => ({ key: l.id, name: l.name })); } catch (e) { /* таблицы языков нет — только встроенные */ }
+          subs[m] = base.concat(extra.filter(x => !base.some(b => b.key === x.key))); }
+        else { const r = await core.select('books', { filters: ['deleted_at=is.null'], columns: 'id,title' }); subs[m] = r.map(b => ({ key: b.id, name: b.title || 'книга' })).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru')); }
+      } catch (e) { subs[m] = null; }
+      subsBusy[m] = false; if (alive && sec === 'timers') render();
+    }
     async function loadTrks() {
       try { const r = await core.select('tracks', { filters: ['deleted_at=is.null'], columns: 'id,name,kind,status,unit,sort_order' }); trks = r.filter(x => x.kind === 'habit' && x.status !== 'off').sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); }
       catch (e) { trks = null; }
       trksBusy = false; if (alive && sec === 'timers') render();
     }
     function tmPatch(id, patch) { const cur = Object.assign({}, V(TCK)); cur[id] = Object.assign({}, M.TCFG_DEF, cur[id] || {}, patch); S.set(TCK, cur); }
+    function subTrk(m, c, list) {
+      const T = M.TCFG_SUB[m.id]; if (subs[m.id] === undefined && !subsBusy[m.id]) loadSub(m.id);
+      const rows = (subs[m.id] || []).slice(); Object.keys(c.trkBy || {}).forEach(k => { if (!rows.some(r => r.key === k)) rows.push({ key: k, name: c.trkBy[k].lbl || k }); });
+      const opt = (cur, k) => `<select class="ui-in" data-tmsub="${m.id}" data-key="${esc(k)}"><option value="">${c.trk ? 'как общий («' + esc(c.trk.name || 'трек') + '»)' : 'не писать'}</option>${list.map(x => `<option value="${esc(x.id)}" ${cur && cur.id === x.id ? 'selected' : ''}>${esc(x.name)}${x.unit ? ' (' + esc(x.unit) + ')' : ''}</option>`).join('')}</select>`;
+      return `<div class="se-row se-sub"><label>${T.title}<small>время пойдёт в трек ${T.what === 'языка' ? 'выбранного языка' : 'открытой книги'}; где ничего не выбрано — в общий трек выше</small></label><div class="v" style="flex-direction:column;align-items:stretch;gap:6px">${subs[m.id] === undefined ? '<span class="ui-mut">загружаю список…</span>' : ''}${subs[m.id] === null ? '<span class="ui-mut">список не загрузился</span>' : ''}${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>${esc(r.name)}</span>${opt((c.trkBy || {})[r.key], r.key)}</div>`).join('')}</div></div>`;
+    }
     function secTimers() {
       if (trks === undefined && !trksBusy) { trksBusy = true; loadTrks(); }
       const one = m => {
@@ -8922,7 +8942,8 @@ window.LifeSettingsCss = `
           h += `<div class="se-tm-o"><div class="se-row"><label>Фиксировать время после<small>более короткие заходы не записываются</small></label><div class="v"><input class="ui-in se-num" type="number" min="1" max="3600" step="1" data-tm="sec" data-mod="${m.id}" value="${c.sec}"> сек</div></div>
             <div class="se-row"><label>Останавливать при потере фокуса<small>Нет — время идёт, пока модуль открыт</small></label><div class="v"><button type="button" class="ui-btn sm" data-tmblur="${m.id}" aria-pressed="${c.blur}">${c.blur ? 'Да' : 'Нет'}</button></div></div>
             <div class="se-row"><label>Писать в трек<small>только не денежные</small></label><div class="v"><select class="ui-in" data-tm="trk" data-mod="${m.id}"><option value="">не писать</option>${list.map(x => `<option value="${esc(x.id)}" ${c.trk && c.trk.id === x.id ? 'selected' : ''}>${esc(x.name)}${x.unit ? ' (' + esc(x.unit) + ')' : ''}</option>`).join('')}</select>${trks === null ? '<span class="ui-mut">список треков не загрузился</span>' : ''}</div></div>
-            ${c.trk ? `<div class="se-row"><label>Что писать<small>${c.mode === 'visits' ? 'каждый заход дольше порога прибавляет 1' : 'минуты каждого захода (округляются, не меньше 1) прибавляются к дню'}</small></label><div class="v se-chips"><button type="button" class="ui-chip ${c.mode === 'time' ? 'on' : ''}" data-tmmode="time" data-mod="${m.id}">Писать время</button><button type="button" class="ui-chip ${c.mode === 'visits' ? 'on' : ''}" data-tmmode="visits" data-mod="${m.id}">Писать заходы</button></div></div>` : ''}</div>`;
+            ${M.TCFG_SUB[m.id] ? subTrk(m, c, list) : ''}
+            ${c.trk || Object.keys(c.trkBy || {}).length ? `<div class="se-row"><label>Что писать<small>${c.mode === 'visits' ? 'каждый заход дольше порога прибавляет 1' : 'минуты каждого захода (округляются, не меньше 1) прибавляются к дню'}</small></label><div class="v se-chips"><button type="button" class="ui-chip ${c.mode === 'time' ? 'on' : ''}" data-tmmode="time" data-mod="${m.id}">Писать время</button><button type="button" class="ui-chip ${c.mode === 'visits' ? 'on' : ''}" data-tmmode="visits" data-mod="${m.id}">Писать заходы</button></div></div>` : ''}</div>`;
         }
         return h + '</div>';
       };
@@ -8971,6 +8992,11 @@ window.LifeSettingsCss = `
       if (t.dataset.wfile !== undefined) { if (t.files.length) addWalls(t.files); t.value = ''; return; }
       if (t.type === 'file') { if (!t.files[0]) return; try { S.set('profile.avatar', await resizeImage(t.files[0])); } catch (ex) { msg = ex.message; render(); } t.value = ''; return; }
       if (t.dataset.wbright) { wallPatch(t.dataset.wbright, { bright: Math.min(25, Math.max(5, Math.round(+t.value) || 15)) }); return; }
+      if (t.dataset.tmsub) {
+        const id = t.dataset.tmsub, k = t.dataset.key, by = Object.assign({}, tcOf(id).trkBy), x = (trks || []).find(r => r.id === t.value), row = (subs[id] || []).find(r => r.key === k);
+        if (t.value) by[k] = { id: t.value, name: x ? x.name : '', lbl: row ? row.name : (by[k] && by[k].lbl) || '' }; else delete by[k];
+        tmPatch(id, { trkBy: by }); return;
+      }
       if (t.dataset.tm) {
         const id = t.dataset.mod, k = t.dataset.tm;
         if (k === 'on') tmPatch(id, { on: t.checked }); else if (k === 'sec') tmPatch(id, { sec: Math.min(3600, Math.max(1, Math.round(+t.value) || M.TCFG_DEF.sec)) });
@@ -10019,7 +10045,9 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     const mi = id => M.MODULES.findIndex(m => m.id === id), title = id => { const m = M.MODULES.find(x => x.id === id); return m ? m.title : id; };
     const cfgOf = id => { const c = (ST.get('modules.timers.cfg') || {})[id]; return c && c.on ? Object.assign({}, M.TCFG_DEF, c) : null; };
     const focused = () => !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
-    const sig = c => JSON.stringify([c.trk, c.mode]);
+    /* под-контекст модуля (язык в «Языках», книга в «Библиотеке»): модуль сообщает его через LifeSysTimers.ctx(модуль, ключ, название). Трек = trkBy[ключ] или общий trk */
+    const ctxs = {}, trkOf = (c, x) => (x && c.trkBy && c.trkBy[x.key]) || c.trk || null;
+    const sig = (c, x) => JSON.stringify([trkOf(c, x), c.mode, x ? x.key : null]);
     const fmtT = n => Math.floor(n / 3600) ? Math.floor(n / 3600) + ':' + String(Math.floor(n % 3600 / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') : Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
     let seg = null, alive = true;
 
@@ -10038,21 +10066,23 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       if (fin || !s.wT || sec - s.wT >= 60) {
         s.wT = sec;
         writes.push({ table: 'time_entries', rows: [{ id: s.id, subject_module: 'sys', subject_kind: 'module', subject_id: s.mod, kind: 'session', duration_sec: sec, started_at: iso(s.start), ended_at: iso(Date.now()), local_date: day, tz: TZ, comment: '', tags: [],
-          meta: { sys: s.mod, title: title(s.mod), ord: mi(s.mod) }, source_device: (core.config && core.config.device) || 'desktop', created_at: iso(s.start), updated_at: upd, deleted_at: null }] });
+          meta: Object.assign({ sys: s.mod, title: title(s.mod), ord: mi(s.mod) }, s.x ? { ctx: s.x.key, ctxName: s.x.name } : {}), source_device: (core.config && core.config.device) || 'desktop', created_at: iso(s.start), updated_at: upd, deleted_at: null }] });
       }
-      if (c.trk) {
+      const T = trkOf(c, s.x);
+      if (T) {
         const v = c.mode === 'visits' ? 1 : Math.max(1, Math.round(sec / 60));
-        if (v !== s.wV) { s.wV = v; writes.push({ table: 'track_entries', rows: [{ id: s.te, track_id: c.trk.id, day, value: v, updated_at: upd, deleted_at: null }] }); }
+        if (v !== s.wV) { s.wV = v; writes.push({ table: 'track_entries', rows: [{ id: s.te, track_id: T.id, day, value: v, updated_at: upd, deleted_at: null }] }); }
       }
       if (!writes.length && !fin) return;
-      core.commit({ writes, owner: core.me(), journal: fin ? [{ op: 'create', module: 'timers', entity_kind: 'sys_session', entity_id: s.id, summary: 'Таймер модуля «' + title(s.mod) + '»: ' + Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' с' + (c.trk ? ' → трек «' + c.trk.name + '»: ' + (c.mode === 'visits' ? '+1 заход' : '+' + s.wV + ' мин') : '') }] : [] });
+      core.commit({ writes, owner: core.me(), journal: fin ? [{ op: 'create', module: 'timers', entity_kind: 'sys_session', entity_id: s.id, summary: 'Таймер модуля «' + title(s.mod) + '»: ' + Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' с' + (s.x ? ' (' + s.x.name + ')' : '') + (T ? ' → трек «' + T.name + '»: ' + (c.mode === 'visits' ? '+1 заход' : '+' + s.wV + ' мин') : '') }] : [] });
     }
     function end() { const s = seg; if (!s) return; seg = null; try { flush(s, true); } catch (e) { /* очередь записи повторит */ } paint(); }
     function sync() {
       if (!alive) return;
       const id = o.tab(), c = core.session() ? cfgOf(id) : null, run = !!c && (!c.blur || focused());
-      if (seg && (!run || seg.mod !== id || sig(seg.c) !== sig(c))) end();
-      if (run && !seg) seg = { id: core.uuid(), te: 'te_st_' + hex(), mod: id, c, start: Date.now(), wT: 0, wV: 0 };
+      const x = ctxs[id] || null;
+      if (seg && (!run || seg.mod !== id || sig(seg.c, seg.x) !== sig(c, x))) end();
+      if (run && !seg) seg = { id: core.uuid(), te: 'te_st_' + hex(), mod: id, c, x, start: Date.now(), wT: 0, wV: 0 };
       else if (seg) seg.c = c;
       paint();
     }
@@ -10060,10 +10090,11 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     const iv = setInterval(tick, 1000), onFocus = () => sync(), onHide = () => end();
     global.addEventListener('blur', onFocus); global.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus); global.addEventListener('pagehide', onHide);
     ST.subscribe(() => sync());
+    global.LifeSysTimers.ctx = (mod, key, name) => { const o = ctxs[mod]; if (key == null || key === '') { if (o) { delete ctxs[mod]; sync(); } return; } if (o && o.key === key && o.name === name) return; ctxs[mod] = { key: String(key), name: String(name || key) }; sync(); };
     global.LifeSysTimers.repaint = paint;   /* модуль перерисовал страницу: вернуть счётчик в слот */
     return { sync, stop: end, destroy() { alive = false; end(); clearInterval(iv); global.removeEventListener('blur', onFocus); global.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); global.removeEventListener('pagehide', onHide); } };
   }
-  global.LifeSysTimers = { create };
+  global.LifeSysTimers = { create, ctx() {} };   /* ctx — пустышка, пока движок не создан (телефон) */
 })(window);
 
 </script>
