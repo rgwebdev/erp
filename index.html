@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D161_M42_S38";</script>
+<script>window.LIFE_BUILD = "D162_M43_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2165,6 +2165,7 @@
   const CATALOG = {
     'profile.name': { type: 'text', def: '', max: 60, label: 'Имя' },
     'profile.avatar': { type: 'image', def: '', label: 'Картинка' },
+    'modules.shop.fireIcon': { type: 'image', def: '', label: 'Огонёк карманных Покупок' },
     'profile.showLetter': { type: 'bool', def: false, label: 'Отображать символ имени поверх картинки' },
 
     'theme.mode': { type: 'enum', def: 'light', opts: [['light', 'Светлая'], ['dark', 'Тёмная'], ['auto', 'Как в системе']], label: 'Тема' },
@@ -8343,12 +8344,14 @@ window.LifeStateCss = `
     if (it.status !== 'off') return false;
     return now - Math.max(ordMs(it) || 0, lastBought[it.name] || 0) > DORMANT_MS;
   }
-  function ordered(items) {
-    const rank = { on: 0, off: 1, bought: 2 };
+  /* mk(it) — цвет закладки с учётом задержки в секунду (4-й список): помеченные выше, без закладки внизу своей группы */
+  function ordered(items, mk) {
+    const rank = { on: 0, off: 1, bought: 2 }, mkOf = mk || (it => +it.mark || 0);
     return items.slice().sort((a, b) => {
       if (a.status !== b.status) return rank[a.status] - rank[b.status];
       if (a.status === 'on' && !!a.hot !== !!b.hot) return a.hot ? -1 : 1;
       if (a.status === 'on' && !!a.checked !== !!b.checked) return a.checked ? 1 : -1;
+      if (a.status === 'on' && a.list_no === 4) { const ma = mkOf(a), mb = mkOf(b); if (!ma !== !mb) return ma ? -1 : 1; if (ma !== mb) return ma - mb; }
       if (a.status === 'bought') { if (a.due_on !== b.due_on) return a.due_on < b.due_on ? -1 : 1; } else if (ordMs(b) !== ordMs(a)) return ordMs(b) - ordMs(a);
       return a.name.localeCompare(b.name, 'ru');
     });
@@ -8360,6 +8363,18 @@ window.LifeStateCss = `
     items.forEach(it => { const n = normQ(it.name), at = n.indexOf(q); if (at < 0) return; out.push({ it, score: at === 0 ? 0 : (n.charAt(at - 1) === ' ' ? 1 : 2) }); });
     out.sort((a, b) => a.score - b.score || a.it.name.localeCompare(b.it.name, 'ru'));
     return out.slice(0, 8).map(x => x.it);
+  }
+  /* текст с кликабельными ссылками: возвращает фрагмент DOM (текст безопасно, ссылки — тегом a) */
+  function linkify(text, doc) {
+    doc = doc || document; const f = doc.createDocumentFragment(), re = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi; let last = 0, m;
+    String(text || '').replace(re, (all, u, at) => {
+      const trail = (u.match(/[.,;:!?)\]]+$/) || [''])[0], url = u.slice(0, u.length - trail.length);
+      if (at > last) f.appendChild(doc.createTextNode(text.slice(last, at)));
+      const a = doc.createElement('a'); a.href = /^www\./i.test(url) ? 'https://' + url : url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = url; f.appendChild(a);
+      last = at + url.length; return all;
+    });
+    if (last < String(text || '').length) f.appendChild(doc.createTextNode(String(text).slice(last)));
+    return f;
   }
   function sugStatus(it) {
     if (it.status === 'on') return { t: 'в списке · ' + fmtQ(it.qty, it.unit), on: true };
@@ -8407,7 +8422,7 @@ window.LifeStateCss = `
   }
 
   global.LifeShopModel = { RECEIPT_GAP_MS, MAX_QTY, DORMANT_MS, round2, round3, round4, money, fmtNum, dayDiff, fmtDay, weightKind, stepFor, parseWeight, fmtQ, effPrice, startQty, supplyDaysFor,
-    parsePrice, readFields, isDormant, ordered, normQ, sugMatches, sugStatus, receiptsOf, receiptFor, bagsAmount, buildPurchasesExport };
+    parsePrice, readFields, isDormant, ordered, linkify, normQ, sugMatches, sugStatus, receiptsOf, receiptFor, bagsAmount, buildPurchasesExport };
 })(window);
 
 </script>
@@ -8421,16 +8436,18 @@ window.LifeStateCss = `
   const M = global.LifeShopModel, TM = global.LifeTimersModel;
   const MOD = 'shop', CACHE = 'shop', CACHE_DAYS = 45;
   const TBL = { shop_items: 'cards', shop_list_state: 'st', shop_receipts: 'receipts', shop_purchases: 'lines', track_entries: 'rcEntries' };
-  const LIST_KEY = 'lifeerp-shop-list', LISTS = [1, 2, 3];
+  const LIST_KEY = 'lifeerp-shop-list', LISTS = [1, 2, 3], GOLD = 4, ICON_KEY = 'modules.shop.fireIcon', GOLD_F = ['own_list', 'comment', 'thing_id'];
   const CARD_F = ['name', 'price', 'unit', 'days', 'ref_qty'], STATE_F = ['status', 'qty', 'price_now', 'ord_at', 'due_on', 'checked', 'hot'];
   const setId = n => (n === 1 ? 'main' : 'main' + n);
 
   function create(core) {
     const TZ = core.TZ;
     /* Карточки (cards) общие, состояние карточки в каждом из трёх списков своё (st). D.items — карточки с состоянием текущего списка S.list. */
-    const D = { cards: [], st: [], setts: {}, items: [], receipts: [], lines: [], lastBought: {}, tracks: [], rcEntries: [] };
-    const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null, lists: LISTS };
-    S.list = +core.store.get(LIST_KEY, 1); if (LISTS.indexOf(S.list) < 0) S.list = 1;
+    const D = { cards: [], st: [], setts: {}, items: [], receipts: [], lines: [], lastBought: {}, tracks: [], rcEntries: [], things: [], groups: [], thEntries: {} };
+    const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null, gold: false, fireIcon: '', hold: {} };
+    /* списки: 4-й («золотистый») появляется, когда выполнен SQL 0032 */
+    Object.defineProperty(S, 'lists', { get() { return S.gold ? LISTS.concat([GOLD]) : LISTS; } });
+    S.list = +core.store.get(LIST_KEY, 1); if (LISTS.concat([GOLD]).indexOf(S.list) < 0) S.list = 1;
     const iso = ms => new Date(ms).toISOString();
     const device = () => (core.config && core.config.device) || 'pocket';
     const changed = () => { if (S.onChange) S.onChange(); };
@@ -8443,10 +8460,10 @@ window.LifeStateCss = `
     function stMap() { const m = {}; D.st.forEach(r => { m[stKey(r.list_no, r.item_id)] = r; }); return m; }
     function view(list, map) {
       map = map || stMap();
-      return D.cards.map(c => {
+      return D.cards.filter(c => (list === GOLD) === (c.own_list === GOLD)).map(c => {
         const s = map[stKey(list, c.id)];
-        const base = { status: 'off', qty: M.startQty(c), price_now: null, ord_at: c.ord_at || c.created_at, due_on: null, checked: false, hot: false };
-        const o = Object.assign({}, c, s ? { status: s.status, qty: s.qty, price_now: s.price_now, ord_at: s.ord_at, due_on: s.due_on, checked: s.checked, hot: !!s.hot } : base);
+        const base = { status: 'off', qty: M.startQty(c), price_now: null, ord_at: c.ord_at || c.created_at, due_on: null, checked: false, hot: false, mark: 0 };
+        const o = Object.assign({}, c, s ? { status: s.status, qty: s.qty, price_now: s.price_now, ord_at: s.ord_at, due_on: s.due_on, checked: s.checked, hot: !!s.hot, mark: +s.mark || 0 } : base);
         o.list_no = list; return o;
       });
     }
@@ -8454,12 +8471,13 @@ window.LifeStateCss = `
     S.view = view;
     function apply(d) {
       D.cards = (d.cards || []).filter(r => !r.deleted_at); D.st = (d.st || []).filter(r => !r.deleted_at); D.receipts = (d.receipts || []).filter(r => !r.deleted_at); D.lines = (d.lines || []).filter(r => !r.deleted_at);
-      D.tracks = (d.tracks || []).filter(r => !r.deleted_at); D.rcEntries = (d.rcEntries || []).filter(r => !r.deleted_at && String(r.id).startsWith('te_rc_')); D.setts = d.setts || {}; D.lastBought = d.lastBought || {}; rebuild();
+      D.tracks = (d.tracks || []).filter(r => !r.deleted_at); D.rcEntries = (d.rcEntries || []).filter(r => !r.deleted_at && String(r.id).startsWith('te_rc_')); D.setts = d.setts || {}; D.lastBought = d.lastBought || {}; D.things = d.things || []; D.groups = d.groups || []; D.thEntries = d.thEntries || {}; S.gold = !!d.gold; S.fireIcon = d.fireIcon || ''; if (!S.lists.includes(S.list)) S.list = 1; rebuild();
     }
     function lastBoughtOf(lines) { const m = {}; lines.forEach(l => { if (l.kind === 'goods') { const t = Date.parse(l.bought_at); if (!m[l.name] || t > m[l.name]) m[l.name] = t; } }); return m; }
     function saveCache() {
       const from = TM.shiftDay(today(), -CACHE_DAYS), lines = D.lines.filter(l => l.local_date >= from), ids = {}; lines.forEach(l => { ids[l.receipt_id] = 1; });
-      core.cache.set(CACHE, { cards: D.cards, st: D.st, setts: D.setts, lines, receipts: D.receipts.filter(r => ids[r.id]), lastBought: D.lastBought, tracks: D.tracks, rcEntries: D.rcEntries });
+      core.cache.set(CACHE, { cards: D.cards, st: D.st, setts: D.setts, lines, receipts: D.receipts.filter(r => ids[r.id]), lastBought: D.lastBought, tracks: D.tracks, rcEntries: D.rcEntries, gold: S.gold, fireIcon: S.fireIcon, groups: D.groups, thEntries: D.thEntries,
+        things: D.things.filter(t => !t.have || D.cards.some(c => c.thing_id === t.id)) });
     }
     function legacyCache(d) { /* копия, сохранённая до трёх списков: все состояния уходят в список 1 */
       const cards = (d.items || []).map(i => ({ id: i.id, name: i.name, price: i.price, unit: i.unit, days: i.days, ref_qty: i.ref_qty, created_at: i.created_at, ord_at: i.ord_at, deleted_at: null }));
@@ -8474,7 +8492,19 @@ window.LifeStateCss = `
         const nd = ['deleted_at=is.null'];
         const [cards, st, receipts, lines, set, tracks, rcEntries] = await Promise.all([core.select('shop_items', { filters: nd }), core.select('shop_list_state', { filters: nd }), core.select('shop_receipts', { filters: nd }), core.select('shop_purchases', { filters: nd }), core.select('shop_settings', { filters: nd }), core.select('tracks', { filters: nd.concat('kind=eq.out') }).catch(() => []), core.select('track_entries', { filters: nd.concat('id=like.te_rc_*') }).catch(() => [])]);
         const setts = {}; set.forEach(r => { setts[r.id] = r; });
-        apply({ cards, st, receipts, lines, setts, lastBought: lastBoughtOf(lines), tracks, rcEntries });
+        /* 4-й список: пробуем прочитать новые столбцы (без SQL 0032 их нет, и тогда список просто не показывается) */
+        let gold = false; try { await core.select('shop_items', { columns: 'id,own_list,comment,thing_id', filters: ['own_list=eq.4', 'deleted_at=is.null'] }); gold = true; } catch (e) { if (e.auth || e.net) throw e; }
+        let things = [], groups = [], thEntries = {}, fireIcon = '';
+        if (gold) {
+          try {
+            things = await core.select('things_view', { columns: 'id,group_id,name,description,have,review,created_at,cost,cost_currency,cost_entry_id' });
+            things.forEach(t => { t.cost = t.cost == null ? 0 : +t.cost; });
+            groups = await core.select('thing_groups', { filters: nd });
+            (await core.select('money_entries', { filters: ['subject_module=eq.things', 'kind=eq.estimate', 'deleted_at=is.null'] })).forEach(e => { thEntries[e.id] = e; });
+          } catch (e) { if (e.auth) throw e; S.thNote = 'Вещицы не прочитались: ' + (e.message || e); }
+        }
+        try { const ic = await core.select('app_settings', { filters: ['id=eq.' + ICON_KEY, 'deleted_at=is.null'] }); fireIcon = (ic[0] && ic[0].value && typeof ic[0].value.data === 'string') ? ic[0].value.data : ''; } catch (e) { if (e.auth) throw e; fireIcon = S.fireIcon; }
+        apply({ cards, st, receipts, lines, setts, lastBought: lastBoughtOf(lines), tracks, rcEntries, gold, things, groups, thEntries, fireIcon });
         saveCache(); S.state = 'ready'; S.note = ''; S.loadedAt = Date.now();
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
@@ -8495,11 +8525,11 @@ window.LifeStateCss = `
         put(table, row) {
           if (table !== 'shop_items') return T.rawPut(table, row);
           const cur = D.cards.find(c => c.id === row.id), now = iso(Date.now());
-          if (row.deleted_at) { const c = cur || row; T.rawPut('shop_items', Object.assign({ status: 'off', qty: 1, price_now: null, ord_at: c.ord_at || now, due_on: null, checked: false }, cardOnly(c), { id: row.id, created_at: c.created_at || now, deleted_at: row.deleted_at })); return row; }
-          const card = Object.assign({ status: 'off', qty: 1, price_now: null, ord_at: (cur && cur.ord_at) || row.ord_at || now, due_on: null, checked: false }, cardOnly(row), { id: row.id, created_at: (cur && cur.created_at) || row.created_at || now, deleted_at: null });
-          if (!cur || CARD_F.some(k => cur[k] !== card[k])) T.rawPut('shop_items', card);
+          if (row.deleted_at) { const c = cur || row; T.rawPut('shop_items', Object.assign({ status: 'off', qty: 1, price_now: null, ord_at: c.ord_at || now, due_on: null, checked: false }, cardOnly(c), (c.own_list === GOLD ? pick(c, GOLD_F) : {}), { id: row.id, created_at: c.created_at || now, deleted_at: row.deleted_at })); return row; }
+          const card = Object.assign({ status: 'off', qty: 1, price_now: null, ord_at: (cur && cur.ord_at) || row.ord_at || now, due_on: null, checked: false }, cardOnly(row), (row.own_list === GOLD ? pick(row, GOLD_F) : {}), { id: row.id, created_at: (cur && cur.created_at) || row.created_at || now, deleted_at: null });
+          if (!cur || CARD_F.concat(row.own_list === GOLD ? GOLD_F : []).some(k => cur[k] !== card[k])) T.rawPut('shop_items', card);
           const list = row.list_no || S.list;
-          T.rawPut('shop_list_state', Object.assign({ id: 'l' + list + '_' + row.id, list_no: list, item_id: row.id, created_at: now, deleted_at: null }, pick(row, STATE_F), { hot: row.status === 'on' && !!row.hot })); /* огонёк живёт, пока товар в списке */
+          T.rawPut('shop_list_state', Object.assign({ id: 'l' + list + '_' + row.id, list_no: list, item_id: row.id, created_at: now, deleted_at: null }, pick(row, STATE_F), (list === GOLD ? { mark: +row.mark || 0 } : {}), { hot: row.status === 'on' && !!row.hot })); /* огонёк живёт, пока товар в списке */
           return row;
         },
         rawPut(table, row) {
@@ -8513,6 +8543,8 @@ window.LifeStateCss = `
           if (table === 'shop_items' || table === 'shop_list_state') rebuild();
           const out = Object.assign({}, row); delete out.user_id; delete out.updated_by; (w[table] = w[table] || {})[row.id] = out; return row;
         },
+        /* запись в чужую таблицу («Вещицы», деньги вещицы): без локального массива, с отменой */
+        ext(table, row, prev) { row = Object.assign({}, row, { updated_at: core.now() }); delete row.user_id; delete row.updated_by; before.push({ table, ext: true, prev: prev || null, id: row.id }); (w[table] = w[table] || {})[row.id] = row; return row; },
         putMoney(row) { row = Object.assign({}, row, { updated_at: core.now() }); (w.money_entries = w.money_entries || {})[row.id] = row; before.push({ table: 'money_entries', prev: null, id: row.id, money: row }); return row; },
         del(table, row) { return T.put(table, Object.assign({}, row, { deleted_at: core.now() })); },
         log(op, kind, id, summary) { j.push({ op, module: MOD, entity_kind: kind, entity_id: id, summary }); },
@@ -8528,6 +8560,7 @@ window.LifeStateCss = `
           before.slice().reverse().forEach(b => {
             const k = b.table + '/' + b.id; if (seen[k]) return; seen[k] = 1;
             const first = before.find(x => x.table === b.table && x.id === b.id);
+            if (b.ext) { const pr = first.prev ? Object.assign({}, first.prev) : null; if (b.table === 'things') { const t0 = D.things.find(x => x.id === b.id); if (pr) { if (t0) Object.assign(t0, pr); } else D.things = D.things.filter(x => x.id !== b.id); } if (b.table === 'money_entries') { if (pr) D.thEntries[b.id] = pr; else delete D.thEntries[b.id]; } if (pr) U.ext(b.table, pr, null); else U.ext(b.table, Object.assign({ id: b.id }, (w[b.table] || {})[b.id] || {}, { deleted_at: core.now() }), null); return; }
             if (b.table === 'money_entries') { U.putMoney(Object.assign({}, b.money, { deleted_at: core.now() })); return; }
             if (b.table === 'shop_settings') { const cs = D.setts[b.id]; if (first.prev) U.rawPut('shop_settings', first.prev); else if (cs) U.rawPut('shop_settings', Object.assign({}, cs, { deleted_at: core.now() })); return; }
             const cur = arrOf(b.table).find(r => r.id === b.id);
@@ -8552,12 +8585,19 @@ window.LifeStateCss = `
     /* купленное возвращается в список в календарный день due_on */
     S.refreshDue = function () {
       const t = today(), T = tx(); let n = 0;
-      LISTS.forEach(l => view(l).filter(it => it.status === 'bought' && it.due_on && it.due_on <= t).forEach(it => { T.put('shop_items', reactivate(it, TM.zonedTs(it.due_on, '00:00', TZ))); n++; }));
+      S.lists.forEach(l => !S.noReturn(l) && view(l).filter(it => it.status === 'bought' && it.due_on && it.due_on <= t).forEach(it => { T.put('shop_items', reactivate(it, TM.zonedTs(it.due_on, '00:00', TZ))); n++; }));
       if (n) T.commit(); return n > 0;
     };
 
-    S.setList = function (n) { if (LISTS.indexOf(n) < 0) return; S.list = n; core.store.set(LIST_KEY, n); rebuild(); changed(); };
-    S.nextList = function () { S.setList(S.list % LISTS.length + 1); return S.list; };
+    /* автовозврат купленного в список: у 4-го списка его нет, у остальных отключается настройкой shop_settings.no_return */
+    S.noReturn = l => l === GOLD || !!(D.setts[setId(l)] && D.setts[setId(l)].no_return);
+    S.setNoReturn = function (v) {
+      if (!S.gold || S.list === GOLD) return; const T = tx();
+      T.put('shop_settings', Object.assign({}, D.settings, { no_return: !!v })); T.log('change', 'settings', setId(S.list), 'Покупки' + S.list + ': автовозврат ' + (v ? 'отключён' : 'включён')); T.commit();
+      if (!v) { S.refreshDue(); }
+    };
+    S.setList = function (n) { if (S.lists.indexOf(n) < 0) return; S.list = n; core.store.set(LIST_KEY, n); rebuild(); changed(); };
+    S.nextList = function () { S.setList(S.list % S.lists.length + 1); return S.list; };
 
     /* ---------- карточки ---------- */
     S.addItem = function (f) {
@@ -8599,7 +8639,7 @@ window.LifeStateCss = `
       const it = item(id); if (!it) return {};
       const T = tx();
       if (it.status === 'off') T.put('shop_items', Object.assign({}, it, { status: 'on', qty: M.startQty(it), price_now: null, ord_at: iso(Date.now()), due_on: null, checked: false }));
-      else if (it.status === 'bought') { T.put('shop_items', reactivate(it, Date.now())); T.commit(); return { msg: 'Вернул в список раньше срока.' }; }
+      else if (it.status === 'bought') { T.put('shop_items', reactivate(it, Date.now())); if (S.list === GOLD) goldUnbuy(T, it); T.commit(); return { msg: S.list === GOLD ? 'Вернул в список.' : 'Вернул в список раньше срока.' }; }
       else { const step = M.stepFor(it.unit); if (it.qty + step > M.MAX_QTY) return { msg: 'Больше ' + M.MAX_QTY + ' не добавляю.' }; T.put('shop_items', Object.assign({}, it, { qty: M.round3(+it.qty + step) })); }
       T.commit(); return {};
     };
@@ -8619,6 +8659,82 @@ window.LifeStateCss = `
       else if (was === 'bought') T.put('shop_items', reactivate(it, Date.now()));
       else T.put('shop_items', Object.assign({}, it, { ord_at: iso(Date.now()), checked: false }));
       T.commit(); return { was, name: it.name, tx: T };
+    };
+
+
+    /* ---------- 4-й список «золотистый»: своя база, связь с «Вещицами», комментарий, цветная закладка ---------- */
+    const MARKS = 10;
+    S.MARKS = MARKS;
+    const thing = id => D.things.find(t => t.id === id) || null;
+    const thRow = (t, over) => Object.assign({ id: t.id, group_id: t.group_id || null, name: t.name, description: t.description || '', have: !!t.have, review: !!t.review, created_at: t.created_at, deleted_at: null }, over || {});
+    /* стоимость вещицы: полная строка money_entries (как в «Вещицах»); возвращает строку или null */
+    function thCost(T, t, amount) {
+      amount = M.round2(+amount || 0); const prev = t.cost_entry_id ? D.thEntries[t.cost_entry_id] : null;
+      if (!(amount > 0) && !prev) return;
+      if (prev && +prev.amount === amount && !prev.deleted_at) return;
+      const now = core.now(), row = Object.assign({}, prev || {}, { id: (prev && prev.id) || core.uuid(), subject_module: 'things', subject_kind: 'thing', subject_id: t.id, direction: 'out', kind: 'estimate', amount,
+        currency: (prev && prev.currency) || t.cost_currency || 'KZT', occurred_on: (prev && prev.occurred_on) || today(), tz: (prev && prev.tz) || TZ, category: (prev && prev.category) || '', comment: (prev && prev.comment) || '',
+        meta: (prev && prev.meta) || {}, source_device: device(), created_at: (prev && prev.created_at) || now, deleted_at: null });
+      T.ext('money_entries', row, prev ? JSON.parse(JSON.stringify(prev)) : null); D.thEntries[row.id] = Object.assign({}, row, { updated_at: now }); t.cost = amount; t.cost_entry_id = row.id;
+    }
+    /* вещицы «купить», которых ещё нет карточкой в 4-м списке */
+    S.goldFind = function (q) {
+      const used = {}; D.cards.forEach(c => { if (c.own_list === GOLD && c.thing_id) used[c.thing_id] = 1; });
+      return M.sugMatches(D.things.filter(t => !t.have && !used[t.id]).map(t => Object.assign({}, t, { ord_at: t.created_at })), q);
+    };
+    S.thingPath = id => { const g = D.groups.find(x => x.id === id), out = []; let n = 0; let c = g; while (c && n++ < 40) { out.unshift(c.name); c = D.groups.find(x => x.id === c.parent_id); } return out.join(' / '); };
+    S.groupFind = function (q) {
+      const nq = M.normQ(q), all = D.groups.map(g => ({ id: g.id, path: S.thingPath(g.id) }));
+      return (nq ? all.filter(g => M.normQ(g.path).indexOf(nq) >= 0) : all).sort((a, b) => a.path.localeCompare(b.path, 'ru')).slice(0, 12);
+    };
+    const goldRow = (o, base) => Object.assign(itemRow({ id: o.id }, Object.assign({ unit: 'шт', days: 1, ref_qty: 1, own_list: GOLD, comment: '', thing_id: null, mark: 0, hot: false, list_no: GOLD }, base || {})), o);
+    S.goldPickThing = function (thingId) {
+      const t = thing(thingId); if (!t) return null; const id = newId('si'), T = tx();
+      T.put('shop_items', goldRow({ id }, { name: String(t.name).slice(0, 60), price: M.round2(+t.cost || 0), thing_id: t.id, list_no: GOLD }));
+      T.log('create', 'item', id, 'Покупки4: из «Вещиц» взято «' + t.name + '»'); T.commit(); return { tx: T, name: t.name };
+    };
+    S.goldAdd = function (f) {
+      const name = String(f.name || '').trim(); if (!name) return { error: 'Укажите название.' };
+      const ptxt = String(f.price || '').trim(), price = ptxt === '' ? 0 : M.parsePrice(ptxt); if (!isFinite(price) || price < 0) return { error: 'Цена должна быть числом, например 250 или 99,5.' };
+      const id = newId('si'), T = tx(); T.put('shop_items', goldRow({ id }, { name: name.slice(0, 60), price, comment: String(f.comment || '').trim(), list_no: GOLD }));
+      T.log('create', 'item', id, 'Покупки4: добавлено «' + name + '»'); T.commit(); return { ok: true, id, tx: T, name };
+    };
+    /* правка названия, цены и комментария; название и цена уходят и в «Вещицу» */
+    S.goldEdit = function (id, f) {
+      const it = item(id); if (!it) return { error: 'Карточка не найдена.' };
+      const name = String(f.name || '').trim(); if (!name) return { error: 'Укажите название.' };
+      const ptxt = String(f.price || '').trim(), price = ptxt === '' ? 0 : M.parsePrice(ptxt); if (!isFinite(price) || price < 0) return { error: 'Цена должна быть числом, например 250 или 99,5.' };
+      const T = tx(), n = Object.assign({}, it, { name: name.slice(0, 60), price, price_now: null, comment: String(f.comment || '').trim() });
+      T.put('shop_items', n); const t = it.thing_id ? thing(it.thing_id) : null;
+      if (t) {
+        if (t.name !== n.name) { const prev = thRow(t); t.name = n.name; T.ext('things', thRow(t), prev); }
+        thCost(T, t, price);
+      }
+      T.log('change', 'item', id, 'Покупки4: изменено «' + n.name + '»' + (t ? ' (и в «Вещицах»)' : '')); T.commit(); return { ok: true, linked: !!t };
+    };
+    /* кнопка «В Вещицы»: создаёт вещицу «купить» в выбранной группе и связывает с карточкой */
+    S.goldToThings = function (id, groupId) {
+      const it = item(id); if (!it || it.thing_id) return { error: 'Карточка уже связана с вещицей.' };
+      const T = tx(), now = core.now(), t = { id: 'th_' + core.uuid().replace(/-/g, '').slice(0, 12), group_id: groupId || null, name: it.name, description: '', have: false, review: false, created_at: now, cost: 0, cost_entry_id: null };
+      T.ext('things', thRow(t), null); D.things.push(t); thCost(T, t, +it.price);
+      T.put('shop_items', Object.assign({}, it, { thing_id: t.id }));
+      T.log('create', 'thing', t.id, 'Покупки4 → Вещицы: «' + it.name + '»' + (groupId ? ' в группе ' + S.thingPath(groupId) : ' без группы')); T.commit(); return { ok: true, tx: T, path: groupId ? S.thingPath(groupId) : 'без группы' };
+    };
+    S.goldBuy = function (id) {
+      const it = item(id); if (!it || it.status !== 'on') return null; const T = tx(), t = it.thing_id ? thing(it.thing_id) : null;
+      T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
+      if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
+      T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
+      return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t };
+    };
+    /* вернуть купленное в список вручную: вещица снова «купить» */
+    function goldUnbuy(T, it) { const t = it.thing_id ? thing(it.thing_id) : null; if (t && t.have) { const prev = thRow(t); t.have = false; T.ext('things', thRow(t), prev); } }
+    /* закладка: 0 нет, 1..10 цвета по кругу. Порядок меняется через секунду (hold), чтобы карточка не убегала из-под пальца */
+    S.effMark = it => { const h = S.hold[it.id]; return h && Date.now() < h.until ? h.mark : (+it.mark || 0); };
+    S.cycleMark = function (id) {
+      const it = item(id); if (!it) return; const h = S.hold[id] || { mark: +it.mark || 0 };
+      h.until = Date.now() + 1000; S.hold[id] = h; clearTimeout(h.t); h.t = setTimeout(() => { delete S.hold[id]; changed(); }, 1020);
+      const T = tx(); T.put('shop_items', Object.assign({}, it, { mark: ((+it.mark || 0) + 1) % (MARKS + 1) })); T.commit();
     };
 
     /* ---------- пакеты ---------- */
@@ -9024,6 +9140,16 @@ window.LifeSettingsCss = `
     });
   }
 
+  /* значок огонька: вписывается в 96×96 с прозрачным фоном (PNG) */
+  function iconImage(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { const n = 96, c = document.createElement('canvas'); c.width = c.height = n; const k = Math.min(n / im.width, n / im.height), w = im.width * k, h = im.height * k;
+        c.getContext('2d').drawImage(im, (n - w) / 2, (n - h) / 2, w, h); URL.revokeObjectURL(u); res(c.toDataURL('image/png')); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Не удалось прочитать картинку')); }; im.src = u;
+    });
+  }
+
   function mount(el, ctx) {
     ctx = ctx || {};
     const core = ctx.core || global.LifeCore, S = ctx.settings, prof = ctx.profile || { name: () => '', saveName: async () => {} };
@@ -9118,6 +9244,13 @@ window.LifeSettingsCss = `
         <div class="se-row"><div class="l">Обоев: ${mine.length} из ${M.WALL_MAX}<small>JPG, PNG или WebP; сжимаются до ~1600 px</small></div><div class="v"><button type="button" class="ui-btn" data-wadd ${full || wl.busy || wl.rows === null ? 'disabled' : ''}>${wl.busy ? 'Загружаю…' : 'Добавить обои'}</button><input type="file" accept="image/*" multiple hidden data-wfile></div></div>
         ${wl.msg ? `<div class="se-msg" role="status">${esc(wl.msg)}</div>` : ''}`;
     }
+    /* значок огонька карманных Покупок (на телефоне подхватывается при обновлении списка) */
+    function fireBlock() {
+      const img = V('modules.shop.fireIcon');
+      return `<div class="se-sub">Карманная версия: значок огонька</div><div class="ui-mut">Картинка вместо 🔥 на карточках «Покупок» в телефоне (все списки). PNG с прозрачным фоном или любая картинка; вписывается в 96×96.</div>
+        <div class="se-pv"><span style="display:inline-flex;width:44px;height:44px;align-items:center;justify-content:center;border:1px solid var(--line,#ccc);border-radius:10px">${img ? `<img src=\"${esc(img)}\" alt="" style="width:32px;height:32px;object-fit:contain">` : '🔥'}</span>
+        <div><button type="button" class="ui-btn sm" data-a="fpick">Загрузить значок</button> <button type="button" class="ui-btn sm" data-a="fclear" ${img ? '' : 'disabled'}>Вернуть 🔥</button><input type="file" accept="image/*" hidden data-ffile></div></div>`;
+    }
     function secTheme() {
       const f = M.FONTS[V('theme.font')] || M.FONTS.onest;
       return `<section class="ui-card se-sec"><h2>Оформление</h2><div class="ui-mut">Изменения видны сразу. Свои фон, карточки и текст действуют в светлой теме.</div>
@@ -9126,6 +9259,7 @@ window.LifeSettingsCss = `
         ${rangeRow('theme.fontScale')}${rangeRow('theme.radius')}${row('theme.density', chips('theme.density', C('theme.density').opts))}${boolRow('theme.shadows')}${boolRow('theme.railLabels')}
         ${pagesBlock()}
         ${wallBlock()}
+        ${fireBlock()}
         ${resetBtn('theme.', 'Сбросить оформление')}<div class="ui-mut" style="font-size:12px;margin-top:8px">Тема, цвета и шрифты действуют на оболочку и экран «Обзор»; остальные экраны подключатся по мере переноса на новый стиль.</div></section>`;
     }
     function secModules() {
@@ -9233,6 +9367,7 @@ window.LifeSettingsCss = `
     body.addEventListener('change', async e => {
       const t = e.target; msg = ''; ok = '';
       if (t.dataset.wfile !== undefined) { if (t.files.length) addWalls(t.files); t.value = ''; return; }
+      if (t.dataset.ffile !== undefined) { if (!t.files[0]) return; try { S.set('modules.shop.fireIcon', await iconImage(t.files[0])); } catch (ex) { msg = ex.message; render(); } t.value = ''; return; }
       if (t.type === 'file') { if (!t.files[0]) return; try { S.set('profile.avatar', await resizeImage(t.files[0])); } catch (ex) { msg = ex.message; render(); } t.value = ''; return; }
       if (t.dataset.wbright) { wallPatch(t.dataset.wbright, { bright: Math.min(25, Math.max(5, Math.round(+t.value) || 15)) }); return; }
       if (t.dataset.tmsep) { const id = t.dataset.tmsep, sp = Object.assign({}, tcOf(id).sep); if (t.checked) sp[t.dataset.key] = true; else delete sp[t.dataset.key]; tmPatch(id, { sep: sp }); return; }
@@ -9270,6 +9405,8 @@ window.LifeSettingsCss = `
       if (d.reset) { S.reset([d.reset]); return; }
       if (d.resetsec) { S.reset(d.resetsec); return; }
       if (d.mv) { const arr = V(d.mv).slice(), i = arr.indexOf(d.id), j = i + +d.d; if (i < 0 || j < 0 || j >= arr.length) return; arr.splice(j, 0, arr.splice(i, 1)[0]); S.set(d.mv, arr); return; }
+      if (d.a === 'fpick') { body.querySelector('[data-ffile]').click(); return; }
+      if (d.a === 'fclear') { S.set('modules.shop.fireIcon', ''); return; }
       if (d.a === 'pick') { body.querySelector('input[type=file]').click(); return; }
       if (d.a === 'clear') { S.set('profile.avatar', ''); return; }
       if (d.a === 'savename') {
