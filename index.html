@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D168_M44_S39";</script>
+<script>window.LIFE_BUILD = "D169_M44_S40";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2132,6 +2132,7 @@
     { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board' },
     { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf' },
     { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat' },
+    { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
   const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
@@ -7822,6 +7823,305 @@ window.LifeLangCss = `
 
 </script>
 <script>
+/* ---- modules/kitchen-model.js ---- */
+/* «Кухня»: чистая логика (без экрана и базы). window.LifeKitchenModel
+   Питание продукта — на 100 г. Столбцы питания — в COLS: чтобы добавить витамины, достаточно добавить строку сюда и столбец/extra в базе. */
+(function (global) {
+  'use strict';
+  /* k — поле в базе; s — короткая подпись; l — полная подпись; u — единица */
+  const COLS = [
+    { k: 'kcal', s: 'Ккал', l: 'Калории', u: 'ккал' },
+    { k: 'protein', s: 'Белки', l: 'Белки', u: 'г' },
+    { k: 'fat', s: 'Жиры', l: 'Жиры', u: 'г' },
+    { k: 'carb_fast', s: 'Угл. быстрые', t: 'У. быстр.', l: 'Углеводы быстрые', u: 'г' },
+    { k: 'carb_slow', s: 'Угл. медленные', t: 'У. медл.', l: 'Углеводы медленные', u: 'г' }
+  ];
+  const num = v => { if (v == null || v === '') return null; const x = parseFloat(String(v).replace(',', '.').replace(/\s/g, '')); return isFinite(x) ? x : null; };
+  const r1 = x => Math.round(x * 10) / 10;
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const fmt = x => (x == null ? '—' : String(r1(x)).replace('.', ','));
+  const filled = p => COLS.some(c => p[c.k] != null);
+
+  /* что подгрузить из «Покупок»: карточки общей базы (списки 1–3; own_list пусто), которых ещё нет в Кухне ни по id, ни по названию */
+  function importPlan(shopItems, products) {
+    const bySrc = new Set(products.map(p => p.src_id).filter(Boolean)), byName = new Set(products.map(p => norm(p.name)));
+    const add = []; let have = 0;
+    shopItems.forEach(s => {
+      if (s.deleted_at || (s.own_list != null && s.own_list !== '')) return;
+      const nm = String(s.name || '').trim(); if (!nm) return;
+      if (bySrc.has(s.id) || byName.has(norm(nm))) { have++; return; }
+      byName.add(norm(nm)); bySrc.add(s.id);
+      add.push({ src_id: s.id, name: nm, price: +s.price || 0, unit: s.unit || 'кг' });
+    });
+    return { add, have };
+  }
+
+  /* рецепт: items = [{p, g}], products — все продукты. Итоги за всё блюдо; missing — продукты без питания или удалённые */
+  function calc(recipe, products) {
+    const by = {}; products.forEach(p => { by[p.id] = p; });
+    const t = {}; COLS.forEach(c => { t[c.k] = 0; });
+    let raw = 0; const missing = [], rows = [];
+    (recipe.items || []).forEach(it => {
+      const p = by[it.p], g = num(it.g) || 0; raw += g;
+      const row = { p: it.p, g, name: p ? p.name : null };
+      COLS.forEach(c => { row[c.k] = p && p[c.k] != null ? p[c.k] * g / 100 : null; if (row[c.k] != null) t[c.k] += row[c.k]; });
+      if (!p) missing.push('удалённый продукт'); else if (g > 0 && !filled(p)) missing.push(p.name);
+      rows.push(row);
+    });
+    const w = num(recipe.weight_g) > 0 ? num(recipe.weight_g) : raw, per = {};
+    COLS.forEach(c => { per[c.k] = w > 0 ? t[c.k] * 100 / w : 0; });
+    return { raw, weight: w, manual: num(recipe.weight_g) > 0, total: t, per, missing, rows, lost: raw > 0 && w < raw ? raw - w : 0 };
+  }
+
+  global.LifeKitchenModel = { COLS, num, norm, fmt, r1, filled, importPlan, calc };
+})(window);
+
+</script>
+<script>
+/* ---- modules/kitchen-css.js ---- */
+/* «Кухня»: стили. window.LifeKitchenCss */
+window.LifeKitchenCss = `
+.kt-app{--line:var(--ui-line,#d6d6d6);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ui-text,#404040);padding:14px;max-width:1100px}
+.kt-app *{box-sizing:border-box}.kt-app button{font:inherit;color:inherit;cursor:pointer}
+.kt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.kt-mut{font-size:12px;opacity:.7}.kt-sp{flex:1}
+.kt-btn{border:1px solid var(--line);background:var(--ui-card,#fff);border-radius:8px;padding:6px 12px}.kt-btn:hover{background:var(--ui-soft,#efefef)}
+.kt-btn.primary{background:var(--ui-main,#404040);border-color:var(--ui-main,#404040);color:var(--ui-on-main,#fff)}.kt-btn:disabled{opacity:.45;cursor:default}.kt-btn.sm{font-size:12px;padding:3px 8px}
+.kt-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.kt-tab{border:0;background:none;border-bottom:3px solid transparent;padding:7px 14px;opacity:.7}.kt-tab.on{border-bottom-color:var(--ui-main,#404040);opacity:1;font-weight:600}
+.kt-card{background:var(--ui-card,#fff);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.kt-in{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff);color:inherit;min-width:0}
+.kt-warn{color:var(--ui-bad,#b3261e);font-size:13px;margin:6px 0}.kt-ok{color:#1e7a3a;font-size:13px;margin:6px 0}
+.kt-wrap{overflow-x:auto}.kt-tbl{width:100%;border-collapse:collapse;font-size:13px}.kt-tbl th{font-weight:600;opacity:.75;text-align:left;padding:4px 4px;white-space:nowrap;position:sticky;top:0;background:var(--ui-card,#fff)}
+.kt-tbl td{padding:2px 3px;border-top:1px solid var(--line)}.kt-tbl .kt-in{width:100%}.kt-tbl td.n .kt-in{width:74px;text-align:right}.kt-tbl td.nm .kt-in{min-width:190px}.kt-tbl td.un .kt-in{width:56px}
+.kt-tbl td.num{text-align:right;white-space:nowrap}.kt-x{border:0;background:none;opacity:.45;font-size:16px;padding:2px 6px}.kt-x:hover{opacity:1;color:var(--ui-bad,#b3261e)}
+.kt-in.empty{background:rgba(255,205,0,.14)}
+.kt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.kt-rc{border:1px solid var(--line);border-radius:12px;background:var(--ui-card,#fff);padding:12px 14px;cursor:pointer}.kt-rc:hover{background:var(--ui-soft,#f3f3f3)}
+.kt-rc h3{margin:0 0 4px;font-size:16px}.kt-kb{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}
+.kt-kb div{min-width:0;overflow:hidden;background:var(--ui-soft,#f1f1f1);border-radius:8px;padding:5px 6px;text-align:center;line-height:1.2}.kt-kb b{display:block;font-size:15px}.kt-kb span{font-size:10.5px;opacity:.7}
+.kt-kb.big b{font-size:19px}.kt-name{font-size:18px;font-weight:600;width:100%}
+.kt-empty{padding:24px;text-align:center;opacity:.75}
+@media (max-width:640px){.kt-app{padding:8px}.kt-kb{grid-template-columns:repeat(3,minmax(0,1fr))}}
+`;
+
+</script>
+<script>
+/* ---- modules/kitchen-store.js ---- */
+/* «Кухня»: продукты и рецепты (SQL 0033). LifeKitchenStore.create(core) → S. Всё читается целиком при открытии (небольшие списки); записи — core.commit. */
+(function (global) {
+  'use strict';
+  const M = global.LifeKitchenModel, MOD = 'kitchen';
+  function create(core) {
+    const S = { products: [], recipes: [], state: 'loading', note: '', hasTable: true, onChange: null };
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
+    const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'ru');
+    const put = (table, row, jr) => core.commit({ writes: [{ table, rows: [row] }], journal: jr ? [Object.assign({ module: MOD }, jr)] : [] });
+    S.load = async function () {
+      if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const live = ['deleted_at=is.null'];
+        const [p, r] = await Promise.all([core.select('kitchen_products', { filters: live }), core.select('kitchen_recipes', { filters: live })]);
+        S.products = p.sort(byName); S.recipes = r.sort(byName); S.hasTable = true; S.state = 'ready'; S.note = '';
+      } catch (e) {
+        if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
+        else if (e.status === 404 || /kitchen_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Кухня заработает после SQL 0033_kitchen.sql (папка lifeerp-start-pack/db/migrations).'; }
+        else { S.state = 'error'; S.note = e.net ? 'Нет связи с базой.' : (e.message || 'Ошибка чтения'); }
+      }
+      changed();
+    };
+    const pRow = o => { const now = core.now(); return Object.assign({ id: newId('kp'), name: '', price: 0, unit: 'кг', kcal: null, protein: null, fat: null, carb_fast: null, carb_slow: null, extra: {}, src_id: null, created_at: now, updated_at: now, deleted_at: null }, o); };
+    S.addProduct = function (name) {
+      name = String(name || '').trim(); if (!name) return { error: 'Введите название.' };
+      if (S.products.some(p => M.norm(p.name) === M.norm(name))) return { error: 'Такой продукт уже есть.' };
+      const row = pRow({ name }); S.products.push(Object.assign({ user_id: core.me() }, row)); S.products.sort(byName);
+      put('kitchen_products', row, { op: 'create', entity_kind: 'product', entity_id: row.id, summary: 'Кухня: добавлен продукт «' + name + '»' }); changed(); return { id: row.id };
+    };
+    /* правка одного поля продукта (без перерисовки: экран держит фокус в таблице) */
+    S.setProduct = function (id, key, val) {
+      const p = S.products.find(x => x.id === id); if (!p) return;
+      if (key === 'name') { val = String(val || '').trim(); if (!val) return; }
+      else if (key === 'unit') val = String(val || '').trim() || 'кг';
+      else if (key === 'price') val = Math.max(0, M.num(val) || 0);
+      else val = M.num(val);
+      p[key] = val; p.updated_at = core.now();
+      const row = Object.assign({}, p); delete row.user_id; delete row.updated_by; put('kitchen_products', row);
+    };
+    S.usedIn = id => S.recipes.filter(r => (r.items || []).some(i => i.p === id));
+    S.delProduct = function (id) {
+      const i = S.products.findIndex(x => x.id === id); if (i < 0) return; const p = S.products[i]; S.products.splice(i, 1);
+      const row = Object.assign({}, p, { deleted_at: core.now(), updated_at: core.now() }); delete row.user_id; delete row.updated_by;
+      put('kitchen_products', row, { op: 'delete', entity_kind: 'product', entity_id: id, summary: 'Кухня: удалён продукт «' + p.name + '»' }); changed();
+    };
+    /* подгрузка из «Покупок»: читаем общие карточки, то что уже есть — пропускаем */
+    S.importShop = async function () {
+      let items; try { items = await core.select('shop_items', { filters: ['deleted_at=is.null'] }); } catch (e) { return { error: e.net ? 'Нет связи с базой.' : 'Не удалось прочитать «Покупки».' }; }
+      const pl = M.importPlan(items, S.products), rows = pl.add.map(a => pRow(a));
+      for (let i = 0; i < rows.length; i += 150) core.commit({ writes: [{ table: 'kitchen_products', rows: rows.slice(i, i + 150) }], journal: [] });
+      if (rows.length) core.commit({ writes: [], journal: [{ op: 'create', module: MOD, entity_kind: 'import', entity_id: 'shop', summary: 'Кухня: из «Покупок» подгружено продуктов: ' + rows.length }] });
+      rows.forEach(r => S.products.push(Object.assign({ user_id: core.me() }, r))); S.products.sort(byName);
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      changed(); return { added: rows.length, have: pl.have };
+    };
+    S.addRecipe = function () {
+      const now = core.now(), row = { id: newId('kr'), name: 'Новый рецепт', minutes: 0, weight_g: null, note: '', items: [], created_at: now, updated_at: now, deleted_at: null };
+      S.recipes.push(Object.assign({ user_id: core.me() }, row)); put('kitchen_recipes', row, { op: 'create', entity_kind: 'recipe', entity_id: row.id, summary: 'Кухня: новый рецепт' }); changed(); return row.id;
+    };
+    S.saveRecipe = function (r) {
+      const i = S.recipes.findIndex(x => x.id === r.id); if (i < 0) return;
+      const row = { id: r.id, name: String(r.name || '').trim() || 'Без названия', minutes: Math.max(0, Math.round(M.num(r.minutes) || 0)), weight_g: M.num(r.weight_g) > 0 ? M.r1(M.num(r.weight_g)) : null, note: String(r.note || ''), items: (r.items || []).map(x => ({ p: x.p, g: M.num(x.g) || 0 })), created_at: S.recipes[i].created_at, updated_at: core.now(), deleted_at: null };
+      S.recipes[i] = Object.assign({ user_id: core.me() }, row); put('kitchen_recipes', row);
+    };
+    S.delRecipe = function (id) {
+      const i = S.recipes.findIndex(x => x.id === id); if (i < 0) return; const r = S.recipes[i]; S.recipes.splice(i, 1);
+      const row = Object.assign({}, r, { deleted_at: core.now(), updated_at: core.now() }); delete row.user_id; delete row.updated_by;
+      put('kitchen_recipes', row, { op: 'delete', entity_kind: 'recipe', entity_id: id, summary: 'Кухня: удалён рецепт «' + r.name + '»' }); changed();
+    };
+    return S;
+  }
+  global.LifeKitchenStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/kitchen.js ---- */
+/* «Кухня» (компьютер): база продуктов (ккал, БЖУ на 100 г) и рецепты с расчётом питания.
+   Данные — LifeKitchenStore (SQL 0033), расчёты — LifeKitchenModel. Точка входа: LifeModules.kitchen.mount(el, {core, onAuthLost}) → {unmount}. */
+(function (global) {
+  'use strict';
+  const M = global.LifeKitchenModel, UIK = 'kitchen-ui';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const val = x => (x == null ? '' : String(x).replace('.', ','));
+
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {};
+    const core = ctxIn.core || global.LifeCore, S = global.LifeKitchenStore.create(core);
+    if (!document.getElementById('kt-css')) { const s = document.createElement('style'); s.id = 'kt-css'; s.textContent = global.LifeKitchenCss; document.head.appendChild(s); }
+    const root = document.createElement('div'); root.className = 'kt-app'; el.appendChild(root);
+    const u0 = core.store.get(UIK, null) || {}, ui = { tab: u0.tab === 'recipes' ? 'recipes' : 'products', q: '' };
+    let alive = true, msg = '', msgBad = false, draft = null;   /* draft — рецепт, открытый на правку */
+    const saveUi = () => core.store.set(UIK, { tab: ui.tab });
+
+    const kbHtml = (t, big) => '<div class="kt-kb' + (big ? ' big' : '') + '">' + M.COLS.map(c => '<div><b>' + M.fmt(t[c.k]) + '</b><span>' + esc(c.t || c.s) + '</span></div>').join('') + '</div>';
+
+    function productsHtml() {
+      const q = M.norm(ui.q), list = S.products.filter(p => !q || M.norm(p.name).indexOf(q) >= 0);
+      let h = '<div class="kt-row"><input class="kt-in" data-f="q" placeholder="Поиск по названию" value="' + esc(ui.q) + '" style="width:220px">'
+        + '<input class="kt-in" data-f="newname" placeholder="Новый продукт" style="width:200px"><button class="kt-btn primary" data-act="addp">+ Добавить</button><span class="kt-sp"></span>'
+        + '<button class="kt-btn" data-act="imp" title="Берёт карточки списков «Покупок» 1, 2, 3; что уже есть — пропускает">Подгрузить из Покупок</button></div>';
+      if (msg) h += '<div class="' + (msgBad ? 'kt-warn' : 'kt-ok') + '">' + esc(msg) + '</div>';
+      h += '<div class="kt-mut">Калории и БЖУ — на 100 г продукта. Пустая (подсвеченная) клетка = ещё не заполнено. Всего продуктов: ' + S.products.length + '.</div>';
+      if (!list.length) return h + '<div class="kt-empty">' + (S.products.length ? 'Ничего не найдено.' : 'Продуктов пока нет. Нажмите «Подгрузить из Покупок» или добавьте вручную.') + '</div>';
+      h += '<div class="kt-card kt-wrap"><table class="kt-tbl"><thead><tr><th>Название</th><th>Цена</th><th>Ед.</th>' + M.COLS.map(c => '<th title="' + esc(c.l) + ', ' + c.u + ' на 100 г">' + esc(c.s) + '</th>').join('') + '<th></th></tr></thead><tbody>';
+      list.forEach(p => {
+        h += '<tr data-id="' + esc(p.id) + '"><td class="nm"><input class="kt-in" data-k="name" value="' + esc(p.name) + '"></td><td class="n"><input class="kt-in" data-k="price" inputmode="decimal" value="' + val(p.price) + '"></td><td class="un"><input class="kt-in" data-k="unit" value="' + esc(p.unit) + '"></td>'
+          + M.COLS.map(c => '<td class="n"><input class="kt-in' + (p[c.k] == null ? ' empty' : '') + '" data-k="' + c.k + '" inputmode="decimal" value="' + val(p[c.k]) + '"></td>').join('') + '<td><button class="kt-x" data-act="delp" title="Удалить">×</button></td></tr>';
+      });
+      return h + '</tbody></table></div>';
+    }
+
+    function recipesHtml() {
+      if (draft) return editorHtml();
+      let h = '<div class="kt-row"><button class="kt-btn primary" data-act="addr">+ Добавить рецепт</button></div>';
+      if (!S.recipes.length) return h + '<div class="kt-empty">Рецептов пока нет.</div>';
+      h += '<div class="kt-grid">';
+      S.recipes.forEach(r => {
+        const c = M.calc(r, S.products);
+        h += '<div class="kt-rc" data-act="openr" data-id="' + esc(r.id) + '"><h3>' + esc(r.name) + '</h3><div class="kt-mut">' + (r.minutes ? r.minutes + ' мин · ' : '') + 'вес ' + M.fmt(c.weight) + ' г' + (c.manual ? ' (скорректирован)' : '') + ' · ингредиентов: ' + (r.items || []).length + '</div>' + kbHtml(c.total)
+          + '<div class="kt-mut">на 100 г: ' + M.fmt(c.per.kcal) + ' ккал · Б ' + M.fmt(c.per.protein) + ' · Ж ' + M.fmt(c.per.fat) + '</div>' + (c.missing.length ? '<div class="kt-warn">Не заполнено питание: ' + esc(c.missing.slice(0, 3).join(', ')) + (c.missing.length > 3 ? '…' : '') + '</div>' : '') + '</div>';
+      });
+      return h + '</div>';
+    }
+
+    function totalsHtml() {
+      const c = M.calc(draft, S.products);
+      return '<div class="kt-mut">Всё блюдо:</div>' + kbHtml(c.total, true)
+        + '<div class="kt-mut">На 100 г готового блюда:</div>' + kbHtml(c.per)
+        + '<div class="kt-row"><span>Вес ингредиентов: <b>' + M.fmt(c.raw) + ' г</b></span><label>Вес готового, г: <input class="kt-in" data-r="weight_g" inputmode="decimal" style="width:90px" placeholder="' + M.fmt(c.raw) + '" value="' + val(draft.weight_g) + '"></label>'
+        + (c.manual ? '<button class="kt-btn sm" data-act="wreset">Сбросить</button>' : '') + (c.lost ? '<span class="kt-mut">усушка: ' + M.fmt(c.lost) + ' г (' + Math.round(c.lost * 100 / c.raw) + '%)</span>' : '') + '</div>'
+        + (c.missing.length ? '<div class="kt-warn">Не заполнено питание у: ' + esc(c.missing.join(', ')) + ' — в итог они пока не входят.</div>' : '');
+    }
+
+    function editorHtml() {
+      const c = M.calc(draft, S.products);
+      let h = '<div class="kt-row"><button class="kt-btn" data-act="back">← К рецептам</button><span class="kt-sp"></span><button class="kt-btn" data-act="delr">Удалить рецепт</button></div><div class="kt-card">'
+        + '<div class="kt-row"><input class="kt-in kt-name" data-r="name" value="' + esc(draft.name) + '"></div>'
+        + '<div class="kt-row"><label>Время приготовления, мин: <input class="kt-in" data-r="minutes" inputmode="numeric" style="width:80px" value="' + (draft.minutes || '') + '"></label></div>'
+        + '<datalist id="kt-dl">' + S.products.map(p => '<option value="' + esc(p.name) + '">').join('') + '</datalist>'
+        + '<div class="kt-wrap"><table class="kt-tbl"><thead><tr><th>Продукт</th><th>Вес, г</th>' + M.COLS.map(x => '<th>' + esc(x.s) + '</th>').join('') + '<th></th></tr></thead><tbody>';
+      (draft.items || []).forEach((it, i) => {
+        const p = S.products.find(x => x.id === it.p), row = c.rows[i];
+        h += '<tr data-i="' + i + '"><td class="nm"><input class="kt-in' + (it.p && !p ? ' empty' : '') + '" list="kt-dl" data-i-k="p" placeholder="Выберите продукт" value="' + esc(p ? p.name : '') + '"></td><td class="n"><input class="kt-in" data-i-k="g" inputmode="decimal" value="' + val(it.g || '') + '"></td>'
+          + M.COLS.map(x => '<td class="num">' + (row && row[x.k] != null ? M.fmt(row[x.k]) : '—') + '</td>').join('') + '<td><button class="kt-x" data-act="deli" title="Убрать">×</button></td></tr>';
+      });
+      h += '</tbody></table></div><div class="kt-row"><button class="kt-btn" data-act="addi">+ Ингредиент</button></div><div id="kt-tot">' + totalsHtml() + '</div>'
+        + '<div class="kt-row"><textarea class="kt-in" data-r="note" rows="3" placeholder="Заметка: как готовить" style="width:100%">' + esc(draft.note) + '</textarea></div></div>';
+      return h;
+    }
+
+    function render() {
+      if (!alive) return;
+      const act = document.activeElement; if (act && root.contains(act) && act.tagName !== 'BODY') return;   /* не мешаем вводу: перерисуем при потере фокуса */
+      paint();
+    }
+    function paint() {
+      let h = '<div class="kt-tabs"><button class="kt-tab' + (ui.tab === 'products' ? ' on' : '') + '" data-tab="products">Продукты</button><button class="kt-tab' + (ui.tab === 'recipes' ? ' on' : '') + '" data-tab="recipes">Рецепты</button></div>';
+      if (S.state === 'loading') h += '<div class="kt-empty">Загрузка…</div>';
+      else if (S.state === 'error') h += '<div class="kt-warn">' + esc(S.note) + '</div>';
+      else if (!S.hasTable) h += '<div class="kt-warn">' + esc(S.note) + '</div>';
+      else h += ui.tab === 'products' ? productsHtml() : recipesHtml();
+      root.innerHTML = h;
+    }
+    const flash = (t, bad) => { msg = t; msgBad = !!bad; paint(); };
+
+    /* ввод: значения в таблице продуктов и рецепте сохраняются по change */
+    root.addEventListener('input', e => {
+      const t = e.target;
+      if (t.dataset.f === 'q') { ui.q = t.value; const pos = t.selectionStart; paint(); const n = root.querySelector('[data-f=q]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { /* нет */ } } return; }
+      if (draft && (t.dataset.r === 'weight_g' || t.dataset.iK === 'g')) {
+        if (t.dataset.r) draft.weight_g = t.value; else { const i = +t.closest('tr').dataset.i; draft.items[i].g = t.value; }
+        const tot = root.querySelector('#kt-tot'); if (tot) { const w = root.querySelector('[data-r=weight_g]'), hadFocus = w === t; tot.innerHTML = totalsHtml(); if (hadFocus) { const n = root.querySelector('[data-r=weight_g]'); n.focus(); try { n.setSelectionRange(t.selectionStart, t.selectionStart); } catch (x) { /* нет */ } } }
+        if (t.dataset.iK === 'g') { const i = +t.closest('tr').dataset.i, c = M.calc(draft, S.products), cells = t.closest('tr').querySelectorAll('td.num'); M.COLS.forEach((x, k) => { cells[k].textContent = c.rows[i][x.k] != null ? M.fmt(c.rows[i][x.k]) : '—'; }); }
+      }
+    });
+    root.addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.k && !draft) { const id = t.closest('tr').dataset.id; S.setProduct(id, t.dataset.k, t.value); const p = S.products.find(x => x.id === id); if (p && t.dataset.k !== 'name' && t.dataset.k !== 'unit') { t.value = val(p[t.dataset.k]); t.classList.toggle('empty', p[t.dataset.k] == null); if (t.dataset.k === 'price') t.value = val(p.price); } else if (p && t.dataset.k === 'name') t.value = p.name; return; }
+      if (draft && t.dataset.r) { draft[t.dataset.r] = t.value; S.saveRecipe(draft); const sv = S.recipes.find(x => x.id === draft.id); if (sv) draft.name = sv.name; return; }
+      if (draft && t.dataset.iK) {
+        const i = +t.closest('tr').dataset.i;
+        if (t.dataset.iK === 'p') { const p = S.products.find(x => M.norm(x.name) === M.norm(t.value)); if (!p) { t.classList.add('empty'); draft.items[i].p = ''; S.saveRecipe(draft); return; } draft.items[i].p = p.id; S.saveRecipe(draft); paint(); return; }
+        S.saveRecipe(draft);
+      }
+    });
+    root.addEventListener('focusout', () => setTimeout(() => { if (alive && !root.contains(document.activeElement)) render(); }, 80));
+    root.addEventListener('click', e => {
+      const tb = e.target.closest('[data-tab]'); if (tb) { ui.tab = tb.dataset.tab; ui.q = ''; msg = ''; draft = null; saveUi(); paint(); return; }
+      const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+      if (a === 'addp') { const n = root.querySelector('[data-f=newname]'), r = S.addProduct(n.value); if (r.error) { flash(r.error, true); return; } msg = ''; ui.q = ''; paint(); const id = r.id, f = root.querySelector('tr[data-id="' + id + '"] [data-k=kcal]'); if (f) f.focus(); return; }
+      if (a === 'imp') { b.disabled = true; b.textContent = 'Загрузка…'; S.importShop().then(r => { if (!alive) return; if (r.error) flash(r.error, true); else flash('Добавлено: ' + r.added + '. Уже было в Кухне: ' + r.have + '.', false); }); return; }
+      if (a === 'delp') { const id = b.closest('tr').dataset.id, p = S.products.find(x => x.id === id), used = S.usedIn(id); if (!confirm('Удалить продукт «' + (p ? p.name : '') + '»?' + (used.length ? '\nОн используется в рецептах: ' + used.map(r => r.name).join(', ') + '.' : ''))) return; S.delProduct(id); paint(); return; }
+      if (a === 'addr') { const id = S.addRecipe(); draft = JSON.parse(JSON.stringify(S.recipes.find(r => r.id === id))); paint(); const n = root.querySelector('[data-r=name]'); if (n) { n.focus(); n.select(); } return; }
+      if (a === 'openr') { const r = S.recipes.find(x => x.id === b.dataset.id); if (r) { draft = JSON.parse(JSON.stringify(r)); paint(); } return; }
+      if (a === 'back') { draft = null; paint(); return; }
+      if (a === 'delr') { if (confirm('Удалить рецепт «' + draft.name + '»?')) { S.delRecipe(draft.id); draft = null; paint(); } return; }
+      if (a === 'addi') { draft.items.push({ p: '', g: 0 }); paint(); const n = root.querySelectorAll('[data-i-k=p]'); if (n.length) n[n.length - 1].focus(); return; }
+      if (a === 'deli') { draft.items.splice(+b.closest('tr').dataset.i, 1); S.saveRecipe(draft); paint(); return; }
+      if (a === 'wreset') { draft.weight_g = null; S.saveRecipe(draft); paint(); }
+    });
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f === 'newname') { e.preventDefault(); root.querySelector('[data-act=addp]').click(); } });
+
+    S.onChange = () => { if (alive) render(); };
+    const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 1500);
+    paint(); S.load();
+    return { unmount() { alive = false; clearInterval(onAuth); S.onChange = null; root.remove(); } };
+  }
+  global.LifeModules = global.LifeModules || {}; global.LifeModules.kitchen = { mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/state-model.js ---- */
 /* «Состояние» (компьютер): чистые расчёты без экрана и без базы. window.LifeStateModel.
    Данные те же, что у телефонной вкладки «Эмоции»: отметка (mood_marks) = момент, сила −5…5, комментарий, чувства (mood_tags).
@@ -10810,6 +11110,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     chat: svg('<path d="M4 5.500h10a1.500 1.500 0 011.500 1.500v5a1.500 1.500 0 01-1.500 1.500H8.500L5.500 16v-2.500H4A1.500 1.500 0 012.500 12V7A1.500 1.500 0 014 5.500z"/><path d="M18 9.500h1.500A1.500 1.500 0 0121 11v5a1.500 1.500 0 01-1.500 1.500H18.500V20l-3-2.500H11"/>'),
     shelf: svg('<path d="M5 20V6.5a1.500 1.500 0 011.500-1.500H9v15"/><path d="M9 20V5h3.500v15"/><path d="M15.200 20.200l-1-15 3.300-.4 2 15z"/><path d="M4 20h17"/>'),
     book: svg('<path d="M5 4.5h11a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'),
+    pot: svg('<path d="M5 10h14v6a4 4 0 01-4 4H9a4 4 0 01-4-4z"/><path d="M3.500 10h17"/><path d="M9 7c0-1.500 1.500-1.500 1.500-3M14 7c0-1.500 1.500-1.500 1.500-3"/>'),
     heart: svg('<path d="M12 20s-7.5-4.500-7.5-10A4.3 4.3 0 0112 7.5 4.3 4.3 0 0119.500 10c0 5.5-7.5 10-7.5 10z"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500V21M3 12h2.5M18.500 12H21M5.600 5.600l1.8 1.8M16.600 16.600l1.8 1.8M5.600 18.400l1.8-1.8M16.600 7.400l1.8-1.8"/>')
   };
@@ -10890,6 +11191,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       { id: 'board', title: 'Доска', rail: 'Доска', icon: 'board', mount: (box, ctx) => global.LifeModules.board.mount(box, ctx) },
       { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf', mount: (box, ctx) => global.LifeModules.library.mount(box, ctx) },
       { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat', mount: (box, ctx) => global.LifeModules.lang.mount(box, ctx) },
+      { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot', mount: (box, ctx) => global.LifeModules.kitchen.mount(box, ctx) },
       { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart', mount: (box, ctx) => global.LifeModules.state.mount(box, ctx) },
       { id: 'settings', title: 'Настройки', menu: true, mount: (box, ctx) => global.LifeModules.settings.mount(box, ctx) },
       { id: 'data', title: 'Данные', menu: true, mount: (box, ctx) => global.LifeModules.data.mount(box, ctx) },
