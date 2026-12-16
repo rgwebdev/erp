@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D162_M43_S39";</script>
+<script>window.LIFE_BUILD = "D163_M44_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -3197,7 +3197,23 @@ window.LifeDiaryCss += `
     return { n, ms, c };
   }
   function hasDataOn(D, cardId, day) { return D.entries.some(e => e.meta && e.meta.card === cardId && e.local_date === day && !e.deleted_at && (isSess(e) || e.duration_sec)); }
-  function isShown(D, c, day) { return !c.archived_from || (day < c.archived_from && hasDataOn(D, c.id, day)); }
+  /* «Временная» карточка (дело из Сфер без своего таймера): archived_from = TEMP. Видна только в дни с записями и пока идёт; «Закрепить» делает её обычной. */
+  const TEMP = '9999-12-31';
+  function isShown(D, c, day) {
+    if (c.archived_from === TEMP) return hasDataOn(D, c.id, day) || D.runs.some(r => r.card_id === c.id && String(r.started_at).slice(0, 10) <= day);
+    return !c.archived_from || (day < c.archived_from && hasDataOn(D, c.id, day));
+  }
+  /* Время, записанное в «Сферах и делах» без карточки таймера (D.sph): по делам за день {id, title, kind, n, ms, c} */
+  function sphereDay(D, day) {
+    const by = {}, out = [];
+    (D.sph || []).forEach(e => {
+      if (e.deleted_at || e.local_date !== day || e.subject_kind !== 'item') return;
+      const sess = isSess(e), corr = e.kind === 'correction'; if (!sess && !corr) return;
+      let r = by[e.subject_id]; if (!r) { const it = (D.items || {})[e.subject_id]; r = by[e.subject_id] = { id: e.subject_id, title: it ? it.title : 'дело удалено', kind: it ? it.kind : '', n: 0, ms: 0, c: 0 }; out.push(r); }
+      r.ms += (+e.duration_sec || 0) * 1000; if (sess) r.n++; else r.c += Math.round((+e.duration_sec || 0) / 60);
+    });
+    return out.filter(r => r.ms !== 0 || r.n).sort((a, b) => b.ms - a.ms);
+  }
   /* порядок карточек: сегодня — идущие сверху, затем по последнему запуску; прошлые дни — по убыванию времени */
   function ordered(D, day, today, tz, now) {
     const list = D.cards.filter(c => isShown(D, c, day)).map((c, i) => ({ c, i }));
@@ -3261,7 +3277,7 @@ window.LifeDiaryCss += `
   }
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  global.LifeTimersModel = { entryFlag, parseDur, fmtDurIn, pad, MAX_TARGETS, BELLS, fmt, fmtClock, fmtCorr, fmtCorrShort, dayKey, offsetMin, zonedTs, hm, isoZoned, shiftDay, dayLabel, byId, cardOf, targetsOf, targetName,
+  global.LifeTimersModel = { TEMP, sphereDay, entryFlag, parseDur, fmtDurIn, pad, MAX_TARGETS, BELLS, fmt, fmtClock, fmtCorr, fmtCorrShort, dayKey, offsetMin, zonedTs, hm, isoZoned, shiftDay, dayLabel, byId, cardOf, targetsOf, targetName,
     selTarget, subjectOf, runOf, isSess, stats, hasDataOn, isShown, ordered, buildDayExport, buildRangeExport, firstDataDay, detUuid, esc };
 })(window);
 
@@ -7886,7 +7902,7 @@ window.LifeStateCss = `
 
   function create(core) {
     const TZ = core.TZ;
-    const D = { cards: [], targets: [], runs: [], entries: [], items: {} };
+    const D = { cards: [], targets: [], runs: [], entries: [], items: {}, sph: [] };
     const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null };
     const iso = ms => new Date(ms).toISOString();
     const device = () => (core.config && core.config.device) || 'pocket';
@@ -7899,11 +7915,11 @@ window.LifeStateCss = `
       D.targets = d.targets || [];
       D.runs = (d.runs || []).filter(r => !r.deleted_at);
       D.entries = (d.entries || []).filter(r => !r.deleted_at);
-      D.items = d.items || {};
+      D.items = d.items || {}; D.sph = (d.sph || []).filter(r => !r.deleted_at);
     }
     function saveCache() {
       const from = M.shiftDay(S.today(), -CACHE_DAYS);
-      core.cache.set(CACHE, { cards: D.cards, targets: D.targets, runs: D.runs, items: D.items, entries: D.entries.filter(e => e.local_date >= from) });
+      core.cache.set(CACHE, { cards: D.cards, targets: D.targets, runs: D.runs, items: D.items, sph: D.sph.filter(e => e.local_date >= from), entries: D.entries.filter(e => e.local_date >= from) });
     }
     S.load = async function () {
       if (S.state !== 'ready') S.state = 'loading'; changed();
@@ -7917,7 +7933,9 @@ window.LifeStateCss = `
           core.select('sphere_items', { filters: nd, columns: 'id,title,done,kind' })
         ]);
         const map = {}; items.forEach(i => { map[i.id] = { title: i.title, done: !!i.done, kind: i.kind }; });
-        apply({ cards, targets, runs, entries, items: map });
+        /* время, записанное в «Сферах и делах» без карточки таймера (все, и старые) */
+        let sph = []; try { sph = await core.select('time_entries', { filters: ['subject_module=eq.spheres', 'meta->>card=is.null', 'deleted_at=is.null'], columns: 'id,subject_kind,subject_id,kind,duration_sec,local_date,deleted_at' }); } catch (e) { if (e.auth) throw e; sph = D.sph; }
+        apply({ cards, targets, runs, entries, items: map, sph });
         saveCache(); S.state = 'ready'; S.note = ''; S.loadedAt = Date.now();
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
@@ -8044,6 +8062,27 @@ window.LifeStateCss = `
       T.put('timer_cards', Object.assign({}, c, { last_target: next.id }));
       if (run) T.log('change', 'run', run.id, `Таймер «${c.name}»: дело переключено на «${tname(next)}»`);
       T.commit();
+    };
+
+    /* ---------- запуск на деле из «Сфер» без своей карточки ---------- */
+    /* Есть карточка с этим делом — запускаем её на этом деле. Нет — заводим временную карточку (видна только в дни с записями, «Закрепить» оставляет её). */
+    S.startItem = function (itemId, title, kind) {
+      if (D.runs.some(r => r.locked)) return { ok: false, msg: 'Таймер на замке. Снимите замок: свайп вправо по идущей карточке или значок замка.' };
+      if (D.runs.length >= 2) return { ok: false, msg: 'Уже идут два таймера. Остановите один из них.' };
+      D.items[itemId] = Object.assign({ title, done: false, kind }, D.items[itemId] || {});
+      const ofItem = t => t.kind === 'item' && t.item_id === itemId && !t.deleted_at && card(t.card_id);
+      const free = D.targets.filter(ofItem).filter(t => !M.runOf(D, t.card_id)).sort((a, b) => (card(a.card_id).archived_from ? 1 : 0) - (card(b.card_id).archived_from ? 1 : 0))[0];
+      if (D.targets.some(ofItem) && !free) return { ok: false, msg: 'Таймер этого дела уже идёт.' };
+      if (free) { const c = card(free.card_id), T = tx(); T.put('timer_cards', Object.assign({}, c, { last_target: free.id })); T.commit(); const r = S.start(c.id); r.name = c.name; return r; }
+      const T = tx(), id = newId('tc'), name = String(title || 'Дело').trim().slice(0, 60) || 'Дело';
+      const tg = targetRow({ id: newId('tg'), card_id: id, kind: 'item', item_id: itemId, sort: 1024 });
+      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
+      T.log('create', 'card', id, 'Временный таймер для дела из СД: ' + name); T.commit();
+      const r = S.start(id); r.name = name; r.created = true; return r;
+    };
+    S.pinCard = function (id) {
+      const c = card(id); if (!c || c.archived_from !== M.TEMP) return false;
+      const T = tx(); T.put('timer_cards', Object.assign({}, c, { archived_from: null })); T.log('change', 'card', id, 'Таймер закреплён: ' + c.name); T.commit(); return true;
     };
 
     /* ---------- запуск и остановка ---------- */

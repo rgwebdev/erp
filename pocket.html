@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D162_M43_S39";</script>
+<script>window.LIFE_BUILD = "D163_M44_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -503,7 +503,23 @@
     return { n, ms, c };
   }
   function hasDataOn(D, cardId, day) { return D.entries.some(e => e.meta && e.meta.card === cardId && e.local_date === day && !e.deleted_at && (isSess(e) || e.duration_sec)); }
-  function isShown(D, c, day) { return !c.archived_from || (day < c.archived_from && hasDataOn(D, c.id, day)); }
+  /* «Временная» карточка (дело из Сфер без своего таймера): archived_from = TEMP. Видна только в дни с записями и пока идёт; «Закрепить» делает её обычной. */
+  const TEMP = '9999-12-31';
+  function isShown(D, c, day) {
+    if (c.archived_from === TEMP) return hasDataOn(D, c.id, day) || D.runs.some(r => r.card_id === c.id && String(r.started_at).slice(0, 10) <= day);
+    return !c.archived_from || (day < c.archived_from && hasDataOn(D, c.id, day));
+  }
+  /* Время, записанное в «Сферах и делах» без карточки таймера (D.sph): по делам за день {id, title, kind, n, ms, c} */
+  function sphereDay(D, day) {
+    const by = {}, out = [];
+    (D.sph || []).forEach(e => {
+      if (e.deleted_at || e.local_date !== day || e.subject_kind !== 'item') return;
+      const sess = isSess(e), corr = e.kind === 'correction'; if (!sess && !corr) return;
+      let r = by[e.subject_id]; if (!r) { const it = (D.items || {})[e.subject_id]; r = by[e.subject_id] = { id: e.subject_id, title: it ? it.title : 'дело удалено', kind: it ? it.kind : '', n: 0, ms: 0, c: 0 }; out.push(r); }
+      r.ms += (+e.duration_sec || 0) * 1000; if (sess) r.n++; else r.c += Math.round((+e.duration_sec || 0) / 60);
+    });
+    return out.filter(r => r.ms !== 0 || r.n).sort((a, b) => b.ms - a.ms);
+  }
   /* порядок карточек: сегодня — идущие сверху, затем по последнему запуску; прошлые дни — по убыванию времени */
   function ordered(D, day, today, tz, now) {
     const list = D.cards.filter(c => isShown(D, c, day)).map((c, i) => ({ c, i }));
@@ -567,7 +583,7 @@
   }
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  global.LifeTimersModel = { entryFlag, parseDur, fmtDurIn, pad, MAX_TARGETS, BELLS, fmt, fmtClock, fmtCorr, fmtCorrShort, dayKey, offsetMin, zonedTs, hm, isoZoned, shiftDay, dayLabel, byId, cardOf, targetsOf, targetName,
+  global.LifeTimersModel = { TEMP, sphereDay, entryFlag, parseDur, fmtDurIn, pad, MAX_TARGETS, BELLS, fmt, fmtClock, fmtCorr, fmtCorrShort, dayKey, offsetMin, zonedTs, hm, isoZoned, shiftDay, dayLabel, byId, cardOf, targetsOf, targetName,
     selTarget, subjectOf, runOf, isSess, stats, hasDataOn, isShown, ordered, buildDayExport, buildRangeExport, firstDataDay, detUuid, esc };
 })(window);
 
@@ -847,6 +863,15 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
 .tm-picker button:hover{background:var(--surface)}
 .tm-picker small{color:var(--muted);display:block}
 .tagchip.item{border-style:solid}
+
+.sph{ margin: 12px 0; }
+.sph-d{ background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.sph-s{ cursor: pointer; font-size: 14px; color: var(--muted); }
+.sph-l{ list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sph-l li{ display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.sph-l li b{ font-family: var(--font-mono); font-weight: 500; white-space: nowrap; }
+.sph-l small{ color: var(--muted); }
+.sph-run[hidden]{ display: none; }
 `;
 
 </script>
@@ -865,7 +890,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
 
   function create(core) {
     const TZ = core.TZ;
-    const D = { cards: [], targets: [], runs: [], entries: [], items: {} };
+    const D = { cards: [], targets: [], runs: [], entries: [], items: {}, sph: [] };
     const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null };
     const iso = ms => new Date(ms).toISOString();
     const device = () => (core.config && core.config.device) || 'pocket';
@@ -878,11 +903,11 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       D.targets = d.targets || [];
       D.runs = (d.runs || []).filter(r => !r.deleted_at);
       D.entries = (d.entries || []).filter(r => !r.deleted_at);
-      D.items = d.items || {};
+      D.items = d.items || {}; D.sph = (d.sph || []).filter(r => !r.deleted_at);
     }
     function saveCache() {
       const from = M.shiftDay(S.today(), -CACHE_DAYS);
-      core.cache.set(CACHE, { cards: D.cards, targets: D.targets, runs: D.runs, items: D.items, entries: D.entries.filter(e => e.local_date >= from) });
+      core.cache.set(CACHE, { cards: D.cards, targets: D.targets, runs: D.runs, items: D.items, sph: D.sph.filter(e => e.local_date >= from), entries: D.entries.filter(e => e.local_date >= from) });
     }
     S.load = async function () {
       if (S.state !== 'ready') S.state = 'loading'; changed();
@@ -896,7 +921,9 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
           core.select('sphere_items', { filters: nd, columns: 'id,title,done,kind' })
         ]);
         const map = {}; items.forEach(i => { map[i.id] = { title: i.title, done: !!i.done, kind: i.kind }; });
-        apply({ cards, targets, runs, entries, items: map });
+        /* время, записанное в «Сферах и делах» без карточки таймера (все, и старые) */
+        let sph = []; try { sph = await core.select('time_entries', { filters: ['subject_module=eq.spheres', 'meta->>card=is.null', 'deleted_at=is.null'], columns: 'id,subject_kind,subject_id,kind,duration_sec,local_date,deleted_at' }); } catch (e) { if (e.auth) throw e; sph = D.sph; }
+        apply({ cards, targets, runs, entries, items: map, sph });
         saveCache(); S.state = 'ready'; S.note = ''; S.loadedAt = Date.now();
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
@@ -1023,6 +1050,27 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       T.put('timer_cards', Object.assign({}, c, { last_target: next.id }));
       if (run) T.log('change', 'run', run.id, `Таймер «${c.name}»: дело переключено на «${tname(next)}»`);
       T.commit();
+    };
+
+    /* ---------- запуск на деле из «Сфер» без своей карточки ---------- */
+    /* Есть карточка с этим делом — запускаем её на этом деле. Нет — заводим временную карточку (видна только в дни с записями, «Закрепить» оставляет её). */
+    S.startItem = function (itemId, title, kind) {
+      if (D.runs.some(r => r.locked)) return { ok: false, msg: 'Таймер на замке. Снимите замок: свайп вправо по идущей карточке или значок замка.' };
+      if (D.runs.length >= 2) return { ok: false, msg: 'Уже идут два таймера. Остановите один из них.' };
+      D.items[itemId] = Object.assign({ title, done: false, kind }, D.items[itemId] || {});
+      const ofItem = t => t.kind === 'item' && t.item_id === itemId && !t.deleted_at && card(t.card_id);
+      const free = D.targets.filter(ofItem).filter(t => !M.runOf(D, t.card_id)).sort((a, b) => (card(a.card_id).archived_from ? 1 : 0) - (card(b.card_id).archived_from ? 1 : 0))[0];
+      if (D.targets.some(ofItem) && !free) return { ok: false, msg: 'Таймер этого дела уже идёт.' };
+      if (free) { const c = card(free.card_id), T = tx(); T.put('timer_cards', Object.assign({}, c, { last_target: free.id })); T.commit(); const r = S.start(c.id); r.name = c.name; return r; }
+      const T = tx(), id = newId('tc'), name = String(title || 'Дело').trim().slice(0, 60) || 'Дело';
+      const tg = targetRow({ id: newId('tg'), card_id: id, kind: 'item', item_id: itemId, sort: 1024 });
+      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
+      T.log('create', 'card', id, 'Временный таймер для дела из СД: ' + name); T.commit();
+      const r = S.start(id); r.name = name; r.created = true; return r;
+    };
+    S.pinCard = function (id) {
+      const c = card(id); if (!c || c.archived_from !== M.TEMP) return false;
+      const T = tx(); T.put('timer_cards', Object.assign({}, c, { archived_from: null })); T.log('change', 'card', id, 'Таймер закреплён: ' + c.name); T.commit(); return true;
     };
 
     /* ---------- запуск и остановка ---------- */
@@ -1358,7 +1406,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
   const S_today = env => env.S.today();
 
   /* дело из «Сфер и дел»: список с поиском, читается один раз за открытие */
-  async function pickItem(env, cid, box) {
+  async function pickItem(env, cid, box, onPick) {
     if (!box.hidden) { box.hidden = true; return; }
     box.hidden = false; box.innerHTML = '<small>Загрузка…</small>';
     try {
@@ -1377,7 +1425,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       const t = qi.value.trim().toLowerCase(); list.textContent = '';
       rows.filter(r => !t || (r.p + ' ' + r.i.title).toLowerCase().includes(t)).slice(0, 60).forEach(r => {
         const b = document.createElement('button'); b.type = 'button'; b.dataset.item = r.i.id; b.textContent = r.i.title; const sm = document.createElement('small'); sm.textContent = (r.i.kind === 'project' ? 'проект' : 'задача') + (r.p ? ' · ' + r.p : ''); b.appendChild(sm);
-        b.addEventListener('click', ev => { ev.stopPropagation(); env.S.D.items[r.i.id] = { title: r.i.title, done: false, kind: r.i.kind }; if (env.S.addItemTarget(cid, r.i.id)) { box.hidden = true; env.toast('Дело добавлено в таймер.'); } else env.toast('Это дело уже есть в таймере, либо дел уже ' + M.MAX_TARGETS + '.'); });
+        b.addEventListener('click', ev => { ev.stopPropagation(); if (onPick) { box.hidden = true; onPick(r.i); return; } env.S.D.items[r.i.id] = { title: r.i.title, done: false, kind: r.i.kind }; if (env.S.addItemTarget(cid, r.i.id)) { box.hidden = true; env.toast('Дело добавлено в таймер.'); } else env.toast('Это дело уже есть в таймере, либо дел уже ' + M.MAX_TARGETS + '.'); });
         list.appendChild(b);
       });
       if (!list.children.length) list.innerHTML = '<small style="padding:8px">Ничего не найдено.</small>';
@@ -1461,7 +1509,9 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
   <main class="list" aria-label="Дела"></main>
   <p class="empty-note hint tm-empty" hidden>Таймеров пока нет. Добавьте первый кнопкой ниже.</p>
   <p class="hint">Нажатие на карточку запускает таймер, ещё нажатие останавливает. Другая карточка при одном идущем запускает второй (больше двух сразу нельзя). Свайп вправо по идущей карточке ставит её на замок: пока замок стоит, другие таймеры запустить нельзя. Кнопка с названием дела на карточке переключает дело на ходу: всё время запишется на то дело, которое выбрано в момент остановки. Дела (метки, например места, и проекты из «Сфер и дел») добавляются в меню карточки «•••».</p>
+  <section class="sph" hidden><details class="sph-d"><summary class="sph-s"></summary><ul class="sph-l"></ul></details></section>
   <footer style="display:flex;flex-direction:column;gap:12px;">
+    <div class="sph-run"><button type="button" class="add sph-btn">▶ Запустить на деле из Сфер</button><div class="sd-box sph-box" hidden></div></div>
     <button type="button" class="add" data-act="add">+ Добавить таймер</button>
     <form class="addform" hidden><input class="field" name="name" type="text" maxlength="60" placeholder="Название таймера" aria-label="Название нового таймера" autocomplete="off">
       <div class="btns"><button type="submit" class="btn primary">Добавить</button><button type="button" class="btn ghost" data-act="add-cancel">Отмена</button></div></form>
@@ -1539,7 +1589,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
         '<form class="panel" hidden><div class="sess-title">Записи за день</div><ul class="sessions"></ul><div class="sess-title">Дела таймера</div><div class="tags"></div>' +
         '<div class="tagadd"><input class="field tag-in" type="text" maxlength="80" autocomplete="off" placeholder="Новая метка, например Ресторан А, Кафе Б" aria-label="Новые метки через запятую"><button type="button" class="btn small tag-add">Добавить</button></div>' +
         '<button type="button" class="btn small sd-add">+ Дело из «Сфер и дел»</button><div class="sd-box" hidden></div>' +
-        '<input class="field rename" type="text" maxlength="60" autocomplete="off" aria-label="Название таймера"><div class="btns"><button type="submit" class="btn primary">Сохранить</button><button type="button" class="btn danger del">Удалить</button><button type="button" class="btn ghost close">Закрыть</button></div></form>';
+        '<input class="field rename" type="text" maxlength="60" autocomplete="off" aria-label="Название таймера"><div class="btns"><button type="submit" class="btn primary">Сохранить</button><button type="button" class="btn danger del">Удалить</button><button type="button" class="btn ghost pin" hidden>Закрепить</button><button type="button" class="btn ghost close">Закрыть</button></div></form>';
       const q = s => e.querySelector(s), cid = c.id;
       e.addEventListener('click', ev => { if (ev.target.closest('.more, .discard, .tagbtn, .bellbtn, .lockbtn, .adj, .cmt, .panel')) return; if (Date.now() < Number(e.dataset.noClick || 0)) return; toggle(cid); });
       e.addEventListener('keydown', ev => { if (ev.target !== e) return; if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(cid); } });
@@ -1569,6 +1619,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       q('.discard').addEventListener('click', ev => { ev.stopPropagation(); const r = M.runOf(D, cid); if (r) S.discard(r.id); });
       q('.panel').addEventListener('submit', ev => { ev.preventDefault(); S.renameCard(cid, q('.rename').value); openMenu = null; render(false); });
       q('.close').addEventListener('click', () => { openMenu = null; render(false); });
+      q('.pin').addEventListener('click', ev => { ev.stopPropagation(); if (S.pinCard(cid)) { openMenu = null; toast('Таймер закреплён: он останется в списке.'); } });
       q('.del').addEventListener('click', ev => {
         const b = ev.currentTarget; if (!e.dataset.confirm) { e.dataset.confirm = '1'; b.textContent = 'Точно удалить?'; return; }
         openMenu = null; S.deleteCard(cid);
@@ -1604,6 +1655,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       });
     }
 
+    let sph = { n: 0, ms: 0 };   /* итог за день по делам из Сфер (считается в render) */
     function updateTexts() {
       const now = Date.now(); let totalMs = 0, totalN = 0;
       D.cards.forEach(c => {
@@ -1619,6 +1671,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
         e.querySelector('.adj-plus').disabled = !!run; e.querySelector('.adj-minus').disabled = !!run || adjMs < 60000;
         if (isToday() && run) e.querySelector('.clock').textContent = fmtClock(now - Date.parse(run.started_at));
       });
+      totalN += sph.n; totalMs += sph.ms;
       $('.tm-total').textContent = totalN + ' / ' + fmt(totalMs);
     }
 
@@ -1642,10 +1695,19 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
         if (!tb.hidden) { const shown = run ? (list.find(t => t.id === run.target_id) || sel) : sel; tb.textContent = M.targetName(D, shown); tb.title = 'Дело: ' + tb.textContent + '. Нажмите, чтобы выбрать следующее.'; tb.setAttribute('aria-label', tb.title); }
         q('.tagstats').hidden = !(list.length > 1 && !run);
         const panel = q('.panel'), open = openMenu === c.id; panel.hidden = !open;
+        q('.pin').hidden = !(open && c.archived_from === M.TEMP);
         if (open) { fillSessions(e, c.id); fillTargets(e, c.id); }
         else { e.dataset.confirm = ''; q('.del').textContent = 'Удалить'; q('.sd-box').hidden = true; }
       });
       listEl.classList.toggle('has-active', act.length > 0); listEl.classList.toggle('is-locked', today && act.some(r => r.locked)); listEl.classList.toggle('is-full', act.length >= 2);
+      /* время из «Сфер и дел» без карточки: по делам за выбранный день */
+      const sr = M.sphereDay(D, viewDay), sb = $('.sph'); sph = { n: sr.reduce((a, r) => a + r.n, 0), ms: sr.reduce((a, r) => a + r.ms, 0) }; sb.hidden = !sr.length;
+      if (sr.length) {
+        $('.sph-s').textContent = 'Из Сфер и дел · ' + sr.length + ' дел · ' + sph.n + ' / ' + fmt(sph.ms); const ul = $('.sph-l'); ul.textContent = '';
+        sr.forEach(r => { const li = document.createElement('li'), t = document.createElement('span'); t.textContent = r.title; const sm = document.createElement('small'); sm.textContent = ' ' + (r.kind === 'project' ? 'проект' : r.kind === 'task' ? 'задача' : ''); t.appendChild(sm);
+          const v = document.createElement('b'); v.textContent = (r.n ? r.n + ' / ' : '') + fmt(r.ms) + (r.c ? ' (' + fmtCorrShort(r.c) + ')' : ''); li.append(t, v); ul.appendChild(li); });
+      }
+      $('.sph-run').hidden = !today;
       $('.date').textContent = M.dayLabel(viewDay);
       const off = Math.round((Date.parse(S.today() + 'T12:00:00Z') - Date.parse(viewDay + 'T12:00:00Z')) / 86400000);
       $('.eyebrow').textContent = off === 0 ? 'Сегодня' : off === 1 ? 'Вчера' : 'Прошлый день';
@@ -1670,6 +1732,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
     $('[data-act=next]').addEventListener('click', () => { if (!isToday()) { viewDay = M.shiftDay(viewDay, 1); openMenu = null; render(false); } });
     $('[data-act=today]').addEventListener('click', () => { viewDay = S.today(); render(false); });
     $('.tm-refresh').addEventListener('click', () => S.load());
+    $('.sph-btn').addEventListener('click', () => { if (!isToday()) return; global.LifeTimersTools.pickItem(env, null, $('.sph-box'), i => { const r = S.startItem(i.id, i.title, i.kind); if (r.msg) toast(r.msg); else if (r.ok) toast(r.created ? 'Запущено: ' + r.name + '. Временный таймер, «Закрепить» — в его меню •••.' : 'Запущено: ' + r.name + '.'); }); });
     const addBtn = $('[data-act=add]'), addForm = $('.addform');
     addBtn.addEventListener('click', () => { addBtn.hidden = true; addForm.hidden = false; addForm.elements.name.focus(); });
     $('[data-act=add-cancel]').addEventListener('click', () => { addForm.elements.name.value = ''; addForm.hidden = true; addBtn.hidden = false; });
