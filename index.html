@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D170_M44_S40";</script>
+<script>window.LIFE_BUILD = "D171_M44_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -7852,7 +7852,7 @@ window.LifeLangCss = `
       const nm = String(s.name || '').trim(); if (!nm) return;
       if (bySrc.has(s.id) || byName.has(norm(nm))) { have++; return; }
       byName.add(norm(nm)); bySrc.add(s.id);
-      add.push({ src_id: s.id, name: nm, price: +s.price || 0, unit: s.unit || 'кг' });
+      add.push({ src_id: s.id, name: nm, price: +s.price || 0, unit: s.unit || 'кг', weight_g: s.unit === 'кг' ? 1000 : null });
     });
     return { add, have };
   }
@@ -7866,15 +7866,37 @@ window.LifeLangCss = `
       const p = by[it.p], g = num(it.g) || 0; raw += g;
       const row = { p: it.p, g, name: p ? p.name : null };
       COLS.forEach(c => { row[c.k] = p && p[c.k] != null ? p[c.k] * g / 100 : null; if (row[c.k] != null) t[c.k] += row[c.k]; });
-      if (!p) missing.push('удалённый продукт'); else if (g > 0 && !filled(p)) missing.push(p.name);
+      if (!p) { if (it.p) missing.push('удалённый продукт'); } else if (g > 0 && !filled(p)) missing.push(p.name);
       rows.push(row);
     });
-    const w = num(recipe.weight_g) > 0 ? num(recipe.weight_g) : raw, per = {};
+    const pct = num(recipe.yield_pct) > 0 ? num(recipe.yield_pct) : 100, w = raw * pct / 100, per = {};
     COLS.forEach(c => { per[c.k] = w > 0 ? t[c.k] * 100 / w : 0; });
-    return { raw, weight: w, manual: num(recipe.weight_g) > 0, total: t, per, missing, rows, lost: raw > 0 && w < raw ? raw - w : 0 };
+    return { raw, pct, weight: w, manual: pct !== 100, total: t, per, missing, rows, lost: raw > w ? raw - w : 0 };
   }
 
-  global.LifeKitchenModel = { COLS, num, norm, fmt, r1, filled, importPlan, calc };
+  /* питание позиции меню {k:'r'|'p', id, g} (г готового блюда или продукта) */
+  function itemTotals(it, products, recipes) {
+    const t = {}; COLS.forEach(c => { t[c.k] = 0; }); const g = num(it.g) || 0; let miss = false;
+    if (it.k === 'r') { const r = recipes.find(x => x.id === it.id); if (!r) miss = !!it.id; else { const c = calc(r, products); if (c.missing.length) miss = true; COLS.forEach(x => { t[x.k] = c.per[x.k] * g / 100; }); } }
+    else { const p = products.find(x => x.id === it.id); if (!p) miss = !!it.id; else { if (!filled(p)) miss = true; COLS.forEach(x => { t[x.k] = p[x.k] != null ? p[x.k] * g / 100 : 0; }); } }
+    return { t, miss };
+  }
+  const addT = (a, b) => { COLS.forEach(c => { a[c.k] = (a[c.k] || 0) + (b[c.k] || 0); }); return a; };
+  const zero = () => { const t = {}; COLS.forEach(c => { t[c.k] = 0; }); return t; };
+  const mealTotals = (meal, products, recipes) => { const t = zero(); let miss = false; (meal.items || []).forEach(it => { const r = itemTotals(it, products, recipes); addT(t, r.t); if (r.miss) miss = true; }); return { t, miss }; };
+  const dayTotals = (day, products, recipes) => { const t = zero(); let miss = false; (day.meals || []).forEach(m => { const r = mealTotals(m, products, recipes); addT(t, r.t); if (r.miss) miss = true; }); return { t, miss }; };
+
+  /* сортировка продуктов: alpha | kcal | protein | fat | carb (быстрые + медленные); числа — от большего, пустые в конце */
+  const SORTS = [['alpha', 'По алфавиту'], ['kcal', 'По ккал'], ['protein', 'По белкам'], ['fat', 'По жирам'], ['carb', 'По углеводам']];
+  function sortProducts(list, key) {
+    const v = p => (key === 'carb' ? (p.carb_fast == null && p.carb_slow == null ? null : (p.carb_fast || 0) + (p.carb_slow || 0)) : p[key]);
+    return list.slice().sort((a, b) => {
+      if (key !== 'alpha') { const x = v(a), y = v(b); if (x == null && y != null) return 1; if (y == null && x != null) return -1; if (x != null && y != null && x !== y) return y - x; }
+      return String(a.name).localeCompare(String(b.name), 'ru');
+    });
+  }
+
+  global.LifeKitchenModel = { COLS, SORTS, num, norm, fmt, r1, filled, importPlan, calc, itemTotals, mealTotals, dayTotals, addT, zero, sortProducts };
 })(window);
 
 </script>
@@ -7902,6 +7924,9 @@ window.LifeKitchenCss = `
 .kt-kb div{min-width:0;overflow:hidden;background:var(--ui-soft,#f1f1f1);border-radius:8px;padding:5px 6px;text-align:center;line-height:1.2}.kt-kb b{display:block;font-size:15px}.kt-kb span{font-size:10.5px;opacity:.7}
 .kt-kb.big b{font-size:19px}.kt-name{font-size:18px;font-weight:600;width:100%}
 .kt-empty{padding:24px;text-align:center;opacity:.75}
+.kt-tbl th.gh{text-align:center;font-size:11px;border-bottom:1px solid var(--line)}
+.kt-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;align-items:start}.kt-day .kt-kb{margin:4px 0}
+.kt-meal{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.kt-mi{display:flex;gap:4px;align-items:center;margin:3px 0}.kt-mi .kt-in:first-child{flex:1}.kt-mi .kt-in.g{width:64px;text-align:right}.kt-mi .kk{font-size:11px;opacity:.7;min-width:62px;text-align:right}
 @media (max-width:640px){.kt-app{padding:8px}.kt-kb{grid-template-columns:repeat(3,minmax(0,1fr))}}
 `;
 
@@ -7913,7 +7938,7 @@ window.LifeKitchenCss = `
   'use strict';
   const M = global.LifeKitchenModel, MOD = 'kitchen';
   function create(core) {
-    const S = { products: [], recipes: [], state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { products: [], recipes: [], menus: [], hasV2: true, menuOk: true, state: 'loading', note: '', hasTable: true, onChange: null };
     const changed = () => { if (S.onChange) S.onChange(); };
     const newId = p => p + '_' + core.uuid().replace(/-/g, '').slice(0, 12);
     const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'ru');
@@ -7925,6 +7950,10 @@ window.LifeKitchenCss = `
         const live = ['deleted_at=is.null'];
         const [p, r] = await Promise.all([core.select('kitchen_products', { filters: live }), core.select('kitchen_recipes', { filters: live })]);
         S.products = p.sort(byName); S.recipes = r.sort(byName); S.hasTable = true; S.state = 'ready'; S.note = '';
+        /* столбцы и таблица SQL 0034: без них новые поля не пишем, чтобы не сломать сохранение */
+        const probe = (t, cols) => core.select(t, { filters: ['id=eq.__probe__'], columns: cols }).then(() => true, () => false);
+        S.hasV2 = (S.products.some(x => 'weight_g' in x) || await probe('kitchen_products', 'id,weight_g')) && (S.recipes.some(x => 'yield_pct' in x) || await probe('kitchen_recipes', 'id,yield_pct'));
+        try { S.menus = (await core.select('kitchen_menus', { filters: live })).sort(byName); S.menuOk = true; } catch (e) { S.menus = []; S.menuOk = false; }
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
         else if (e.status === 404 || /kitchen_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Кухня заработает после SQL 0033_kitchen.sql (папка lifeerp-start-pack/db/migrations).'; }
@@ -7932,7 +7961,7 @@ window.LifeKitchenCss = `
       }
       changed();
     };
-    const pRow = o => { const now = core.now(); return Object.assign({ id: newId('kp'), name: '', price: 0, unit: 'кг', kcal: null, protein: null, fat: null, carb_fast: null, carb_slow: null, extra: {}, src_id: null, created_at: now, updated_at: now, deleted_at: null }, o); };
+    const pRow = o => { const now = core.now(), r = Object.assign({ id: newId('kp'), name: '', price: 0, unit: 'кг', weight_g: null, kcal: null, protein: null, fat: null, carb_fast: null, carb_slow: null, extra: {}, src_id: null, created_at: now, updated_at: now, deleted_at: null }, o); if (!S.hasV2) delete r.weight_g; return r; };
     S.addProduct = function (name) {
       name = String(name || '').trim(); if (!name) return { error: 'Введите название.' };
       if (S.products.some(p => M.norm(p.name) === M.norm(name))) return { error: 'Такой продукт уже есть.' };
@@ -7943,7 +7972,7 @@ window.LifeKitchenCss = `
     S.setProduct = function (id, key, val) {
       const p = S.products.find(x => x.id === id); if (!p) return;
       if (key === 'name') { val = String(val || '').trim(); if (!val) return; }
-      else if (key === 'unit') val = String(val || '').trim() || 'кг';
+      else if (key === 'weight_g') { if (!S.hasV2) return; val = M.num(val) > 0 ? M.num(val) : null; }
       else if (key === 'price') val = Math.max(0, M.num(val) || 0);
       else val = M.num(val);
       p[key] = val; p.updated_at = core.now();
@@ -7966,18 +7995,33 @@ window.LifeKitchenCss = `
       changed(); return { added: rows.length, have: pl.have };
     };
     S.addRecipe = function () {
-      const now = core.now(), row = { id: newId('kr'), name: 'Новый рецепт', minutes: 0, weight_g: null, note: '', items: [], created_at: now, updated_at: now, deleted_at: null };
+      const now = core.now(), row = { id: newId('kr'), name: 'Новый рецепт', minutes: 0, note: '', items: [], created_at: now, updated_at: now, deleted_at: null };
+      if (S.hasV2) row.yield_pct = 100;
       S.recipes.push(Object.assign({ user_id: core.me() }, row)); put('kitchen_recipes', row, { op: 'create', entity_kind: 'recipe', entity_id: row.id, summary: 'Кухня: новый рецепт' }); changed(); return row.id;
     };
     S.saveRecipe = function (r) {
       const i = S.recipes.findIndex(x => x.id === r.id); if (i < 0) return;
-      const row = { id: r.id, name: String(r.name || '').trim() || 'Без названия', minutes: Math.max(0, Math.round(M.num(r.minutes) || 0)), weight_g: M.num(r.weight_g) > 0 ? M.r1(M.num(r.weight_g)) : null, note: String(r.note || ''), items: (r.items || []).map(x => ({ p: x.p, g: M.num(x.g) || 0 })), created_at: S.recipes[i].created_at, updated_at: core.now(), deleted_at: null };
+      const row = { id: r.id, name: String(r.name || '').trim() || 'Без названия', minutes: Math.max(0, Math.round(M.num(r.minutes) || 0)), note: String(r.note || ''), items: (r.items || []).map(x => ({ p: x.p, g: M.num(x.g) || 0 })), created_at: S.recipes[i].created_at, updated_at: core.now(), deleted_at: null };
+      if (S.hasV2) row.yield_pct = M.num(r.yield_pct) > 0 ? M.r1(M.num(r.yield_pct)) : 100;
       S.recipes[i] = Object.assign({ user_id: core.me() }, row); put('kitchen_recipes', row);
     };
     S.delRecipe = function (id) {
       const i = S.recipes.findIndex(x => x.id === id); if (i < 0) return; const r = S.recipes[i]; S.recipes.splice(i, 1);
       const row = Object.assign({}, r, { deleted_at: core.now(), updated_at: core.now() }); delete row.user_id; delete row.updated_by;
       put('kitchen_recipes', row, { op: 'delete', entity_kind: 'recipe', entity_id: id, summary: 'Кухня: удалён рецепт «' + r.name + '»' }); changed();
+    };
+    /* наборы меню: сохранить под названием (то же название — заменить), удалить */
+    S.saveMenu = function (name, days, data) {
+      name = String(name || '').trim(); if (!name) return { error: 'Введите название набора.' }; if (!S.menuOk) return { error: 'Наборы заработают после SQL 0034_kitchen_v2.sql.' };
+      const now = core.now(), old = S.menus.find(m => M.norm(m.name) === M.norm(name)), snap = JSON.parse(JSON.stringify(data));
+      const row = { id: old ? old.id : newId('km'), name, days, data: snap, created_at: old ? old.created_at : now, updated_at: now, deleted_at: null };
+      if (old) Object.assign(old, row); else S.menus.push(Object.assign({ user_id: core.me() }, row)); S.menus.sort(byName);
+      put('kitchen_menus', row, { op: old ? 'update' : 'create', entity_kind: 'menu', entity_id: row.id, summary: 'Кухня: сохранён набор меню «' + name + '»' }); changed(); return { id: row.id, replaced: !!old };
+    };
+    S.delMenu = function (id) {
+      const i = S.menus.findIndex(x => x.id === id); if (i < 0) return; const m = S.menus[i]; S.menus.splice(i, 1);
+      const row = Object.assign({}, m, { deleted_at: core.now(), updated_at: core.now() }); delete row.user_id; delete row.updated_by;
+      put('kitchen_menus', row, { op: 'delete', entity_kind: 'menu', entity_id: id, summary: 'Кухня: удалён набор меню «' + m.name + '»' }); changed();
     };
     return S;
   }
@@ -7987,41 +8031,55 @@ window.LifeKitchenCss = `
 </script>
 <script>
 /* ---- modules/kitchen.js ---- */
-/* «Кухня» (компьютер): база продуктов (ккал, БЖУ на 100 г) и рецепты с расчётом питания.
-   Данные — LifeKitchenStore (SQL 0033), расчёты — LifeKitchenModel. Точка входа: LifeModules.kitchen.mount(el, {core, onAuthLost}) → {unmount}. */
+/* «Кухня» (компьютер): база продуктов (ккал, БЖУ на 100 г), рецепты с расчётом питания, меню на 3–15 дней и сохранённые наборы.
+   Данные — LifeKitchenStore (SQL 0033, 0034), расчёты — LifeKitchenModel. Точка входа: LifeModules.kitchen.mount(el, {core, onAuthLost}) → {unmount}. */
 (function (global) {
   'use strict';
-  const M = global.LifeKitchenModel, UIK = 'kitchen-ui';
+  const M = global.LifeKitchenModel, UIK = 'kitchen-ui', MENUK = 'kitchen-menu', PERIODS = [3, 5, 10, 15], MAXMEALS = 10, SLOTS = 15;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const val = x => (x == null ? '' : String(x).replace('.', ','));
+  const TABS = [['products', 'Продукты'], ['recipes', 'Рецепты'], ['menu', 'Меню']];
+  const newMenu = () => ({ n: 3, days: Array.from({ length: SLOTS }, () => ({ meals: [] })), name: '' });
+  function normMenu(m) {
+    const r = newMenu(); if (!m || typeof m !== 'object') return r;
+    r.n = PERIODS.includes(m.n) ? m.n : 3; r.name = String(m.name || '');
+    (Array.isArray(m.days) ? m.days : []).slice(0, SLOTS).forEach((d, i) => { r.days[i] = { meals: (d && Array.isArray(d.meals) ? d.meals : []).slice(0, MAXMEALS).map(x => ({ name: String(x && x.name || ''), items: (x && Array.isArray(x.items) ? x.items : []).map(it => ({ k: it && it.k === 'r' ? 'r' : 'p', id: String(it && it.id || ''), g: M.num(it && it.g) || 0 })) })) }; });
+    return r;
+  }
 
   function mount(el, ctxIn) {
     ctxIn = ctxIn || {};
     const core = ctxIn.core || global.LifeCore, S = global.LifeKitchenStore.create(core);
     if (!document.getElementById('kt-css')) { const s = document.createElement('style'); s.id = 'kt-css'; s.textContent = global.LifeKitchenCss; document.head.appendChild(s); }
     const root = document.createElement('div'); root.className = 'kt-app'; el.appendChild(root);
-    const u0 = core.store.get(UIK, null) || {}, ui = { tab: u0.tab === 'recipes' ? 'recipes' : 'products', q: '' };
-    let alive = true, msg = '', msgBad = false, draft = null;   /* draft — рецепт, открытый на правку */
-    const saveUi = () => core.store.set(UIK, { tab: ui.tab });
+    const u0 = core.store.get(UIK, null) || {}, ui = { tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'products', q: '', sort: M.SORTS.some(x => x[0] === u0.sort) ? u0.sort : 'alpha' };
+    let alive = true, msg = '', msgBad = false, draft = null, menu = normMenu(core.store.get(MENUK, null));
+    const saveUi = () => core.store.set(UIK, { tab: ui.tab, sort: ui.sort });
+    const saveMenu = () => core.store.set(MENUK, menu);
 
     const kbHtml = (t, big) => '<div class="kt-kb' + (big ? ' big' : '') + '">' + M.COLS.map(c => '<div><b>' + M.fmt(t[c.k]) + '</b><span>' + esc(c.t || c.s) + '</span></div>').join('') + '</div>';
 
+    /* ---------- продукты ---------- */
     function productsHtml() {
-      const q = M.norm(ui.q), list = S.products.filter(p => !q || M.norm(p.name).indexOf(q) >= 0);
+      const q = M.norm(ui.q), list = M.sortProducts(S.products.filter(p => !q || M.norm(p.name).indexOf(q) >= 0), ui.sort);
       let h = '<div class="kt-row"><input class="kt-in" data-f="q" placeholder="Поиск по названию" value="' + esc(ui.q) + '" style="width:220px">'
         + '<input class="kt-in" data-f="newname" placeholder="Новый продукт" style="width:200px"><button class="kt-btn primary" data-act="addp">+ Добавить</button><span class="kt-sp"></span>'
-        + '<button class="kt-btn" data-act="imp" title="Берёт карточки списков «Покупок» 1, 2, 3; что уже есть — пропускает">Подгрузить из Покупок</button></div>';
+        + '<button class="kt-btn" data-act="imp" title="Берёт карточки списков «Покупок» 1, 2, 3; что уже есть — пропускает">Подгрузить из Покупок</button></div>'
+        + '<div class="kt-row"><span class="kt-mut">Сортировка:</span>' + M.SORTS.map(s => '<button class="kt-btn sm' + (ui.sort === s[0] ? ' primary' : '') + '" data-sort="' + s[0] + '">' + s[1] + '</button>').join('') + '</div>';
       if (msg) h += '<div class="' + (msgBad ? 'kt-warn' : 'kt-ok') + '">' + esc(msg) + '</div>';
-      h += '<div class="kt-mut">Калории и БЖУ — на 100 г продукта. Пустая (подсвеченная) клетка = ещё не заполнено. Всего продуктов: ' + S.products.length + '.</div>';
+      if (!S.hasV2) h += '<div class="kt-warn">Чтобы работал столбец «Вес», выполните SQL 0034_kitchen_v2.sql.</div>';
+      h += '<div class="kt-mut">Цена — за вес из столбца «Вес». Ккал и БЖУ — всегда на 100 г продукта. Пустая (подсвеченная) клетка = ещё не заполнено. Enter — сохранить и перейти в следующую клетку. Продуктов: ' + S.products.length + '.</div>';
       if (!list.length) return h + '<div class="kt-empty">' + (S.products.length ? 'Ничего не найдено.' : 'Продуктов пока нет. Нажмите «Подгрузить из Покупок» или добавьте вручную.') + '</div>';
-      h += '<div class="kt-card kt-wrap"><table class="kt-tbl"><thead><tr><th>Название</th><th>Цена</th><th>Ед.</th>' + M.COLS.map(c => '<th title="' + esc(c.l) + ', ' + c.u + ' на 100 г">' + esc(c.s) + '</th>').join('') + '<th></th></tr></thead><tbody>';
+      h += '<div class="kt-card kt-wrap"><table class="kt-tbl"><thead><tr class="g"><th></th><th colspan="2" class="gh">За эту цену</th><th colspan="' + M.COLS.length + '" class="gh">На 100 г продукта</th><th></th></tr>'
+        + '<tr><th>Название</th><th>Цена</th><th title="Вес продукта в граммах, за который указана цена">Вес, г</th>' + M.COLS.map(c => '<th title="' + esc(c.l) + ', ' + c.u + ' на 100 г">' + esc(c.s) + '</th>').join('') + '<th></th></tr></thead><tbody>';
       list.forEach(p => {
-        h += '<tr data-id="' + esc(p.id) + '"><td class="nm"><input class="kt-in" data-k="name" value="' + esc(p.name) + '"></td><td class="n"><input class="kt-in" data-k="price" inputmode="decimal" value="' + val(p.price) + '"></td><td class="un"><input class="kt-in" data-k="unit" value="' + esc(p.unit) + '"></td>'
+        h += '<tr data-id="' + esc(p.id) + '"><td class="nm"><input class="kt-in" data-k="name" value="' + esc(p.name) + '"></td><td class="n"><input class="kt-in" data-k="price" inputmode="decimal" value="' + val(p.price) + '"></td><td class="n"><input class="kt-in" data-k="weight_g" inputmode="decimal" value="' + val(p.weight_g) + '"' + (S.hasV2 ? '' : ' disabled') + '></td>'
           + M.COLS.map(c => '<td class="n"><input class="kt-in' + (p[c.k] == null ? ' empty' : '') + '" data-k="' + c.k + '" inputmode="decimal" value="' + val(p[c.k]) + '"></td>').join('') + '<td><button class="kt-x" data-act="delp" title="Удалить">×</button></td></tr>';
       });
       return h + '</tbody></table></div>';
     }
 
+    /* ---------- рецепты ---------- */
     function recipesHtml() {
       if (draft) return editorHtml();
       let h = '<div class="kt-row"><button class="kt-btn primary" data-act="addr">+ Добавить рецепт</button></div>';
@@ -8029,21 +8087,20 @@ window.LifeKitchenCss = `
       h += '<div class="kt-grid">';
       S.recipes.forEach(r => {
         const c = M.calc(r, S.products);
-        h += '<div class="kt-rc" data-act="openr" data-id="' + esc(r.id) + '"><h3>' + esc(r.name) + '</h3><div class="kt-mut">' + (r.minutes ? r.minutes + ' мин · ' : '') + 'вес ' + M.fmt(c.weight) + ' г' + (c.manual ? ' (скорректирован)' : '') + ' · ингредиентов: ' + (r.items || []).length + '</div>' + kbHtml(c.total)
-          + '<div class="kt-mut">на 100 г: ' + M.fmt(c.per.kcal) + ' ккал · Б ' + M.fmt(c.per.protein) + ' · Ж ' + M.fmt(c.per.fat) + '</div>' + (c.missing.length ? '<div class="kt-warn">Не заполнено питание: ' + esc(c.missing.slice(0, 3).join(', ')) + (c.missing.length > 3 ? '…' : '') + '</div>' : '') + '</div>';
+        h += '<div class="kt-rc" data-act="openr" data-id="' + esc(r.id) + '"><h3>' + esc(r.name) + '</h3><div class="kt-mut">' + (r.minutes ? r.minutes + ' мин · ' : '') + 'выход ' + M.fmt(c.weight) + ' г' + (c.manual ? ' (' + M.fmt(c.pct) + '% от ингредиентов)' : '') + ' · ингредиентов: ' + (r.items || []).length + '</div>' + kbHtml(c.total)
+          + '<div class="kt-mut">на 100 г: ' + M.fmt(c.per.kcal) + ' ккал · Б ' + M.fmt(c.per.protein) + ' · Ж ' + M.fmt(c.per.fat) + ' · У ' + M.fmt(c.per.carb_fast + c.per.carb_slow) + '</div>' + (c.missing.length ? '<div class="kt-warn">Не заполнено питание: ' + esc(c.missing.slice(0, 3).join(', ')) + (c.missing.length > 3 ? '…' : '') + '</div>' : '') + '</div>';
       });
       return h + '</div>';
     }
-
     function totalsHtml() {
       const c = M.calc(draft, S.products);
       return '<div class="kt-mut">Всё блюдо:</div>' + kbHtml(c.total, true)
         + '<div class="kt-mut">На 100 г готового блюда:</div>' + kbHtml(c.per)
-        + '<div class="kt-row"><span>Вес ингредиентов: <b>' + M.fmt(c.raw) + ' г</b></span><label>Вес готового, г: <input class="kt-in" data-r="weight_g" inputmode="decimal" style="width:90px" placeholder="' + M.fmt(c.raw) + '" value="' + val(draft.weight_g) + '"></label>'
-        + (c.manual ? '<button class="kt-btn sm" data-act="wreset">Сбросить</button>' : '') + (c.lost ? '<span class="kt-mut">усушка: ' + M.fmt(c.lost) + ' г (' + Math.round(c.lost * 100 / c.raw) + '%)</span>' : '') + '</div>'
+        + '<div class="kt-row"><span>Вес ингредиентов: <b>' + M.fmt(c.raw) + ' г</b></span><label>Процент от ингредиентов: <input class="kt-in" data-r="yield_pct" inputmode="decimal" style="width:70px" value="' + val(draft.yield_pct == null || draft.yield_pct === '' ? 100 : draft.yield_pct) + '"' + (S.hasV2 ? '' : ' disabled') + '> %</label>'
+        + '<span>Выход блюда: <b>' + M.fmt(c.weight) + ' г</b></span>' + (c.lost ? '<span class="kt-mut">усушка: ' + M.fmt(c.lost) + ' г</span>' : '') + '</div>'
+        + '<div class="kt-mut">100 % — вес блюда равен сумме ингредиентов; 90 % — блюдо весит 90 % от суммы (часть влаги выпарилась).</div>'
         + (c.missing.length ? '<div class="kt-warn">Не заполнено питание у: ' + esc(c.missing.join(', ')) + ' — в итог они пока не входят.</div>' : '');
     }
-
     function editorHtml() {
       const c = M.calc(draft, S.products);
       let h = '<div class="kt-row"><button class="kt-btn" data-act="back">← К рецептам</button><span class="kt-sp"></span><button class="kt-btn" data-act="delr">Удалить рецепт</button></div><div class="kt-card">'
@@ -8056,9 +8113,48 @@ window.LifeKitchenCss = `
         h += '<tr data-i="' + i + '"><td class="nm"><input class="kt-in' + (it.p && !p ? ' empty' : '') + '" list="kt-dl" data-i-k="p" placeholder="Выберите продукт" value="' + esc(p ? p.name : '') + '"></td><td class="n"><input class="kt-in" data-i-k="g" inputmode="decimal" value="' + val(it.g || '') + '"></td>'
           + M.COLS.map(x => '<td class="num">' + (row && row[x.k] != null ? M.fmt(row[x.k]) : '—') + '</td>').join('') + '<td><button class="kt-x" data-act="deli" title="Убрать">×</button></td></tr>';
       });
-      h += '</tbody></table></div><div class="kt-row"><button class="kt-btn" data-act="addi">+ Ингредиент</button></div><div id="kt-tot">' + totalsHtml() + '</div>'
+      return h + '</tbody></table></div><div class="kt-row"><button class="kt-btn" data-act="addi">+ Ингредиент</button></div><div id="kt-tot">' + totalsHtml() + '</div>'
         + '<div class="kt-row"><textarea class="kt-in" data-r="note" rows="3" placeholder="Заметка: как готовить" style="width:100%">' + esc(draft.note) + '</textarea></div></div>';
-      return h;
+    }
+
+    /* ---------- меню ---------- */
+    const optLabel = (k, o) => o.name + (k === 'r' ? ' — рецепт' : ' — продукт');
+    const itemName = it => { const o = it.k === 'r' ? S.recipes.find(x => x.id === it.id) : S.products.find(x => x.id === it.id); return o ? optLabel(it.k, o) : ''; };
+    function menuHtml() {
+      let h = '<div class="kt-row"><span class="kt-mut">Период:</span>' + PERIODS.map(n => '<button class="kt-btn sm' + (menu.n === n ? ' primary' : '') + '" data-per="' + n + '">' + n + ' дн.</button>').join('')
+        + '<span class="kt-sp"></span><button class="kt-btn primary" data-act="msave">Сохранить набор</button><button class="kt-btn" data-act="mnew">Очистить</button></div>';
+      if (msg) h += '<div class="' + (msgBad ? 'kt-warn' : 'kt-ok') + '">' + esc(msg) + '</div>';
+      if (!S.menuOk) h += '<div class="kt-warn">Сохранение наборов заработает после SQL 0034_kitchen_v2.sql.</div>';
+      h += '<div class="kt-card"><b>Сохранённые наборы</b>' + (menu.name ? ' <span class="kt-mut">· сейчас открыт: «' + esc(menu.name) + '»</span>' : '');
+      if (!S.menus.length) h += '<div class="kt-mut">Пока нет сохранённых наборов.</div>';
+      else h += S.menus.map(m => '<div class="kt-row" data-mid="' + esc(m.id) + '"><b>' + esc(m.name) + '</b><span class="kt-mut">' + m.days + ' дн.</span><span class="kt-sp"></span><button class="kt-btn sm" data-act="mload">Загрузить</button><button class="kt-x" data-act="mdel" title="Удалить набор">×</button></div>').join('');
+      h += '</div><div class="kt-card" id="mn-sum"></div><datalist id="kt-mdl">' + S.recipes.map(r => '<option value="' + esc(optLabel('r', r)) + '">').join('') + S.products.map(p => '<option value="' + esc(optLabel('p', p)) + '">').join('') + '</datalist><div class="kt-mgrid">';
+      for (let d = 0; d < menu.n; d++) {
+        const day = menu.days[d];
+        h += '<div class="kt-card kt-day" data-d="' + d + '"><div class="kt-row"><b>День ' + (d + 1) + '</b></div><div data-dt="' + d + '"></div>';
+        day.meals.forEach((m, mi) => {
+          h += '<div class="kt-meal" data-d="' + d + '" data-m="' + mi + '"><div class="kt-row"><input class="kt-in" data-mf="mname" placeholder="Приём ' + (mi + 1) + '" value="' + esc(m.name) + '" style="flex:1"><button class="kt-x" data-act="mdelm" title="Убрать приём пищи">×</button></div>';
+          m.items.forEach((it, ii) => { h += '<div class="kt-mi" data-i="' + ii + '"><input class="kt-in' + (it.id && !itemName(it) ? ' empty' : '') + '" list="kt-mdl" data-mf="p" placeholder="Рецепт или продукт" value="' + esc(itemName(it)) + '"><input class="kt-in g" data-mf="g" inputmode="decimal" placeholder="г" value="' + val(it.g || '') + '"><span class="kk" data-ik="' + d + '-' + mi + '-' + ii + '"></span><button class="kt-x" data-act="mdeli" title="Убрать">×</button></div>'; });
+          h += '<div class="kt-row"><button class="kt-btn sm" data-act="maddi">+ блюдо / продукт</button><span class="kt-mut" data-mt="' + d + '-' + mi + '"></span></div></div>';
+        });
+        h += '<div class="kt-row"><button class="kt-btn sm" data-act="maddm"' + (day.meals.length >= MAXMEALS ? ' disabled' : '') + '>+ Приём пищи (' + day.meals.length + '/' + MAXMEALS + ')</button></div></div>';
+      }
+      return h + '</div>';
+    }
+    const line = t => M.fmt(t.kcal) + ' ккал · Б ' + M.fmt(t.protein) + ' · Ж ' + M.fmt(t.fat) + ' · У ' + M.fmt(t.carb_fast + t.carb_slow);
+    /* числа меню пересчитываются на месте, без перерисовки (фокус в полях не теряется) */
+    function menuNums() {
+      const tot = M.zero(); let miss = false;
+      for (let d = 0; d < menu.n; d++) {
+        const day = menu.days[d], dt = M.dayTotals(day, S.products, S.recipes); M.addT(tot, dt.t); if (dt.miss) miss = true;
+        const e = root.querySelector('[data-dt="' + d + '"]'); if (e) e.innerHTML = kbHtml(dt.t);
+        day.meals.forEach((m, mi) => {
+          const mt = M.mealTotals(m, S.products, S.recipes), me = root.querySelector('[data-mt="' + d + '-' + mi + '"]'); if (me) me.textContent = m.items.length ? 'приём: ' + line(mt.t) : '';
+          m.items.forEach((it, ii) => { const r = M.itemTotals(it, S.products, S.recipes), ke = root.querySelector('[data-ik="' + d + '-' + mi + '-' + ii + '"]'); if (ke) ke.textContent = it.id ? M.fmt(r.t.kcal) + ' ккал' + (r.miss ? ' ⚠' : '') : ''; });
+        });
+      }
+      const s = root.querySelector('#mn-sum'), avg = M.zero(); M.COLS.forEach(c => { avg[c.k] = tot[c.k] / menu.n; });
+      if (s) s.innerHTML = '<div class="kt-mut">Среднее за день (' + menu.n + ' дн.):</div>' + kbHtml(avg, true) + '<div class="kt-mut">Всего за период: ' + line(tot) + '</div>' + (miss ? '<div class="kt-warn">Где-то нет питания у продукта или рецепта (⚠) — они считаются как 0.</div>' : '');
     }
 
     function render() {
@@ -8067,29 +8163,42 @@ window.LifeKitchenCss = `
       paint();
     }
     function paint() {
-      let h = '<div class="kt-tabs"><button class="kt-tab' + (ui.tab === 'products' ? ' on' : '') + '" data-tab="products">Продукты</button><button class="kt-tab' + (ui.tab === 'recipes' ? ' on' : '') + '" data-tab="recipes">Рецепты</button></div>';
+      let h = '<div class="kt-tabs">' + TABS.map(t => '<button class="kt-tab' + (ui.tab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
       if (S.state === 'loading') h += '<div class="kt-empty">Загрузка…</div>';
       else if (S.state === 'error') h += '<div class="kt-warn">' + esc(S.note) + '</div>';
       else if (!S.hasTable) h += '<div class="kt-warn">' + esc(S.note) + '</div>';
-      else h += ui.tab === 'products' ? productsHtml() : recipesHtml();
-      root.innerHTML = h;
+      else h += ui.tab === 'products' ? productsHtml() : ui.tab === 'recipes' ? recipesHtml() : menuHtml();
+      root.innerHTML = h; if (ui.tab === 'menu' && S.state === 'ready') menuNums();
     }
     const flash = (t, bad) => { msg = t; msgBad = !!bad; paint(); };
+    function resolve(label) {
+      const n = M.norm(label); if (!n) return null;
+      const r = S.recipes.find(x => M.norm(optLabel('r', x)) === n) || null; if (r) return { k: 'r', id: r.id };
+      const p = S.products.find(x => M.norm(optLabel('p', x)) === n); if (p) return { k: 'p', id: p.id };
+      const r2 = S.recipes.find(x => M.norm(x.name) === n); if (r2) return { k: 'r', id: r2.id };
+      const p2 = S.products.find(x => M.norm(x.name) === n); return p2 ? { k: 'p', id: p2.id } : null;
+    }
+    const mealOf = t => { const m = t.closest('.kt-meal'); return menu.days[+m.dataset.d].meals[+m.dataset.m]; };
 
-    /* ввод: значения в таблице продуктов и рецепте сохраняются по change */
     root.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.f === 'q') { ui.q = t.value; const pos = t.selectionStart; paint(); const n = root.querySelector('[data-f=q]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { /* нет */ } } return; }
-      if (draft && (t.dataset.r === 'weight_g' || t.dataset.iK === 'g')) {
-        if (t.dataset.r) draft.weight_g = t.value; else { const i = +t.closest('tr').dataset.i; draft.items[i].g = t.value; }
-        const tot = root.querySelector('#kt-tot'); if (tot) { const w = root.querySelector('[data-r=weight_g]'), hadFocus = w === t; tot.innerHTML = totalsHtml(); if (hadFocus) { const n = root.querySelector('[data-r=weight_g]'); n.focus(); try { n.setSelectionRange(t.selectionStart, t.selectionStart); } catch (x) { /* нет */ } } }
+      if (t.dataset.mf === 'g') { mealOf(t).items[+t.closest('.kt-mi').dataset.i].g = M.num(t.value) || 0; saveMenu(); menuNums(); return; }
+      if (draft && (t.dataset.r === 'yield_pct' || t.dataset.iK === 'g')) {
+        if (t.dataset.r) draft.yield_pct = t.value; else { const i = +t.closest('tr').dataset.i; draft.items[i].g = t.value; }
+        const tot = root.querySelector('#kt-tot'); if (tot) { const hadFocus = t.dataset.r === 'yield_pct'; tot.innerHTML = totalsHtml(); if (hadFocus) { const n = root.querySelector('[data-r=yield_pct]'); n.focus(); try { n.setSelectionRange(t.selectionStart, t.selectionStart); } catch (x) { /* нет */ } } }
         if (t.dataset.iK === 'g') { const i = +t.closest('tr').dataset.i, c = M.calc(draft, S.products), cells = t.closest('tr').querySelectorAll('td.num'); M.COLS.forEach((x, k) => { cells[k].textContent = c.rows[i][x.k] != null ? M.fmt(c.rows[i][x.k]) : '—'; }); }
       }
     });
     root.addEventListener('change', e => {
       const t = e.target;
-      if (t.dataset.k && !draft) { const id = t.closest('tr').dataset.id; S.setProduct(id, t.dataset.k, t.value); const p = S.products.find(x => x.id === id); if (p && t.dataset.k !== 'name' && t.dataset.k !== 'unit') { t.value = val(p[t.dataset.k]); t.classList.toggle('empty', p[t.dataset.k] == null); if (t.dataset.k === 'price') t.value = val(p.price); } else if (p && t.dataset.k === 'name') t.value = p.name; return; }
-      if (draft && t.dataset.r) { draft[t.dataset.r] = t.value; S.saveRecipe(draft); const sv = S.recipes.find(x => x.id === draft.id); if (sv) draft.name = sv.name; return; }
+      if (t.dataset.k && !draft) { const id = t.closest('tr').dataset.id; S.setProduct(id, t.dataset.k, t.value); const p = S.products.find(x => x.id === id); if (p) { if (t.dataset.k === 'name') t.value = p.name; else { t.value = val(p[t.dataset.k]); t.classList.toggle('empty', p[t.dataset.k] == null && t.dataset.k !== 'weight_g' && t.dataset.k !== 'price'); } } return; }
+      if (t.dataset.mf) {
+        if (t.dataset.mf === 'mname') mealOf(t).name = t.value;
+        else if (t.dataset.mf === 'p') { const it = mealOf(t).items[+t.closest('.kt-mi').dataset.i], r = resolve(t.value); if (r) { it.k = r.k; it.id = r.id; t.classList.remove('empty'); t.value = itemName(it); } else { it.id = ''; t.classList.add('empty'); } }
+        saveMenu(); menuNums(); return;
+      }
+      if (draft && t.dataset.r) { draft[t.dataset.r] = t.value; S.saveRecipe(draft); const sv = S.recipes.find(x => x.id === draft.id); if (sv) { draft.name = sv.name; if (t.dataset.r === 'yield_pct') { draft.yield_pct = sv.yield_pct; t.value = val(sv.yield_pct == null ? 100 : sv.yield_pct); const tot = root.querySelector('#kt-tot'); if (tot) tot.innerHTML = totalsHtml(); } } return; }
       if (draft && t.dataset.iK) {
         const i = +t.closest('tr').dataset.i;
         if (t.dataset.iK === 'p') { const p = S.products.find(x => M.norm(x.name) === M.norm(t.value)); if (!p) { t.classList.add('empty'); draft.items[i].p = ''; S.saveRecipe(draft); return; } draft.items[i].p = p.id; S.saveRecipe(draft); paint(); return; }
@@ -8099,8 +8208,10 @@ window.LifeKitchenCss = `
     root.addEventListener('focusout', () => setTimeout(() => { if (alive && !root.contains(document.activeElement)) render(); }, 80));
     root.addEventListener('click', e => {
       const tb = e.target.closest('[data-tab]'); if (tb) { ui.tab = tb.dataset.tab; ui.q = ''; msg = ''; draft = null; saveUi(); paint(); return; }
+      const so = e.target.closest('[data-sort]'); if (so) { ui.sort = so.dataset.sort; saveUi(); paint(); return; }
+      const pe = e.target.closest('[data-per]'); if (pe) { menu.n = +pe.dataset.per; saveMenu(); msg = ''; paint(); return; }
       const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
-      if (a === 'addp') { const n = root.querySelector('[data-f=newname]'), r = S.addProduct(n.value); if (r.error) { flash(r.error, true); return; } msg = ''; ui.q = ''; paint(); const id = r.id, f = root.querySelector('tr[data-id="' + id + '"] [data-k=kcal]'); if (f) f.focus(); return; }
+      if (a === 'addp') { const n = root.querySelector('[data-f=newname]'), r = S.addProduct(n.value); if (r.error) { flash(r.error, true); return; } msg = ''; ui.q = ''; paint(); const f = root.querySelector('tr[data-id="' + r.id + '"] [data-k=kcal]'); if (f) f.focus(); return; }
       if (a === 'imp') { b.disabled = true; b.textContent = 'Загрузка…'; S.importShop().then(r => { if (!alive) return; if (r.error) flash(r.error, true); else flash('Добавлено: ' + r.added + '. Уже было в Кухне: ' + r.have + '.', false); }); return; }
       if (a === 'delp') { const id = b.closest('tr').dataset.id, p = S.products.find(x => x.id === id), used = S.usedIn(id); if (!confirm('Удалить продукт «' + (p ? p.name : '') + '»?' + (used.length ? '\nОн используется в рецептах: ' + used.map(r => r.name).join(', ') + '.' : ''))) return; S.delProduct(id); paint(); return; }
       if (a === 'addr') { const id = S.addRecipe(); draft = JSON.parse(JSON.stringify(S.recipes.find(r => r.id === id))); paint(); const n = root.querySelector('[data-r=name]'); if (n) { n.focus(); n.select(); } return; }
@@ -8109,9 +8220,30 @@ window.LifeKitchenCss = `
       if (a === 'delr') { if (confirm('Удалить рецепт «' + draft.name + '»?')) { S.delRecipe(draft.id); draft = null; paint(); } return; }
       if (a === 'addi') { draft.items.push({ p: '', g: 0 }); paint(); const n = root.querySelectorAll('[data-i-k=p]'); if (n.length) n[n.length - 1].focus(); return; }
       if (a === 'deli') { draft.items.splice(+b.closest('tr').dataset.i, 1); S.saveRecipe(draft); paint(); return; }
-      if (a === 'wreset') { draft.weight_g = null; S.saveRecipe(draft); paint(); }
+      /* меню */
+      if (a === 'maddm') { const day = menu.days[+b.closest('.kt-day').dataset.d]; if (day.meals.length < MAXMEALS) { day.meals.push({ name: '', items: [] }); saveMenu(); paint(); } return; }
+      if (a === 'mdelm') { const m = b.closest('.kt-meal'); menu.days[+m.dataset.d].meals.splice(+m.dataset.m, 1); saveMenu(); paint(); return; }
+      if (a === 'maddi') { mealOf(b).items.push({ k: 'p', id: '', g: 0 }); saveMenu(); paint(); const m = b.closest('.kt-meal'), ns = root.querySelectorAll('.kt-meal[data-d="' + m.dataset.d + '"][data-m="' + m.dataset.m + '"] [data-mf=p]'), n = ns[ns.length - 1]; if (n) n.focus(); return; }
+      if (a === 'mdeli') { mealOf(b).items.splice(+b.closest('.kt-mi').dataset.i, 1); saveMenu(); paint(); return; }
+      if (a === 'mnew') { if (confirm('Очистить текущее меню? Сохранённые наборы не пострадают.')) { menu = newMenu(); saveMenu(); msg = ''; paint(); } return; }
+      if (a === 'msave') {
+        const nm = prompt('Название набора:', menu.name || ''); if (nm == null) return;
+        const exists = S.menus.some(x => M.norm(x.name) === M.norm(nm)); if (exists && !confirm('Набор «' + nm.trim() + '» уже есть. Заменить?')) return;
+        const r = S.saveMenu(nm, menu.n, { n: menu.n, days: menu.days.slice(0, menu.n) }); if (r.error) { flash(r.error, true); return; } menu.name = nm.trim(); saveMenu(); flash(r.replaced ? 'Набор заменён.' : 'Набор сохранён.', false); return;
+      }
+      if (a === 'mload') { const m = S.menus.find(x => x.id === b.closest('[data-mid]').dataset.mid); if (!m) return; if (!confirm('Загрузить набор «' + m.name + '»? Текущее меню будет заменено.')) return; menu = normMenu({ n: m.days, days: (m.data && m.data.days) || [], name: m.name }); saveMenu(); msg = ''; paint(); return; }
+      if (a === 'mdel') { const m = S.menus.find(x => x.id === b.closest('[data-mid]').dataset.mid); if (m && confirm('Удалить набор «' + m.name + '»?')) { S.delMenu(m.id); paint(); } }
     });
-    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f === 'newname') { e.preventDefault(); root.querySelector('[data-act=addp]').click(); } });
+    /* Enter в таблице продуктов: значение сохраняется (blur → change) и фокус уходит в следующую клетку; из последней клетки строки — в «Ккал» следующей строки */
+    root.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return; const t = e.target;
+      if (t.dataset.f === 'newname') { e.preventDefault(); root.querySelector('[data-act=addp]').click(); return; }
+      if (t.dataset.k && !draft) {
+        e.preventDefault(); const tr = t.closest('tr'), ins = Array.from(tr.querySelectorAll('input:not([disabled])')), i = ins.indexOf(t); let nx = ins[i + 1];
+        if (!nx) { const nr = tr.nextElementSibling; nx = nr && nr.querySelector('[data-k=kcal]'); }
+        if (nx) { nx.focus(); nx.select(); } else t.blur();
+      }
+    });
 
     S.onChange = () => { if (alive) render(); };
     const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 1500);
