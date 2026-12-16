@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D166_M44_S39";</script>
+<script>window.LIFE_BUILD = "D167_M44_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5343,6 +5343,27 @@ window.LifePlanCss = `
 .tq-tag.sys{background:#87ceeb;color:#0b36c9;border-radius:6px;margin-top:2px}.tq-tag.sys:hover,.tq-tag.sys.on{background:#9fd8f0}.tq-tag.sys .bar{background:#ffffff80}.tq-tag.sys .bar i{background:#0b36c9}.tq-tag.sys .pc{color:#0b36c9}
 .tq-ss.sys .sn{background:#87ceeb;color:#0b36c9;border-radius:4px;padding:0 6px;font-weight:600}.tq-svg.sys rect.b{fill:#4fa8de}
 .tq-empty{color:var(--ui-mut);font-size:13px;padding:8px 0}
+.tq-simwrap{margin-top:var(--ui-gap,14px)}
+.tq-sim{padding:12px 14px}
+.ts-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.ts-head h3{margin:0;font-size:16px;font-weight:650;margin-right:6px}.ts-head .tq-seg{margin:0 0 0 auto}
+.ts-cards{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.ts-card{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 14%,var(--ui-card));border-radius:999px;padding:3px 6px 3px 10px;font-size:12.5px}
+.ts-card .sw{width:12px;height:12px;border-radius:50%;background:var(--c)}.ts-card small,.ts-card .sm{color:var(--ui-mut);font-size:11.5px}.ts-card .sm{border-left:1px solid var(--ui-line);padding-left:7px}
+.ts-x{border:0;background:none;color:var(--ui-mut);cursor:pointer;font-size:13px;padding:0 4px}
+.ts-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px dashed var(--ui-line);border-radius:10px;padding:8px;width:100%}
+.ts-in{font:inherit;font-size:13px;border:1px solid var(--ui-line);border-radius:8px;padding:4px 8px;background:var(--ui-card);color:var(--ui-text)}.ts-in.nm{min-width:180px}.ts-h .ts-in{width:80px}
+.ts-form input[type=color]{width:34px;height:30px;padding:0;border:1px solid var(--ui-line);border-radius:6px;background:none}
+.ts-pal{display:inline-flex;gap:4px;flex-wrap:wrap}.ts-sw{width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.2);cursor:pointer;padding:0}
+.ts-hint{font-size:11.5px;color:var(--ui-mut);margin-bottom:8px}.ts-note{font-size:12.5px;color:var(--ui-bad);margin-bottom:6px}
+.ts-months{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}@media(max-width:1200px){.ts-months{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:800px){.ts-months{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ts-mo h4{margin:0 0 3px;font-size:12.5px;font-weight:650}
+.ts-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.ts-g .wd,.ts-wk .wd{font-size:10px;color:var(--ui-mut);text-align:center}.wd.we{color:var(--ui-bad)}
+.ts-c{position:relative;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;aspect-ratio:1;min-height:22px;background:var(--ui-soft);border-radius:4px;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;outline:1px solid transparent}
+.ts-c.today{outline:2px solid var(--ui-main)}.ts-c .q{display:block;min-width:0;min-height:0}
+.ts-c .n{position:absolute;left:2px;top:0;font-size:9.5px;line-height:1.1;color:var(--ui-text);opacity:.6;pointer-events:none;text-shadow:0 0 2px var(--ui-card)}
+.ts-c.pv::after{content:"";position:absolute;inset:0;background:var(--pv,transparent);box-shadow:0 0 0 2px var(--ui-text) inset;pointer-events:none}
+.ts-wk{overflow-x:auto}.ts-wkg{display:grid;grid-template-columns:30px repeat(var(--n),minmax(18px,1fr));gap:2px;min-width:calc(30px + var(--n) * 20px)}
+.ts-wkg .mh{font-size:10px;color:var(--ui-mut);white-space:nowrap;overflow:visible}.ts-wkg .wd{text-align:left}.ts-wkg .ts-c{min-height:0}
 `;
 })(window);
 
@@ -5376,6 +5397,208 @@ window.LifePlanCss = `
 
 </script>
 <script>
+/* ---- modules/treport-sim-model.js ---- */
+/* «Моделирование» (внутри «Время»): расчёты без экрана. Календарь года, клетка из 4 секторов, карточки с цветом и часами.
+   Состояние: { cards: [{id, name, color, hours}], days: { 'ГГГГ-ММ-ДД': { w: id } | { s: [id|null ×4] } } }
+   w — клетка целиком одним цветом, s — секторы: 0 верх-лево, 1 верх-право, 2 низ-лево, 3 низ-право. window.LifeTSimModel */
+(function (global) {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0');
+  const PALETTE = [['Жёлтый', '#f2c230'], ['Голубой', '#4fb3e8'], ['Серый', '#9aa0a6'], ['Зелёный', '#4cc36a'], ['Красный', '#e5534b'], ['Оранжевый', '#f08a2b'],
+    ['Розовый', '#ec6fa8'], ['Фиолетовый', '#9b6fe0'], ['Бирюзовый', '#2bc4b4'], ['Синий', '#3b6fe0'], ['Лаймовый', '#a6d63a'], ['Коричневый', '#9a6b4a']];
+  const ID_OK = /^[A-Za-z0-9_-]{1,40}$/;
+
+  function normState(v) {
+    const st = { cards: [], days: {} }; if (!v || typeof v !== 'object') return st;
+    (Array.isArray(v.cards) ? v.cards : []).forEach(c => {
+      if (c && ID_OK.test(String(c.id)) && !st.cards.some(x => x.id === c.id)) st.cards.push({ id: String(c.id), name: String(c.name || '').slice(0, 60), color: /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : '#9aa0a6', hours: Math.max(0, Math.min(10000, +c.hours || 0)) });
+    });
+    const ids = new Set(st.cards.map(c => c.id)), d = v.days && typeof v.days === 'object' ? v.days : {};
+    Object.keys(d).forEach(k => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return; const c = d[k]; if (!c) return;
+      if (c.w && ids.has(c.w)) st.days[k] = { w: c.w };
+      else if (Array.isArray(c.s)) { const s = [0, 1, 2, 3].map(i => (ids.has(c.s[i]) ? c.s[i] : null)); if (s.some(Boolean)) st.days[k] = { s }; }
+    });
+    return st;
+  }
+  const kind = c => (!c ? 'empty' : c.w ? 'whole' : c.s && c.s.some(Boolean) ? 'sect' : 'empty');
+  const sectorsOf = c => (!c ? [null, null, null, null] : c.w ? [c.w, c.w, c.w, c.w] : (c.s || [null, null, null, null]).slice(0, 4));
+  const fix = s => (s.some(Boolean) ? { s } : null);
+
+  /* очередь двойного щелчка: карточки по порядку и «обычная клетка» (null) */
+  const queue = cards => cards.map(c => c.id).concat([null]);
+  /* с какого пункта очереди начинается серия щелчков и каким он станет дальше */
+  function startIdx(cell, q) { if (kind(cell) === 'whole') { const i = q.indexOf(cell.w); return (i + 1) % q.length; } return 0; }
+  /* через секунду без цифры: пустая или целая клетка красится целиком, клетка с секторами добавляет цвет в первый свободный сектор */
+  function applyTimer(cell, choice) {
+    const k = kind(cell);
+    if (k === 'sect') { if (!choice) return cell; const s = sectorsOf(cell), i = s.indexOf(null); if (i < 0) return cell; s[i] = choice; return { s }; }
+    return choice ? { w: choice } : null;
+  }
+  /* цифра 1..4 в течение секунды: цвет в этот сектор; прежний «целый» цвет остаётся в следующем свободном секторе */
+  function applyDigit(cell, choice, n) {
+    const k = kind(cell), i = n - 1; let s;
+    if (k === 'whole') { s = [null, null, null, null]; s[i] = choice; const W = cell.w; if (W && W !== choice) { for (let j = 1; j < 4; j++) { const t = (i + j) % 4; if (!s[t]) { s[t] = W; break; } } } }
+    else { s = sectorsOf(cell); s[i] = choice; }
+    return fix(s);
+  }
+  /* долгий щелчок: стирает сектор (у целой клетки стирает всю клетку) */
+  function clearSector(cell, n) { if (kind(cell) === 'whole') return null; if (kind(cell) !== 'sect') return cell || null; const s = sectorsOf(cell); s[n - 1] = null; return fix(s); }
+  /* сколько раз карточка стоит в календаре года: целая клетка = 1, сектор = 1 */
+  function totals(st, year) {
+    const pre = String(year) + '-', out = {}; st.cards.forEach(c => { out[c.id] = { n: 0, hours: 0 }; });
+    Object.keys(st.days).forEach(d => { if (d.indexOf(pre) !== 0) return; const c = st.days[d]; (c.w ? [c.w] : c.s.filter(Boolean)).forEach(id => { if (out[id]) out[id].n++; }); });
+    st.cards.forEach(c => { out[c.id].hours = Math.round(out[c.id].n * c.hours * 100) / 100; });
+    return out;
+  }
+  const key = d => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  const dow = (y, m, d) => (new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay() + 6) % 7;
+  /* месяц: клетки с пустыми местами в начале (null) */
+  function monthGrid(y, m) {
+    const lead = dow(y, m, 1), dim = new Date(Date.UTC(y, m, 0, 12)).getUTCDate(), cells = [];
+    for (let i = 0; i < lead; i++) cells.push(null); for (let d = 1; d <= dim; d++) cells.push(y + '-' + pad(m) + '-' + pad(d)); return cells;
+  }
+  /* год по неделям: столбцы — недели с понедельника, строки — дни недели; дни чужого года — null; month — номер месяца, если в столбце 1-е число */
+  function weekGrid(y) {
+    const first = new Date(Date.UTC(y, 0, 1, 12)), start = new Date(first.getTime() - dow(y, 1, 1) * 864e5), cols = [];
+    for (let w = 0; w < 54; w++) {
+      const col = { days: [], month: 0 };
+      for (let i = 0; i < 7; i++) { const d = new Date(start.getTime() + (w * 7 + i) * 864e5), k = key(d); if (d.getUTCFullYear() === y) { col.days.push(k); if (d.getUTCDate() === 1) col.month = d.getUTCMonth() + 1; } else col.days.push(null); }
+      if (col.days.some(Boolean)) cols.push(col);
+    }
+    return cols;
+  }
+  global.LifeTSimModel = { PALETTE, normState, kind, sectorsOf, queue, startIdx, applyTimer, applyDigit, clearSector, totals, monthGrid, weekGrid };
+})(window);
+
+</script>
+<script>
+/* ---- modules/treport-sim.js ---- */
+/* «Моделирование» (внутри «Время», компьютер): календарь года из клеток по 4 сектора, цвета берутся из карточек (название, цвет, часы).
+   Двойной щелчок по клетке листает цвета карточек; в течение секунды цифра 1–4 кладёт цвет в сектор (1 верх-лево, 2 верх-право, 3 низ-лево, 4 низ-право),
+   без цифры клетка красится целиком (или в следующий свободный сектор, если секторы уже есть). Долгий щелчок по сектору стирает цвет.
+   Хранится в app_settings (modules.time.sim), общая для устройств. Расчёты — treport-sim-model.js, стили — treport-css.js.
+   LifeTReportSim.mount(el, {core}) → {unmount} */
+(function (global) {
+  'use strict';
+  const SM = global.LifeTSimModel, SIM_ID = 'modules.time.sim', UI_KEY = 'lifeerp-time-sim-ui', WAIT = 1000, LONG = 600;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'], WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {}; const core = ctxIn.core || global.LifeCore, TZ = core.TZ;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const u0 = core.store.get(UI_KEY, null) || {};
+    const ui = { y: +today.slice(0, 4), mode: u0.mode === 'weeks' ? 'weeks' : 'months', edit: null, open: u0.open !== false };
+    let st = SM.normState(null), created = null, alive = true, sess = null, st0 = null, saveT = 0, lp = null, note = '';
+    const saveUi = () => core.store.set(UI_KEY, { mode: ui.mode, open: ui.open });
+    el.innerHTML = '<div class="ui-card tq-sim"></div>'; const root = el.firstChild;
+    const card = id => st.cards.find(c => c.id === id) || null;
+    const cell = d => st.days[d] || null;
+    const setCell = (d, c) => { if (c) st.days[d] = c; else delete st.days[d]; };
+
+    /* ---- сохранение и загрузка ---- */
+    function flush() {
+      clearTimeout(saveT); saveT = 0; const now = new Date().toISOString(); created = created || now;
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: SIM_ID, scope: 'modules', key: 'time.sim', value: st, created_at: created, deleted_at: null }] }], owner: core.me() }); } catch (e) { /* очередь повторит */ }
+      try { core.cache.set('tsim', st); } catch (e) { /* копия на устройстве необязательна */ }
+    }
+    const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 400); };
+    async function load() {
+      try { const r = await core.select('app_settings', { filters: ['id=eq.' + SIM_ID, 'deleted_at=is.null'] }); if (r[0]) { created = r[0].created_at; if (!saveT) st = SM.normState(r[0].value); } }
+      catch (e) { if (e && e.auth) return; const c = core.cache.get && core.cache.get('tsim'); if (c) st = SM.normState(c.data || c); }
+      if (alive) render();
+    }
+
+    /* ---- рисование ---- */
+    function cellHtml(d, big) {
+      const c = cell(d), s = SM.sectorsOf(c), pv = sess && sess.day === d ? sess.pv : undefined, names = [...new Set(s.filter(Boolean))].map(id => (card(id) || {}).name).filter(Boolean);
+      return '<div class="ts-c' + (d === today ? ' today' : '') + (pv !== undefined ? ' pv' : '') + '" data-day="' + d + '" title="' + esc(d.split('-').reverse().join('.') + (names.length ? ' · ' + names.join(', ') : '')) + '"' + (pv ? ' style="--pv:' + esc((card(pv) || {}).color) + '"' : '') + '>' +
+        [0, 1, 2, 3].map(i => '<i class="q" data-q="' + (i + 1) + '"' + (s[i] ? ' style="background:' + esc((card(s[i]) || {}).color) + '"' : '') + '></i>').join('') + (big ? '<span class="n">' + +d.slice(8) + '</span>' : '') + '</div>';
+    }
+    function cards() {
+      const tot = SM.totals(st, ui.y);
+      let h = '<div class="ts-cards">' + st.cards.map(c => {
+        if (ui.edit === c.id) return editForm(c);
+        const t = tot[c.id] || { n: 0, hours: 0 };
+        return '<div class="ts-card" style="--c:' + esc(c.color) + '"><i class="sw"></i><span class="nm">' + esc(c.name || 'Без названия') + '</span><small>' + c.hours + ' ч</small><span class="sm" title="Сколько раз в календаре ' + ui.y + ': целая клетка и каждый сектор по разу, умножено на часы">' + t.n + ' раз · ' + (Math.round(t.hours * 10) / 10) + ' ч</span>' +
+          '<button type="button" class="ts-x" data-a="edit" data-id="' + esc(c.id) + '" title="Изменить" aria-label="Изменить карточку">✎</button></div>';
+      }).join('') + (ui.edit === '+' ? editForm({ id: '', name: '', color: SM.PALETTE[st.cards.length % SM.PALETTE.length][1], hours: 1 }) : '<button type="button" class="ui-btn" data-a="add">+ Карточка</button>') + '</div>';
+      return h;
+    }
+    function editForm(c) {
+      return '<form class="ts-form" data-id="' + esc(c.id) + '"><input class="ts-in nm" name="name" maxlength="60" placeholder="Название" value="' + esc(c.name) + '"><input type="color" name="color" value="' + esc(c.color) + '" aria-label="Цвет">' +
+        '<span class="ts-pal">' + SM.PALETTE.map(p => '<button type="button" class="ts-sw" data-a="pal" data-c="' + p[1] + '" style="background:' + p[1] + '" title="' + p[0] + '" aria-label="' + p[0] + '"></button>').join('') + '</span>' +
+        '<label class="ts-h">часов <input class="ts-in" name="hours" type="number" min="0" max="10000" step="0.5" value="' + esc(c.hours) + '"></label>' +
+        '<button type="submit" class="ui-btn primary">Сохранить</button><button type="button" class="ui-btn" data-a="cancel">Отмена</button>' + (c.id ? '<button type="button" class="ui-btn" data-a="del" data-id="' + esc(c.id) + '">Удалить</button>' : '') + '</form>';
+    }
+    function months() {
+      let h = '<div class="ts-months">';
+      for (let m = 1; m <= 12; m++) h += '<div class="ts-mo"><h4>' + MONTHS[m - 1] + '</h4><div class="ts-g">' + WD.map((d, i) => '<span class="wd' + (i > 4 ? ' we' : '') + '">' + d + '</span>').join('') + SM.monthGrid(ui.y, m).map(d => (d ? cellHtml(d, true) : '<span></span>')).join('') + '</div></div>';
+      return h + '</div>';
+    }
+    function weeks() {
+      const cols = SM.weekGrid(ui.y); let h = '<div class="ts-wk"><div class="ts-wh" style="grid-template-columns:repeat(' + cols.length + ',var(--ts-w))"><span></span>';
+      h = '<div class="ts-wk" style="--n:' + cols.length + '"><div class="ts-wkg"><span class="e"></span>' + cols.map(c => '<span class="mh">' + (c.month ? MONTHS[c.month - 1].slice(0, 3) : '') + '</span>').join('');
+      for (let r = 0; r < 7; r++) { h += '<span class="wd' + (r > 4 ? ' we' : '') + '">' + WD[r] + '</span>' + cols.map(c => (c.days[r] ? cellHtml(c.days[r], false) : '<span></span>')).join(''); }
+      return h + '</div></div>';
+    }
+    function render() {
+      if (!alive) return;
+      root.innerHTML = '<div class="ts-head"><h3>Моделирование</h3><button type="button" class="ui-btn" data-a="yp" aria-label="Прошлый год">‹</button><b>' + ui.y + '</b><button type="button" class="ui-btn" data-a="yn" aria-label="Следующий год">›</button>' +
+        '<div class="tq-seg"><button type="button" class="ui-btn" data-a="mode" data-m="months" aria-pressed="' + (ui.mode === 'months') + '">По месяцам</button><button type="button" class="ui-btn" data-a="mode" data-m="weeks" aria-pressed="' + (ui.mode === 'weeks') + '">По неделям</button></div>' +
+        '<button type="button" class="ui-btn" data-a="fold" aria-expanded="' + ui.open + '">' + (ui.open ? 'Свернуть' : 'Развернуть') + '</button></div>' +
+        (ui.open ? cards() + '<div class="ts-hint">Двойной щелчок по дате — цвет по кругу; в течение секунды цифра 1–4 кладёт цвет в сектор (1 верх-лево, 2 верх-право, 3 низ-лево, 4 низ-право). Долгий щелчок по сектору стирает его.</div>' + (note ? '<div class="ts-note" role="status">' + esc(note) + '</div>' : '') + (ui.mode === 'weeks' ? weeks() : months()) : '');
+    }
+
+    /* ---- серия двойных щелчков ---- */
+    function endSess() { if (sess) { clearTimeout(sess.t); sess = null; } }
+    function arm() { clearTimeout(sess.t); sess.t = setTimeout(() => { if (!sess) return; const s = sess; sess = null; const nc = SM.applyTimer(s.base, s.q[s.idx]); if (s.base && SM.kind(s.base) === 'sect' && s.q[s.idx] && nc === s.base) note = 'В клетке нет свободных секторов: сотрите один долгим щелчком.'; else note = ''; setCell(s.day, nc); save(); render(); }, WAIT); }
+    function dbl(day) {
+      if (!st.cards.length) { note = 'Сначала создайте карточку.'; render(); return; }
+      if (!sess || sess.day !== day) { endSess(); const base = cell(day), q = SM.queue(st.cards); sess = { day, base, q, idx: SM.startIdx(base, q) - 1, pv: null, t: 0 }; }
+      sess.idx = (sess.idx + 1) % sess.q.length; sess.pv = sess.q[sess.idx]; note = ''; arm(); render();
+    }
+    function key(ev) {
+      if (!sess || !/^[1-4]$/.test(ev.key) || (ev.target.closest && ev.target.closest('input,textarea,select'))) { if (sess && ev.key === 'Escape') { endSess(); render(); } return; }
+      ev.preventDefault(); const s = sess; endSess(); setCell(s.day, SM.applyDigit(s.base, s.q[s.idx], +ev.key)); note = ''; save(); render();
+    }
+    document.addEventListener('keydown', key);
+
+    /* ---- мышь ---- */
+    root.addEventListener('dblclick', ev => { const c = ev.target.closest('.ts-c'); if (c) { ev.preventDefault(); dbl(c.dataset.day); } });
+    root.addEventListener('pointerdown', ev => {
+      const q = ev.target.closest('.q'); if (!q || ev.button > 0) return; const c = q.closest('.ts-c'), day = c.dataset.day, n = +q.dataset.q;
+      clearTimeout(lp); lp = setTimeout(() => { lp = null; if (sess) return; if (!cell(day)) return; setCell(day, SM.clearSector(cell(day), n)); save(); render(); }, LONG);
+    });
+    const stopLp = () => { clearTimeout(lp); lp = null; };
+    root.addEventListener('pointerup', stopLp); root.addEventListener('pointerleave', stopLp, true); root.addEventListener('pointermove', ev => { if (lp && (Math.abs(ev.movementX) > 3 || Math.abs(ev.movementY) > 3)) stopLp(); });
+    root.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+      if (a === 'yp') ui.y--; else if (a === 'yn') ui.y++;
+      else if (a === 'mode') { ui.mode = b.dataset.m; saveUi(); }
+      else if (a === 'fold') { ui.open = !ui.open; saveUi(); }
+      else if (a === 'add') ui.edit = '+';
+      else if (a === 'edit') ui.edit = b.dataset.id;
+      else if (a === 'cancel') ui.edit = null;
+      else if (a === 'pal') { const f = b.closest('form'); f.elements.color.value = b.dataset.c; return; }
+      else if (a === 'del') { const id = b.dataset.id; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно удалить? Цвет уйдёт и из календаря'; return; } st.cards = st.cards.filter(c => c.id !== id); Object.keys(st.days).forEach(d => { const c = st.days[d]; if (c.w === id) delete st.days[d]; else if (c.s) { c.s = c.s.map(x => (x === id ? null : x)); if (!c.s.some(Boolean)) delete st.days[d]; } }); ui.edit = null; save(); }
+      render();
+    });
+    root.addEventListener('submit', ev => {
+      ev.preventDefault(); const f = ev.target, id = f.dataset.id, name = f.elements.name.value.trim().slice(0, 60), hours = Math.max(0, Math.min(10000, +String(f.elements.hours.value).replace(',', '.') || 0)), color = f.elements.color.value;
+      if (!name) { note = 'Укажите название карточки.'; render(); return; }
+      if (id) { const c = card(id); if (c) { c.name = name; c.color = color; c.hours = hours; } } else st.cards.push({ id: 'c' + core.uuid().replace(/-/g, '').slice(0, 10), name, color, hours });
+      ui.edit = null; note = ''; save(); render();
+    });
+    render(); load();
+    return { unmount() { alive = false; document.removeEventListener('keydown', key); endSess(); if (saveT) flush(); el.innerHTML = ''; } };
+  }
+  global.LifeTReportSim = { mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/treport.js ---- */
 /* «Время» (компьютер): сколько времени уходит на таймеры и их тэги (дела).
    Кнопки включают и выключают таймеры и тэги (тэги видны, пока включён их таймер); календарь на 3 месяца с временем по дням;
@@ -5401,7 +5624,8 @@ window.LifePlanCss = `
     };
     const save = () => core.store.set(UI_KEY, { mode: ui.mode, off: [...ui.off], offTags: [...ui.offTags] });
     let alive = true, painted = false;
-    el.innerHTML = '<div class="tq-app"></div>'; const root = el.firstChild;
+    el.innerHTML = '<div class="tq-app"></div><div class="tq-simwrap"></div>'; const root = el.firstChild, simBox = el.lastChild;
+    let sim = null; try { if (global.LifeTReportSim) sim = global.LifeTReportSim.mount(simBox, { core }); } catch (e) { console.error(e); }
     const hm = global.LifeTimersModel.hm;
     const flt = () => ({ off: ui.off, offTags: ui.offTags });
     const range = () => ui.mode === 'day' ? [ui.day, ui.day] : ui.mode === 'week' ? [T.weekStart(ui.day), T.weekEnd(ui.day)] : (ui.from <= ui.to ? [ui.from, ui.to] : [ui.to, ui.from]);
@@ -5505,7 +5729,7 @@ window.LifePlanCss = `
     });
     root.addEventListener('change', ev => { const i = ev.target.closest('input[data-a]'); if (!i || !i.value) return; if (i.dataset.a === 'from') ui.from = i.value; else if (i.dataset.a === 'to') ui.to = i.value; else return; ui.pick = 0; render(); });
     render(); S.load().catch(e => { if (e && e.auth && ctxIn.onAuthLost) ctxIn.onAuthLost(); });
-    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; el.innerHTML = ''; } };
+    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; if (sim) sim.unmount(); el.innerHTML = ''; } };
   }
   global.LifeModules.treport = { mount };
 })(window);
