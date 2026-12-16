@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D163_M44_S39";</script>
+<script>window.LIFE_BUILD = "D164_M44_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5256,14 +5256,16 @@ window.LifePlanCss = `
   function normalize(rows) {
     return rows.filter(e => e.meta && (e.meta.card || e.meta.sys) && e.kind !== 'plan' && !e.deleted_at).map(e => {
       const sys = !e.meta.card, card = sys ? 'sys_' + e.meta.sys : e.meta.card;
-      return { id: e.id, card, tag: sys ? card : (e.meta.target || '~' + e.meta.card), day: e.local_date, sec: +e.duration_sec || 0, sys, title: sys ? String(e.meta.title || e.meta.sys) : '', ctx: sys && e.meta.ctxName ? String(e.meta.ctxName) : '', ord: sys ? (+e.meta.ord || 0) : 0,
+      return { id: e.id, card, tag: sys ? card : (e.meta.target || '~' + e.meta.card), day: e.local_date, sec: +e.duration_sec || 0, sys, title: sys ? String(e.meta.title || e.meta.sys) : '', ctx: sys && e.meta.ctxName ? String(e.meta.ctxName) : '', ord: sys ? (+e.meta.ord || 0) : 0, app: sys && e.meta.sys === 'app',
         start: e.started_at ? Date.parse(e.started_at) : null, end: e.ended_at ? Date.parse(e.ended_at) : null, comment: e.comment || '', kind: e.kind };
     });
   }
   /* фильтр: off — выключенные таймеры (Set id), offTags — выключенные тэги (Set id); тэги выключенного таймера не считаются */
   const counted = (e, f) => !f.off.has(e.card) && !f.offTags.has(e.tag);
   const inRange = (E, f, a, b) => E.filter(e => e.day >= a && e.day <= b && counted(e, f));
-  function perDay(list) { const m = {}; list.forEach(e => { m[e.day] = (m[e.day] || 0) + e.sec; }); return m; }
+  /* «Работа в системе» (meta.sys='app') в общие итоги не входит: её время уже содержит время внутри модулей. Если выбран только он — считаем его самого. */
+  const core = list => list.some(e => !e.app) ? list.filter(e => !e.app) : list;
+  function perDay(list) { const m = {}; core(list).forEach(e => { m[e.day] = (m[e.day] || 0) + e.sec; }); return m; }
   function perTag(list) { const m = new Map(); list.forEach(e => { const o = m.get(e.tag) || { tag: e.tag, card: e.card, sec: 0, days: new Set(), n: 0 }; o.sec += e.sec; o.n++; if (e.sec) o.days.add(e.day); m.set(e.tag, o); }); return m; }
   function monthCells(y, m) {
     const lead = dow(y + '-' + pad(m) + '-01'), dim = new Date(Date.UTC(y, m, 0, 12)).getUTCDate(), cells = [];
@@ -5277,7 +5279,7 @@ window.LifePlanCss = `
     else for (let s = weekStart(a); s <= b; s = shift(s, 7)) { const e = shift(s, 6); let sec = 0; eachDay(s < a ? a : s, e > b ? b : e).forEach(d => { sec += per[d] || 0; }); out.push({ label: s.slice(8) + '.' + s.slice(5, 7), from: s, to: e, sec }); }
     return out;
   }
-  global.LifeTReportModel = { SYS_BG, SYS_INK, shift, weekStart, weekEnd, between, eachDay, MONTHS, dayLabel, shortDate, rangeLabel, fmt, color, build, normalize, counted, inRange, perDay, perTag, monthCells, buckets, dow };
+  global.LifeTReportModel = { core, SYS_BG, SYS_INK, shift, weekStart, weekEnd, between, eachDay, MONTHS, dayLabel, shortDate, rangeLabel, fmt, color, build, normalize, counted, inRange, perDay, perTag, monthCells, buckets, dow };
 })(window);
 
 </script>
@@ -5415,7 +5417,7 @@ window.LifePlanCss = `
       return h + '</div>' + (S.state === 'error' ? '<div class="tq-empty">' + esc(S.note) + '</div>' : S.state === 'loading' && !painted ? '<div class="tq-empty">Загрузка…</div>' : '');
     }
     function summary(cards) {
-      const [a, b] = range(), list = T.inRange(S.E, flt(), a, b), pt = T.perTag(list), total = list.reduce((x, e) => x + e.sec, 0), n = T.between(a, b);
+      const [a, b] = range(), list = T.inRange(S.E, flt(), a, b), pt = T.perTag(list), total = T.core(list).reduce((x, e) => x + e.sec, 0), n = T.between(a, b);
       const modes = [['day', 'День'], ['week', 'Неделя'], ['period', 'Период']];
       let h = '<div class="ui-card tq-pn"><h3><span>Время по тэгам</span></h3><div class="tq-seg">' + modes.map(m => '<button type="button" class="ui-btn" data-a="mode" data-m="' + m[0] + '" aria-pressed="' + (ui.mode === m[0]) + '">' + m[1] + '</button>').join('') +
         (ui.mode !== 'period' ? '<button class="ui-btn" data-a="step" data-d="-1" aria-label="Назад">‹</button><button class="ui-btn" data-a="step" data-d="1" aria-label="Вперёд">›</button>' : '') + '<span class="tq-per">' + T.rangeLabel(a, b) + '</span></div>';
@@ -5439,7 +5441,7 @@ window.LifePlanCss = `
       let cur = null, shown = 0;
       for (const e of list) {
         if (shown >= 300) { h += '<div class="tq-empty">…показаны первые 300 записей</div>'; break; }
-        if (e.day !== cur) { cur = e.day; const dsum = list.filter(x => x.day === cur).reduce((s, x) => s + x.sec, 0); h += '<div class="tq-dd"><span>' + T.dayLabel(cur) + '</span><span>' + T.fmt(dsum) + '</span></div>'; }
+        if (e.day !== cur) { cur = e.day; const dsum = T.core(list.filter(x => x.day === cur)).reduce((s, x) => s + x.sec, 0); h += '<div class="tq-dd"><span>' + T.dayLabel(cur) + '</span><span>' + T.fmt(dsum) + '</span></div>'; }
         const [cn, tn] = info[e.tag] || ['?', '?'], when = e.start && e.end ? hm(e.start, TZ) + '–' + hm(e.end, TZ) : e.kind === 'correction' ? 'поправка' : 'вручную';
         h += '<div class="tq-ss' + (e.sys ? ' sys' : '') + '"><span class="m">' + when + '</span><span>' + (e.sys ? '<span class="sn">' + esc(cn) + '</span>' : esc(cn)) + (tn && tn !== cn ? ' · ' + esc(tn) : '') + (e.ctx ? ' · ' + esc(e.ctx) : '') + (e.comment ? '<span class="cm">' + esc(e.comment) + '</span>' : '') + '</span><span>' + T.fmt(e.sec) + '</span></div>'; shown++;
       }
@@ -5449,7 +5451,7 @@ window.LifePlanCss = `
       const [a, b] = range(), list = S.E.filter(e => e.tag === ui.tag && T.counted({ card: e.card, tag: '' }, flt()) && e.day >= a && e.day <= b);
       let card = null, tag = null; cards.forEach(c => c.tags.forEach(t => { if (t.id === ui.tag) { card = c; tag = t; } }));
       let h = '<div class="ui-card tq-pn"><h3><span>' + (card ? esc(card.name) + (tag.name !== card.name ? ' · ' + esc(tag.name) : '') : 'Тэг') + '</span><button class="x" data-a="close-tag" aria-label="Закрыть">×</button></h3>';
-      const bk = T.buckets(list, a, b), tot = list.reduce((s, e) => s + e.sec, 0), n = T.between(a, b), act = new Set(list.filter(e => e.sec).map(e => e.day)).size, mxd = Math.max(0, ...bk.map(x => x.sec));
+      const lc = T.core(list), bk = T.buckets(lc, a, b), tot = lc.reduce((s, e) => s + e.sec, 0), n = T.between(a, b), act = new Set(lc.filter(e => e.sec).map(e => e.day)).size, mxd = Math.max(0, ...bk.map(x => x.sec));
       h += '<div class="tq-st"><div>всего<b>' + T.fmt(tot) + '</b></div><div>в среднем в день<b>' + T.fmt(tot / n) + '</b></div><div>дней с делом<b>' + act + ' из ' + n + '</b></div><div>максимум ' + (n <= 62 ? 'за день' : 'за неделю') + '<b>' + T.fmt(mxd) + '</b></div></div>';
       if (!bk.length || mxd <= 0) return h + '<div class="tq-empty">В этом периоде по тэгу времени нет.</div></div>';
       const W = 520, H = 220, P = { l: 46, r: 10, t: 12, b: 30 }, iw = W - P.l - P.r, ih = H - P.t - P.b, step = iw / bk.length, bw = Math.max(2, Math.min(28, step * 0.7));
@@ -10499,9 +10501,25 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       if (!writes.length && !fin) return;
       core.commit({ writes, owner: core.me(), journal: fin ? [{ op: 'create', module: 'timers', entity_kind: 'sys_session', entity_id: s.id, summary: 'Таймер модуля «' + title(s.mod) + '»: ' + Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' с' + (s.x ? ' (' + s.x.name + ')' : '') + (T ? ' → трек «' + T.name + '»: ' + (c.mode === 'visits' ? '+1 заход' : '+' + s.wV + ' мин') : '') }] : [] });
     }
+    /* «Работа в системе»: общий счётчик времени в WEB-приложении. Идёт, пока вкладка открыта и окно в фокусе, с первой секунды, без порога и без настроек.
+       Он независим от таймеров модулей (их время не вычитается и не прибавляется): запись meta.sys='app', в «Время» отдельной строкой, из общих итогов исключена.
+       Отрезки, между которыми прошло меньше 5 минут (в тот же день), пишутся в одну запись; запись обновляется раз в минуту и при остановке. */
+    const APP_GAP = 300000; let app = null, appRow = null;
+    function appFlush(fin) {
+      if (!app || !appRow) return; const now = Date.now(), r = appRow, sec = Math.round(r.acc + (now - app.start) / 1000);
+      if (sec < 1 || (!fin && r.wT && sec - r.wT < 60)) return; r.wT = sec;
+      core.commit({ writes: [{ table: 'time_entries', rows: [{ id: r.id, subject_module: 'sys', subject_kind: 'module', subject_id: 'app', kind: 'session', duration_sec: sec, started_at: iso(r.start), ended_at: iso(now), local_date: r.day, tz: TZ, comment: '', tags: [],
+        meta: { sys: 'app', title: 'Работа в системе', ord: -1 }, source_device: (core.config && core.config.device) || 'desktop', created_at: iso(r.start), updated_at: core.now(), deleted_at: null }] }], owner: core.me() });
+    }
+    function appEnd() { if (!app) return; try { appFlush(true); } catch (e) { /* очередь записи повторит */ } if (appRow) { appRow.acc += (Date.now() - app.start) / 1000; appRow.lastEnd = Date.now(); } app = null; }
+    function appSync() {
+      const now = Date.now(), on = alive && !!core.session() && focused();
+      if (app && (!on || (appRow && appRow.day !== dayOf(now)))) appEnd();
+      if (on && !app) { if (!(appRow && appRow.day === dayOf(now) && now - appRow.lastEnd < APP_GAP)) appRow = { id: core.uuid(), start: now, acc: 0, day: dayOf(now), wT: 0, lastEnd: now }; app = { start: now }; }
+    }
     function end() { const s = seg; if (!s) return; seg = null; try { flush(s, true); } catch (e) { /* очередь записи повторит */ } paint(); }
     function sync() {
-      if (!alive) return;
+      if (!alive) return; appSync();
       const id = o.tab(), c = core.session() ? cfgOf(id) : null, run = !!c && (!c.blur || focused());
       const x = ctxs[id] || null;
       if (seg && (!run || seg.mod !== id || sig(seg.c, seg.x, seg.mod) !== sig(c, x, id))) end();
@@ -10509,14 +10527,14 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       else if (seg) seg.c = c;
       paint();
     }
-    function tick() { sync(); if (seg && Math.floor((Date.now() - seg.start) / 1000) >= seg.c.sec) { try { flush(seg, false); } catch (e) { /* повторим */ } } paint(); }
-    const iv = setInterval(tick, 1000), onFocus = () => sync(), onHide = () => end();
+    function tick() { sync(); try { appFlush(false); } catch (e) { /* повторим */ } if (seg && Math.floor((Date.now() - seg.start) / 1000) >= seg.c.sec) { try { flush(seg, false); } catch (e) { /* повторим */ } } paint(); }
+    const iv = setInterval(tick, 1000), onFocus = () => sync(), onHide = () => { end(); appEnd(); };
     global.addEventListener('blur', onFocus); global.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus); global.addEventListener('pagehide', onHide);
     ST.subscribe(() => sync());
     global.LifeSysTimers.ctx = (mod, key, name, extra) => { const o = ctxs[mod]; if (key == null || key === '') { if (o) { delete ctxs[mod]; sync(); } return; } const tid = extra && extra.trk ? extra.trk.id : null; if (o && o.key === key && o.name === name && (o.trk ? o.trk.id : null) === tid) return; ctxs[mod] = { key: String(key), name: String(name || key), trk: extra && extra.trk && extra.trk.id ? { id: extra.trk.id, name: extra.trk.name || '' } : null }; sync(); };
     global.LifeSysTimers.info = (mod, key) => { const c = cfgOf(mod); return { on: !!c, sep: !!(c && c.sep && c.sep[key]) }; };   /* для читалки: включён ли таймер и считается ли книга отдельно */
     global.LifeSysTimers.repaint = paint;   /* модуль перерисовал страницу: вернуть счётчик в слот */
-    return { sync, stop: end, destroy() { alive = false; end(); clearInterval(iv); global.removeEventListener('blur', onFocus); global.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); global.removeEventListener('pagehide', onHide); } };
+    return { sync, stop() { end(); appEnd(); }, destroy() { alive = false; end(); appEnd(); clearInterval(iv); global.removeEventListener('blur', onFocus); global.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); global.removeEventListener('pagehide', onHide); } };
   }
   global.LifeSysTimers = { create, ctx() {}, info() { return { on: false, sep: false }; } };   /* ctx — пустышка, пока движок не создан (телефон) */
 })(window);
