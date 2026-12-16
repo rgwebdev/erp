@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D165_M44_S39";</script>
+<script>window.LIFE_BUILD = "D166_M44_S39";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -10519,17 +10519,21 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     /* «Работа в системе»: общий счётчик времени в WEB-приложении. Идёт, пока вкладка открыта и окно в фокусе, с первой секунды, без порога и без настроек.
        Он независим от таймеров модулей (их время не вычитается и не прибавляется): запись meta.sys='app', в «Время» отдельной строкой, из общих итогов исключена.
        Отрезки, между которыми прошло меньше 5 минут (в тот же день), пишутся в одну запись; запись обновляется раз в минуту и при остановке. */
-    const APP_GAP = 300000; let app = null, appRow = null;
+    const APP_GAP = 300000, APP_KEY = 'lifeerp-app-seg'; let app = null, appRow = null, appLoaded = false;
+    /* текущая запись запоминается в браузере: после перезагрузки страницы (меньше 5 минут) время продолжает ту же запись, а не плодит новую */
+    const appSave = r => { try { localStorage.setItem(APP_KEY, JSON.stringify({ id: r.id, start: r.start, acc: r.acc, day: r.day, wT: r.wT, lastEnd: r.lastEnd })); } catch (e) { /* без памяти браузера — только в пределах страницы */ } };
+    const appLoad = () => { try { const r = JSON.parse(localStorage.getItem(APP_KEY) || 'null'); return r && r.id && typeof r.acc === 'number' ? r : null; } catch (e) { return null; } };
     function appFlush(fin) {
       if (!app || !appRow) return; const now = Date.now(), r = appRow, sec = Math.round(r.acc + (now - app.start) / 1000);
-      if (sec < 1 || (!fin && r.wT && sec - r.wT < 60)) return; r.wT = sec;
+      if (sec < 1 || (!fin && r.wT && sec - r.wT < 60)) return; r.wT = sec; r.lastEnd = now; if (!fin) { const a0 = r.acc; r.acc = sec; appSave(r); r.acc = a0; }
       core.commit({ writes: [{ table: 'time_entries', rows: [{ id: r.id, subject_module: 'sys', subject_kind: 'module', subject_id: 'app', kind: 'session', duration_sec: sec, started_at: iso(r.start), ended_at: iso(now), local_date: r.day, tz: TZ, comment: '', tags: [],
         meta: { sys: 'app', title: 'Работа в системе', ord: -1 }, source_device: (core.config && core.config.device) || 'desktop', created_at: iso(r.start), updated_at: core.now(), deleted_at: null }] }], owner: core.me() });
     }
-    function appEnd() { if (!app) return; try { appFlush(true); } catch (e) { /* очередь записи повторит */ } if (appRow) { appRow.acc += (Date.now() - app.start) / 1000; appRow.lastEnd = Date.now(); } app = null; }
+    function appEnd() { if (!app) return; try { appFlush(true); } catch (e) { /* очередь записи повторит */ } if (appRow) { appRow.acc += (Date.now() - app.start) / 1000; appRow.lastEnd = Date.now(); appSave(appRow); } app = null; }
     function appSync() {
       const now = Date.now(), on = alive && !!core.session() && focused();
       if (app && (!on || (appRow && appRow.day !== dayOf(now)))) appEnd();
+      if (on && !appLoaded) { appLoaded = true; if (!appRow) appRow = appLoad(); }
       if (on && !app) { if (!(appRow && appRow.day === dayOf(now) && now - appRow.lastEnd < APP_GAP)) appRow = { id: core.uuid(), start: now, acc: 0, day: dayOf(now), wT: 0, lastEnd: now }; app = { start: now }; }
     }
     function end() { const s = seg; if (!s) return; seg = null; try { flush(s, true); } catch (e) { /* очередь записи повторит */ } paint(); }
