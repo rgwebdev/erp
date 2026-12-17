@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D172_M44_S41";</script>
+<script>window.LIFE_BUILD = "D173_M44_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5033,6 +5033,7 @@ window.LifePlanCss = `
 .xp-empty{color:var(--ui-mut);font-size:13px;padding:8px 0}
 .xp-spent{margin:6px 0}.xp-sprow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:6px}.xp-dt{font:inherit;font-size:12px;border:1px solid var(--ui-line);border-radius:6px;padding:2px 4px;background:var(--ui-card);color:var(--ui-text)}.xp-sprow .ui-btn{padding:2px 8px;font-size:12px}
 .xp-fx{border:0;background:none;cursor:pointer;opacity:.5;color:inherit}.xp-fx:hover{opacity:1}.xp-fix{background:var(--ui-soft);border-radius:8px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}.xp-q{width:80px;font:inherit;border:1px solid var(--ui-line);border-radius:6px;padding:2px 6px;background:var(--ui-card);color:var(--ui-text)}.xp-warn{color:var(--ui-bad)}.xp-same{display:flex;gap:6px;align-items:flex-start}
+.xp-find{font:inherit;font-size:12.5px;border:1px solid var(--ui-line);border-radius:8px;padding:4px 8px;width:190px;background:var(--ui-card);color:var(--ui-text)}.xp-c.hit{background:#bfe3f7}.xp-c.hit .n{color:#0b4f75;font-weight:700}.xp-paper .pl.hit{background:#bfe3f7;border-radius:3px}
 `;
 })(window);
 
@@ -5118,7 +5119,7 @@ window.LifePlanCss = `
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const u0 = core.store.get(UI_KEY, null) || {};
-    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null, from: '', to: '', fix: null, fixQty: '', fixSame: true };
+    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null, from: '', to: '', fix: null, fixQty: '', fixSame: true, q: '' };
     let alive = true, painted = false, note = '';
     el.innerHTML = '<div class="xp-app"></div>'; const root = el.firstChild;
     const hm = global.LifeTimersModel.hm;
@@ -5136,7 +5137,7 @@ window.LifePlanCss = `
       const ms = months3().map(([y, m]) => ({ y, m, mo: X.month(S.receipts, y, m) })), wd = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
       const cnt = ms.reduce((a, x) => a + x.mo.count, 0), amt = ms.reduce((a, x) => a + x.mo.amount, 0), f = ms[0], l = ms[2];
       let h = '<div class="ui-card"><div class="xp-head"><button class="ui-btn" data-a="prev" aria-label="Раньше">‹</button><h2>' + (f.y === l.y ? X.MONTHS[f.m - 1] + ' – ' + X.MONTHS[l.m - 1] + ' ' + l.y : X.MONTHS[f.m - 1] + ' ' + f.y + ' – ' + X.MONTHS[l.m - 1] + ' ' + l.y) + '</h2><button class="ui-btn" data-a="next" aria-label="Позже">›</button>' +
-        '<button class="ui-btn" data-a="now">Сегодня</button><span class="sp"></span><small>' + (cnt ? X.checks(cnt) + ' · ' + X.tg(amt) : 'чеков нет') + '</small><button class="ui-btn" data-a="reload">Обновить</button></div><div class="xp-months">';
+        '<button class="ui-btn" data-a="now">Сегодня</button><span class="sp"></span><small>' + (cnt ? X.checks(cnt) + ' · ' + X.tg(amt) : 'чеков нет') + '</small><input type="search" class="xp-find" data-find placeholder="Поиск по продуктам" value="' + esc(ui.q) + '"><small data-findinfo></small><button class="ui-btn" data-a="reload">Обновить</button></div><div class="xp-months">';
       ms.forEach(x => {
         h += '<div class="xp-mo"><h4><span>' + X.MONTHS[x.m - 1] + ' ' + x.y + '</span><small>' + (x.mo.count ? X.checks(x.mo.count) + ' · ' + X.tg(x.mo.amount) : '') + '</small></h4><div class="xp-cal">' + wd.map((d, i) => '<div class="xp-wd' + (i > 4 ? ' we' : '') + '">' + d + '</div>').join('');
         x.mo.weeks.forEach(w => w.forEach(c => {
@@ -5199,15 +5200,26 @@ window.LifePlanCss = `
       h += '<div class="xp-tbw"><table class="xp-tb">' + pts.slice().reverse().map(p => '<tr><td>' + X.shortDate(p.day) + '</td><td>' + X.num(p.price) + ' тг</td><td>' + esc(SM.fmtQ(p.qty, p.unit)) + '</td><td>' + X.num(p.amount) + '</td><td><button type="button" class="xp-fx" data-a="fix" data-line="' + esc(p.id) + '" title="Исправить количество (сумма не меняется)">✎</button></td></tr>' + (ui.fix === p.id ? '<tr><td colspan="5">' + fixHtml(p) + '</td></tr>' : '')).join('') + '</table></div><div class="xp-mut" style="font-size:11px;color:var(--ui-mut)">✎ — исправить количество, если порции записаны одной строкой: сумма не меняется, цена за единицу пересчитается.</div>';
       return h + '</div>';
     }
+    /* поиск по продуктам: дни с подходящими покупками — голубым (на месте, без перерисовки), подходящие строки в открытых чеках — тоже */
+    const nm = x => String(x || '').toLowerCase().replace(/ё/g, 'е');
+    function applyFind() {
+      const q = nm(ui.q).trim(), days = new Set(); let cnt = 0;
+      if (q) S.receipts.forEach(r => { if (r.goods.some(p => nm(p.name).indexOf(q) >= 0)) { days.add(r.date); cnt++; } });
+      root.querySelectorAll('.xp-c[data-day]').forEach(c => c.classList.toggle('hit', days.has(c.dataset.day)));
+      root.querySelectorAll('.xp-paper .pl[data-item]').forEach(l => l.classList.toggle('hit', !!q && nm(l.firstChild.textContent).indexOf(q) >= 0));
+      const info = root.querySelector('[data-findinfo]'); if (info) info.textContent = q ? (days.size ? 'дней: ' + days.size + ' (чеков: ' + cnt + ')' : 'не найдено') : '';
+    }
     function render() {
       painted = painted || S.state === 'ready';
-      const keep = [root.scrollTop];
+      const keep = [root.scrollTop], hadFind = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.find !== undefined, caret = hadFind ? document.activeElement.selectionStart : 0;
       const n = (ui.day ? 1 : 0) + (ui.day && ui.item ? 1 : 0);
       root.innerHTML = calendar() + (ui.day ? '<div class="xp-sub s' + n + '">' + details() + (ui.item ? chartPanel() : '') + '</div>' : '');
+      applyFind(); if (hadFind) { const f = root.querySelector('[data-find]'); if (f) { f.focus(); try { f.setSelectionRange(caret, caret); } catch (e) { /* нет */ } } }
     }
     S.onChange = () => { if (alive) render(); };
     root.addEventListener('input', ev => {
       const t = ev.target;
+      if (t.dataset.find !== undefined) { ui.q = t.value; applyFind(); return; }
       if (t.dataset.fq !== undefined) { ui.fixQty = t.value; const p = X.series(S.receipts, ui.item).find(x => x.id === ui.fix), fi = root.querySelector('[data-fi]'); if (p && fi) fi.innerHTML = fixInfo(p); }
     });
     root.addEventListener('change', ev => {
