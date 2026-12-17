@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D171_M44_S41";</script>
+<script>window.LIFE_BUILD = "D172_M44_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -4949,8 +4949,13 @@ window.LifePlanCss = `
   }
   /* Покупки одного товара по коду карточки: [{ts, day, price, qty, unit, receipt}] по возрастанию времени */
   function series(receipts, itemId) {
-    const out = []; receipts.forEach(r => r.goods.forEach(p => { if (p.item_id === itemId) out.push({ ts: Date.parse(p.bought_at) || r.first, day: p.local_date || r.date, price: +p.price, qty: +p.qty, unit: p.unit, receipt: r.id, name: p.name }); }));
+    const out = []; receipts.forEach(r => r.goods.forEach(p => { if (p.item_id === itemId) out.push({ id: p.id, ts: Date.parse(p.bought_at) || r.first, day: p.local_date || r.date, price: +p.price, qty: +p.qty, amount: +p.amount, unit: p.unit, receipt: r.id, name: p.name }); }));
     return out.sort((a, b) => a.ts - b.ts);
+  }
+  /* сколько потрачено на товар за период [from, to] (строки дней, пусто = без границы) */
+  function spent(pts, from, to) {
+    const xs = pts.filter(p => (!from || p.day >= from) && (!to || p.day <= to));
+    return { sum: Math.round(xs.reduce((a, p) => a + (p.amount || 0), 0) * 100) / 100, n: xs.length, qty: Math.round(xs.reduce((a, p) => a + p.qty, 0) * 1000) / 1000 };
   }
   function stats(pts) {
     if (!pts.length) return null;
@@ -4974,7 +4979,7 @@ window.LifePlanCss = `
     for (let i = 0; i < (span ? nx : 1); i++) { const ts = span ? t0 + span * i / (nx - 1) : t0; xt.push({ x: X(ts), ts }); }
     return { P, w, h, iw, ih, yt: yt.map(v => ({ v, y: Y(v) })), xt, pts: pts.map(p => Object.assign({ x: X(p.ts), y: Y(p.price) }, p)) };
   }
-  global.LifeExpensesModel = { MONTHS, MONTHS_G, checks, num, tg, dayLabel, shortDate, month, series, stats, ticks, chart, plural };
+  global.LifeExpensesModel = { spent, MONTHS, MONTHS_G, checks, num, tg, dayLabel, shortDate, month, series, stats, ticks, chart, plural };
 })(window);
 
 </script>
@@ -5026,6 +5031,8 @@ window.LifePlanCss = `
 .xp-tb{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}.xp-tb td{padding:2px 4px;border-top:1px solid var(--ui-line)}.xp-tb td:nth-child(n+2){text-align:right}
 .xp-tbw{max-height:180px;overflow:auto}
 .xp-empty{color:var(--ui-mut);font-size:13px;padding:8px 0}
+.xp-spent{margin:6px 0}.xp-sprow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:6px}.xp-dt{font:inherit;font-size:12px;border:1px solid var(--ui-line);border-radius:6px;padding:2px 4px;background:var(--ui-card);color:var(--ui-text)}.xp-sprow .ui-btn{padding:2px 8px;font-size:12px}
+.xp-fx{border:0;background:none;cursor:pointer;opacity:.5;color:inherit}.xp-fx:hover{opacity:1}.xp-fix{background:var(--ui-soft);border-radius:8px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}.xp-q{width:80px;font:inherit;border:1px solid var(--ui-line);border-radius:6px;padding:2px 6px;background:var(--ui-card);color:var(--ui-text)}.xp-warn{color:var(--ui-bad)}.xp-same{display:flex;gap:6px;align-items:flex-start}
 `;
 })(window);
 
@@ -5065,6 +5072,25 @@ window.LifePlanCss = `
       S.D.rcEntries = S.D.rcEntries.filter(e => !out.some(o => o.id === e.id)).concat(out.filter(o => !o.deleted_at));
       if (S.onChange) S.onChange(); return { ok: true, track: next, value: v };
     };
+    /* Исправление количества в покупке: СУММА не меняется, цена за единицу пересчитывается (было 1 по 4600 → стало 2 по 2300).
+       same=true: так же исправляются все покупки этого товара с такой же ценой (только они), с тем же множителем. */
+    S.fixPlan = function (lineId, newQty) {
+      const ln = S.D.lines.find(l => l.id === lineId); if (!ln || !(+ln.qty > 0) || !(newQty > 0)) return null;
+      const k = newQty / +ln.qty, same = S.D.lines.filter(l => l.kind === 'goods' && !l.deleted_at && l.item_id === ln.item_id && l.id !== ln.id && +l.price === +ln.price && +l.qty === +ln.qty);
+      return { line: ln, k, same };
+    };
+    S.fixLine = function (lineId, newQty, withSame) {
+      newQty = SM.round3(newQty); const pl = S.fixPlan(lineId, newQty); if (!pl) return { ok: false, msg: 'Укажите количество больше нуля.' };
+      if (newQty > SM.MAX_QTY) return { ok: false, msg: 'Слишком большое количество.' };
+      const targets = [pl.line].concat(withSame ? pl.same : []), now = core.now(), rows = [];
+      targets.forEach(l => {
+        const q = SM.round3(+l.qty * pl.k), nl = Object.assign({}, l, { qty: q, price: SM.round2(+l.amount / q), supply_days: Math.max(1, Math.round((l.supply_days != null ? +l.supply_days : (+l.days || 1) * +l.qty) * pl.k)), updated_at: now });
+        rows.push(nl);
+      });
+      const send = rows.map(x => { const o = Object.assign({}, x); delete o.user_id; delete o.updated_by; return o; });
+      try { core.commit({ writes: [{ table: 'shop_purchases', rows: send }], journal: [{ op: 'change', module: 'shop', entity_kind: 'purchase', entity_id: lineId, summary: 'Расходы: исправлено количество «' + pl.line.name + '»: ' + +pl.line.qty + ' → ' + newQty + ' (сумма та же), строк: ' + rows.length }] }); } catch (e) { return { ok: false, msg: 'Не удалось сохранить.' }; }
+      S.D.lines = S.D.lines.map(l => rows.find(r => r.id === l.id) || l); S.receipts = SM.receiptsOf(S.D); if (S.onChange) S.onChange(); return { ok: true, n: rows.length };
+    };
     S.byDay = day => S.receipts.filter(r => r.date === day);
     return S;
   }
@@ -5092,7 +5118,7 @@ window.LifePlanCss = `
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const u0 = core.store.get(UI_KEY, null) || {};
-    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null };
+    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null, from: '', to: '', fix: null, fixQty: '', fixSame: true };
     let alive = true, painted = false, note = '';
     el.innerHTML = '<div class="xp-app"></div>'; const root = el.firstChild;
     const hm = global.LifeTimersModel.hm;
@@ -5138,12 +5164,30 @@ window.LifePlanCss = `
       h += '</div>' + (note ? '<div class="xp-note">' + esc(note) + '</div>' : ''); rs.forEach(r => { if (ui.open.has(r.id)) h += paper(r); });
       return h + '</div>';
     }
+    function spentHtml(pts) {
+      const r = X.spent(pts, ui.from, ui.to), unit = pts.length ? pts[pts.length - 1].unit : '';
+      return '<div class="xp-sprow"><span>Потрачено за период:</span><input type="date" class="xp-dt" data-sp="from" value="' + esc(ui.from) + '"><span>—</span><input type="date" class="xp-dt" data-sp="to" value="' + esc(ui.to) + '">'
+        + '<button type="button" class="ui-btn" data-a="per" data-per="month">Месяц</button><button type="button" class="ui-btn" data-a="per" data-per="30">30 дн.</button><button type="button" class="ui-btn" data-a="per" data-per="year">Год</button><button type="button" class="ui-btn" data-a="per" data-per="all">Всё</button></div>'
+        + '<div class="xp-st"><div>сумма<b>' + X.num(r.sum) + ' тг</b></div><div>покупок · всего<b>' + r.n + ' · ' + esc(SM.fmtQ(r.qty, unit)) + '</b></div></div>';
+    }
+    function fixInfo(p) {
+      const nq = parseFloat(String(ui.fixQty).replace(',', '.')), pl = S.fixPlan(p.id, nq);
+      if (!pl) return '<span class="xp-warn">Введите количество больше нуля.</span>';
+      return 'Было: ' + esc(SM.fmtQ(p.qty, p.unit)) + ' по ' + X.num(p.price) + ' = ' + X.num(p.amount) + ' тг. Станет: ' + esc(SM.fmtQ(SM.round3(nq), p.unit)) + ' по ' + X.num(SM.round2(p.amount / SM.round3(nq))) + ' = ' + X.num(p.amount) + ' тг.';
+    }
+    function fixHtml(p) {
+      const pl = S.fixPlan(p.id, parseFloat(String(ui.fixQty).replace(',', '.')) || 0), n = S.D.lines.filter(l => l.kind === 'goods' && !l.deleted_at && l.item_id === S.D.lines.find(x => x.id === p.id).item_id && l.id !== p.id && +l.price === p.price && +l.qty === p.qty).length;
+      return '<div class="xp-fix"><label>Количество: <input class="xp-q" data-fq value="' + esc(ui.fixQty) + '" inputmode="decimal"></label><div class="xp-fi" data-fi>' + fixInfo(p) + '</div>'
+        + (n ? '<label class="xp-same"><input type="checkbox" data-fs' + (ui.fixSame ? ' checked' : '') + '> так же исправить другие покупки этого товара по такой же цене (' + n + ' шт.)</label>' : '')
+        + '<div><button type="button" class="ui-btn" data-a="fixok" data-line="' + esc(p.id) + '">Сохранить</button> <button type="button" class="ui-btn" data-a="fixno">Отмена</button></div></div>';
+    }
     function chartPanel() {
       const pts = X.series(S.receipts, ui.item), name = pts.length ? pts[pts.length - 1].name : '';
       let h = '<div class="ui-card xp-pn"><h3><span>Цена: ' + esc(name) + '</span><button data-a="close-item" aria-label="Закрыть">×</button></h3>';
       if (!pts.length) return h + '<div class="xp-empty">По этому товару покупок не найдено.</div></div>';
       const st = X.stats(pts), unit = pts[pts.length - 1].unit, cls = st.change > 0 ? 'up' : st.change < 0 ? 'dn' : '';
       h += '<div class="xp-st"><div>первая<b>' + X.num(st.first) + '</b></div><div>последняя<b>' + X.num(st.last) + '</b></div><div>мин / макс<b>' + X.num(st.min) + ' / ' + X.num(st.max) + '</b></div><div class="' + cls + '">изменение<b>' + (st.change > 0 ? '+' : '') + String(st.change).replace('.', ',') + '%</b></div></div>';
+      h += '<div class="xp-spent">' + spentHtml(pts) + '</div>';
       const W = 460, H = 260, c = X.chart(pts, W, H), curTs = ui.day ? null : null;
       h += '<svg class="xp-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="График цены: тг за ' + esc(unit) + '">';
       c.yt.forEach(t => { h += '<line class="gl" x1="' + c.P.l + '" x2="' + (W - c.P.r) + '" y1="' + t.y.toFixed(1) + '" y2="' + t.y.toFixed(1) + '"/><text x="' + (c.P.l - 6) + '" y="' + (t.y + 4).toFixed(1) + '" text-anchor="end">' + X.num(t.v) + '</text>'; });
@@ -5152,7 +5196,7 @@ window.LifePlanCss = `
       if (c.pts.length > 1) h += '<polyline class="ln" points="' + c.pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ') + '"/>';
       c.pts.forEach(p => { h += '<circle class="pt' + (p.receipt === ui.rc ? ' cur' : '') + '" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4.5"><title>' + X.shortDate(p.day) + ': ' + X.num(p.price) + ' тг за ' + esc(p.unit) + '</title></circle>'; });
       h += '</svg><div class="xp-mut" style="font-size:11px;color:var(--ui-mut)">Цена в тг за ' + esc(unit) + '; точки — покупки, по горизонтали даты от первой до последней покупки.</div>';
-      h += '<div class="xp-tbw"><table class="xp-tb">' + pts.slice().reverse().map(p => '<tr><td>' + X.shortDate(p.day) + '</td><td>' + X.num(p.price) + ' тг</td><td>' + esc(SM.fmtQ(p.qty, p.unit)) + '</td></tr>').join('') + '</table></div>';
+      h += '<div class="xp-tbw"><table class="xp-tb">' + pts.slice().reverse().map(p => '<tr><td>' + X.shortDate(p.day) + '</td><td>' + X.num(p.price) + ' тг</td><td>' + esc(SM.fmtQ(p.qty, p.unit)) + '</td><td>' + X.num(p.amount) + '</td><td><button type="button" class="xp-fx" data-a="fix" data-line="' + esc(p.id) + '" title="Исправить количество (сумма не меняется)">✎</button></td></tr>' + (ui.fix === p.id ? '<tr><td colspan="5">' + fixHtml(p) + '</td></tr>' : '')).join('') + '</table></div><div class="xp-mut" style="font-size:11px;color:var(--ui-mut)">✎ — исправить количество, если порции записаны одной строкой: сумма не меняется, цена за единицу пересчитается.</div>';
       return h + '</div>';
     }
     function render() {
@@ -5162,6 +5206,15 @@ window.LifePlanCss = `
       root.innerHTML = calendar() + (ui.day ? '<div class="xp-sub s' + n + '">' + details() + (ui.item ? chartPanel() : '') + '</div>' : '');
     }
     S.onChange = () => { if (alive) render(); };
+    root.addEventListener('input', ev => {
+      const t = ev.target;
+      if (t.dataset.fq !== undefined) { ui.fixQty = t.value; const p = X.series(S.receipts, ui.item).find(x => x.id === ui.fix), fi = root.querySelector('[data-fi]'); if (p && fi) fi.innerHTML = fixInfo(p); }
+    });
+    root.addEventListener('change', ev => {
+      const t = ev.target;
+      if (t.dataset.fs !== undefined) { ui.fixSame = t.checked; return; }
+      if (t.dataset.sp) { ui[t.dataset.sp] = t.value; const box = root.querySelector('.xp-spent'); if (box) box.innerHTML = spentHtml(X.series(S.receipts, ui.item)); }
+    });
     root.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
       if (a === 'prev' || a === 'next') { const d = new Date(Date.UTC(ui.y, ui.m - 1 + (a === 'next' ? 1 : -1), 1)); ui.y = d.getUTCFullYear(); ui.m = d.getUTCMonth() + 1; }
@@ -5172,7 +5225,14 @@ window.LifePlanCss = `
       else if (a === 'base') { const r = S.cycleReceipt(b.dataset.rc); if (!r.ok) { note = r.msg; } else note = ''; }
       else if (a === 'rc') { const id = b.dataset.rc; if (ui.open.has(id)) ui.open.delete(id); else ui.open.add(id); }
       else if (a === 'item') { ui.item = ui.item === b.dataset.item ? null : b.dataset.item; ui.rc = ui.item ? b.dataset.rc : null; }
-      else if (a === 'close-item') { ui.item = null; ui.rc = null; }
+      else if (a === 'close-item') { ui.item = null; ui.rc = null; ui.fix = null; }
+      else if (a === 'fix') { ui.fix = ui.fix === b.dataset.line ? null : b.dataset.line; const ln = S.D.lines.find(l => l.id === ui.fix); ui.fixQty = ln ? String(+ln.qty).replace('.', ',') : ''; ui.fixSame = true; }
+      else if (a === 'fixno') ui.fix = null;
+      else if (a === 'fixok') { const r = S.fixLine(b.dataset.line, parseFloat(String(ui.fixQty).replace(',', '.')), ui.fixSame); if (!r.ok) { note = r.msg; } else { note = 'Исправлено строк: ' + r.n + '. Сумма чеков не изменилась.'; ui.fix = null; } }
+      else if (a === 'per') {
+        const k = b.dataset.per, d = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8), 12)), iso = x => x.toISOString().slice(0, 10);
+        if (k === 'all') { ui.from = ''; ui.to = ''; } else if (k === 'month') { ui.from = today.slice(0, 8) + '01'; ui.to = today; } else if (k === '30') { ui.to = today; ui.from = iso(new Date(d.getTime() - 29 * 864e5)); } else { ui.to = today; ui.from = iso(new Date(d.getTime() - 364 * 864e5)); }
+      }
       render();
     });
     render(); S.load().catch(e => { if (e && e.auth && ctxIn.onAuthLost) ctxIn.onAuthLost(); });
