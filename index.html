@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D175_M45_S41";</script>
+<script>window.LIFE_BUILD = "D176_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5034,6 +5034,7 @@ window.LifePlanCss = `
 .xp-spent{margin:6px 0}.xp-sprow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:6px}.xp-dt{font:inherit;font-size:12px;border:1px solid var(--ui-line);border-radius:6px;padding:2px 4px;background:var(--ui-card);color:var(--ui-text)}.xp-sprow .ui-btn{padding:2px 8px;font-size:12px}
 .xp-fx{border:0;background:none;cursor:pointer;opacity:.5;color:inherit}.xp-fx:hover{opacity:1}.xp-fix{background:var(--ui-soft);border-radius:8px;padding:8px;font-size:12px;display:flex;flex-direction:column;gap:6px}.xp-q{width:80px;font:inherit;border:1px solid var(--ui-line);border-radius:6px;padding:2px 6px;background:var(--ui-card);color:var(--ui-text)}.xp-warn{color:var(--ui-bad)}.xp-same{display:flex;gap:6px;align-items:flex-start}
 .xp-find{font:inherit;font-size:12.5px;border:1px solid var(--ui-line);border-radius:8px;padding:4px 8px;width:190px;background:var(--ui-card);color:var(--ui-text)}.xp-c.hit{background:#bfe3f7}.xp-c.hit .n{color:#0b4f75;font-weight:700}.xp-paper .pl.hit{background:#bfe3f7;border-radius:3px}
+.xp-al{display:flex;gap:6px;align-items:center;margin:4px 0}.xp-al .xp-n{flex:1;min-width:0;width:auto}.xp-al .xp-q{width:90px}.xp-al .xp-sm{min-width:70px;text-align:right;font-size:12px;opacity:.75}.xp-add h3{font-size:15px}
 `;
 })(window);
 
@@ -5045,13 +5046,14 @@ window.LifePlanCss = `
 (function (global) {
   'use strict';
   function create(core) {
-    const S = { D: { receipts: [], lines: [], tracks: [], rcEntries: [] }, state: 'idle', note: '', onChange: null, receipts: [] };
+    const S = { cards: [], D: { receipts: [], lines: [], tracks: [], rcEntries: [] }, state: 'idle', note: '', onChange: null, receipts: [] };
     const SM = global.LifeShopModel;
     S.load = async function () {
       S.state = 'loading'; S.note = ''; if (S.onChange) S.onChange();
       try {
         const nd = ['deleted_at=is.null'];
         const [receipts, lines, tracks, rcEntries] = await Promise.all([core.select('shop_receipts', { filters: nd }), core.select('shop_purchases', { filters: nd }), core.select('tracks', { filters: nd.concat('kind=eq.out') }).catch(() => []), core.select('track_entries', { filters: nd.concat('id=like.te_rc_*') }).catch(() => [])]);
+        S.cards = await core.select('shop_items', { filters: nd }).catch(() => []);
         S.D = { receipts, lines, tracks, rcEntries }; S.receipts = SM.receiptsOf(S.D); S.state = 'ready';
       } catch (e) { if (e && e.auth) throw e; S.state = 'error'; S.note = (e && e.message) || 'Не удалось загрузить чеки'; }
       if (S.onChange) S.onChange();
@@ -5092,6 +5094,38 @@ window.LifePlanCss = `
       try { core.commit({ writes: [{ table: 'shop_purchases', rows: send }], journal: [{ op: 'change', module: 'shop', entity_kind: 'purchase', entity_id: lineId, summary: 'Расходы: исправлено количество «' + pl.line.name + '»: ' + +pl.line.qty + ' → ' + newQty + ' (сумма та же), строк: ' + rows.length }] }); } catch (e) { return { ok: false, msg: 'Не удалось сохранить.' }; }
       S.D.lines = S.D.lines.map(l => rows.find(r => r.id === l.id) || l); S.receipts = SM.receiptsOf(S.D); if (S.onChange) S.onChange(); return { ok: true, n: rows.length };
     };
+    /* ---------- добавить чек вручную (в том числе задним числом) и сменить дату/время чека ---------- */
+    const TM = global.LifeTimersModel, TZ = core.TZ, iso = ms => new Date(ms).toISOString(), norm = x => String(x || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+    const device = () => (core.config && core.config.device) || 'desktop';
+    const strip = x => { const o = Object.assign({}, x); delete o.user_id; delete o.updated_by; return o; };
+    /* та же запись «факт» в деньгах, что создают карманные «Покупки» */
+    const money = (line, now) => ({ id: line.id, subject_module: 'shop', subject_kind: 'purchase', subject_id: line.id, direction: 'out', kind: 'fact', amount: line.amount, currency: 'KZT', fx_rate: null, occurred_on: line.local_date, tz: TZ, category: '', comment: line.name, meta: { receipt: line.receipt_id, kind: line.kind }, source_device: device(), created_at: line.created_at, updated_at: now, deleted_at: null });
+    /* найти карточку товара по названию и цену по умолчанию: цена последней покупки, иначе цена карточки */
+    S.findCard = name => { const n = norm(name); return n ? S.cards.find(c => norm(c.name) === n && !c.deleted_at) || null : null; };
+    S.lastPrice = card => { if (!card) return 0; const ls = S.D.lines.filter(l => l.item_id === card.id && l.kind === 'goods').sort((a, b) => Date.parse(b.bought_at) - Date.parse(a.bought_at)); return ls.length ? +ls[0].price : (+card.price || 0); };
+    S.addReceipt = function (day, hm, lines) {
+      const ts = TM.zonedTs(day, hm, TZ); if (!isFinite(ts)) return { ok: false, msg: 'Укажите дату и время.' };
+      const ok = (lines || []).filter(l => String(l.name || '').trim() && +l.qty > 0 && +l.price > 0); if (!ok.length) return { ok: false, msg: 'Добавьте хотя бы одну строку: название, цена и количество больше нуля.' };
+      const now = core.now(), rid = 'rc_' + core.uuid().replace(/-/g, '').slice(0, 12), rcRow = { id: rid, started_at: iso(ts), local_date: day, created_at: now, updated_at: now, deleted_at: null };
+      const rows = ok.map((l, i) => {
+        const c = S.findCard(l.name), q = SM.round3(+l.qty), pr = SM.round2(+l.price), slug = 'x_' + norm(l.name).replace(/[^a-zа-я0-9]+/g, '_').slice(0, 40);
+        return { id: core.uuid(), receipt_id: rid, kind: 'goods', item_id: c ? c.id : slug, name: c ? c.name : String(l.name).trim(), unit: c ? c.unit : (l.unit || 'шт'), price: pr, qty: q, amount: SM.round2(pr * q), days: c && +c.days > 0 ? +c.days : 1, ref_qty: c && +c.ref_qty > 0 ? +c.ref_qty : 1, supply_days: 1, bought_at: iso(ts + i * 1000), local_date: day, thing_id: null, created_at: now, updated_at: now, deleted_at: null };
+      });
+      const mon = rows.map(r => money(r, now)), total = SM.round2(rows.reduce((a, r) => a + r.amount, 0));
+      try { core.commit({ writes: [{ table: 'shop_receipts', rows: [rcRow] }, { table: 'shop_purchases', rows }, { table: 'money_entries', rows: mon }], journal: [{ op: 'create', module: 'shop', entity_kind: 'receipt', entity_id: rid, summary: 'Расходы: чек добавлен вручную за ' + day + ' ' + hm + ', строк: ' + rows.length + ', ' + total + ' тг' }] }); } catch (e) { return { ok: false, msg: 'Не удалось сохранить.' }; }
+      S.D.receipts = S.D.receipts.concat([rcRow]); S.D.lines = S.D.lines.concat(rows); S.receipts = SM.receiptsOf(S.D); if (S.onChange) S.onChange(); return { ok: true, id: rid, total, n: rows.length };
+    };
+    S.moveReceipt = function (rid, day, hm) {
+      const r = S.receipts.find(x => x.id === rid), rc = S.D.receipts.find(x => x.id === rid); if (!r || !rc) return { ok: false, msg: 'Чек не найден.' };
+      const ts = TM.zonedTs(day, hm, TZ); if (!isFinite(ts)) return { ok: false, msg: 'Укажите дату и время.' };
+      const delta = ts - r.first, now = core.now(), old = r.date;
+      const lines = r.lines.map(l => Object.assign({}, l, { bought_at: iso(Date.parse(l.bought_at) + delta), local_date: day, updated_at: now })), rcRow = Object.assign({}, rc, { started_at: iso(ts), local_date: day, updated_at: now });
+      const tr = rcRows(rid).map(e => Object.assign({}, e, { day, updated_at: now })), writes = [{ table: 'shop_receipts', rows: [strip(rcRow)] }, { table: 'shop_purchases', rows: lines.map(strip) }, { table: 'money_entries', rows: lines.map(l => money(l, now)) }];
+      if (tr.length) writes.push({ table: 'track_entries', rows: tr.map(strip) });
+      try { core.commit({ writes, journal: [{ op: 'change', module: 'shop', entity_kind: 'receipt', entity_id: rid, summary: 'Расходы: чек перенесён ' + old + ' → ' + day + ' ' + hm }] }); } catch (e) { return { ok: false, msg: 'Не удалось сохранить.' }; }
+      S.D.receipts = S.D.receipts.map(x => x.id === rid ? rcRow : x); S.D.lines = S.D.lines.map(l => lines.find(z => z.id === l.id) || l); S.D.rcEntries = S.D.rcEntries.map(e => tr.find(z => z.id === e.id) || e); S.receipts = SM.receiptsOf(S.D);
+      if (S.onChange) S.onChange(); return { ok: true, day };
+    };
     S.byDay = day => S.receipts.filter(r => r.date === day);
     return S;
   }
@@ -5119,7 +5153,7 @@ window.LifePlanCss = `
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const u0 = core.store.get(UI_KEY, null) || {};
-    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null, from: '', to: '', fix: null, fixQty: '', fixSame: true, q: '' };
+    const ui = { y: +today.slice(0, 4), m: +today.slice(5, 7), day: null, open: new Set(), item: null, from: '', to: '', fix: null, fixQty: '', fixSame: true, q: '', add: null, mv: null };
     let alive = true, painted = false, note = '';
     el.innerHTML = '<div class="xp-app"></div>'; const root = el.firstChild;
     const hm = global.LifeTimersModel.hm;
@@ -5137,7 +5171,7 @@ window.LifePlanCss = `
       const ms = months3().map(([y, m]) => ({ y, m, mo: X.month(S.receipts, y, m) })), wd = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
       const cnt = ms.reduce((a, x) => a + x.mo.count, 0), amt = ms.reduce((a, x) => a + x.mo.amount, 0), f = ms[0], l = ms[2];
       let h = '<div class="ui-card"><div class="xp-head"><button class="ui-btn" data-a="prev" aria-label="Раньше">‹</button><h2>' + (f.y === l.y ? X.MONTHS[f.m - 1] + ' – ' + X.MONTHS[l.m - 1] + ' ' + l.y : X.MONTHS[f.m - 1] + ' ' + f.y + ' – ' + X.MONTHS[l.m - 1] + ' ' + l.y) + '</h2><button class="ui-btn" data-a="next" aria-label="Позже">›</button>' +
-        '<button class="ui-btn" data-a="now">Сегодня</button><span class="sp"></span><small>' + (cnt ? X.checks(cnt) + ' · ' + X.tg(amt) : 'чеков нет') + '</small><input type="search" class="xp-find" data-find placeholder="Поиск по продуктам" value="' + esc(ui.q) + '"><small data-findinfo></small><button class="ui-btn" data-a="reload">Обновить</button></div><div class="xp-months">';
+        '<button class="ui-btn" data-a="now">Сегодня</button><span class="sp"></span><small>' + (cnt ? X.checks(cnt) + ' · ' + X.tg(amt) : 'чеков нет') + '</small><input type="search" class="xp-find" data-find placeholder="Поиск по продуктам" value="' + esc(ui.q) + '"><small data-findinfo></small><button class="ui-btn" data-a="addrc" title="Добавить чек вручную, в том числе задним числом">+ Чек</button><button class="ui-btn" data-a="reload">Обновить</button></div><div class="xp-months">';
       ms.forEach(x => {
         h += '<div class="xp-mo"><h4><span>' + X.MONTHS[x.m - 1] + ' ' + x.y + '</span><small>' + (x.mo.count ? X.checks(x.mo.count) + ' · ' + X.tg(x.mo.amount) : '') + '</small></h4><div class="xp-cal">' + wd.map((d, i) => '<div class="xp-wd' + (i > 4 ? ' we' : '') + '">' + d + '</div>').join('');
         x.mo.weeks.forEach(w => w.forEach(c => {
@@ -5149,9 +5183,22 @@ window.LifePlanCss = `
       });
       return h + '</div>' + (S.state === 'error' ? '<div class="xp-empty">' + esc(S.note) + '</div>' : S.state === 'loading' && !painted ? '<div class="xp-empty">Загрузка чеков…</div>' : '') + '</div>';
     }
+    function mvHtml(r) {
+      return '<div class="xp-fix"><label>Дата: <input type="date" class="xp-dt" data-mvd value="' + esc(r.date) + '"></label><label>Время: <input type="time" class="xp-dt" data-mvt value="' + hm(r.first, TZ) + '"></label><div class="xp-mut">Все строки чека, расходы и запись в треке (если чек «в базе») сдвинутся вместе.</div><div><button type="button" class="ui-btn" data-a="mvok" data-rc="' + esc(r.id) + '">Сохранить</button> <button type="button" class="ui-btn" data-a="mvno">Отмена</button></div></div>';
+    }
+    function addHtml() {
+      const f = ui.add; if (!f) return '';
+      const names = []; S.cards.forEach(c => { if (!c.deleted_at && names.indexOf(c.name) < 0) names.push(c.name); });
+      const total = f.lines.reduce((a, l) => a + (parseFloat(String(l.price).replace(',', '.')) || 0) * (parseFloat(String(l.qty).replace(',', '.')) || 0), 0);
+      return '<div class="ui-card xp-add"><h3 style="margin:0 0 8px">Новый чек</h3><div class="xp-sprow"><label>Дата: <input type="date" class="xp-dt" data-af="day" value="' + esc(f.day) + '"></label><label>Время: <input type="time" class="xp-dt" data-af="time" value="' + esc(f.time) + '"></label></div>'
+        + '<datalist id="xp-dl">' + names.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>'
+        + f.lines.map((l, i) => '<div class="xp-al" data-i="' + i + '"><input class="xp-q xp-n" list="xp-dl" data-al="name" placeholder="Товар" value="' + esc(l.name) + '"><input class="xp-q" data-al="qty" inputmode="decimal" placeholder="Кол-во" value="' + esc(l.qty) + '"><input class="xp-q" data-al="price" inputmode="decimal" placeholder="Цена" value="' + esc(l.price) + '"><span class="xp-sm" data-sm="' + i + '"></span><button type="button" class="xp-fx" data-a="delln" title="Убрать строку">×</button></div>').join('')
+        + '<div class="xp-sprow"><button type="button" class="ui-btn" data-a="addln">+ Строка</button><span class="sp"></span><b data-addtot>Итого: ' + X.num(total) + ' тг</b></div>'
+        + (f.err ? '<div class="xp-warn">' + esc(f.err) + '</div>' : '') + '<div><button type="button" class="ui-btn" data-a="addok">Сохранить чек</button> <button type="button" class="ui-btn" data-a="addno">Отмена</button></div></div>';
+    }
     function paper(r) {
       const L = (a, b, cls, id) => (id ? '<button type="button" class="pl' + (cls || '') + '" data-a="item" data-item="' + esc(id) + '" data-rc="' + esc(r.id) + '">' : '<div class="pl">') + '<span>' + a + '</span><span class="am">' + b + '</span>' + (id ? '</button>' : '</div>');
-      let h = '<div class="xp-paper"><div class="ph">ЧЕК ' + hm(r.first, TZ) + (r.first !== r.last ? '–' + hm(r.last, TZ) : '') + '</div><hr>';
+      let h = '<div class="xp-paper"><div class="ph">ЧЕК ' + hm(r.first, TZ) + (r.first !== r.last ? '–' + hm(r.last, TZ) : '') + ' <button type="button" class="xp-fx" data-a="mv" data-rc="' + esc(r.id) + '" title="Изменить дату и время чека">✎</button></div>' + (ui.mv === r.id ? mvHtml(r) : '') + '<hr>';
       r.goods.forEach(p => { h += L(esc(p.name) + ', ' + esc(SM.fmtQ(+p.qty, p.unit)), X.num(+p.amount), ui.item === p.item_id ? ' on' : '', p.item_id); });
       if (r.bagS || r.bagL) h += L('Пакеты ' + (r.bagS ? 'М' + r.bagS : '') + (r.bagS && r.bagL ? ' ' : '') + (r.bagL ? 'Б' + r.bagL : ''), X.num(r.bagsAmount));
       const bs = S.receiptBase(r.id);
@@ -5209,14 +5256,48 @@ window.LifePlanCss = `
       root.querySelectorAll('.xp-paper .pl[data-item]').forEach(l => l.classList.toggle('hit', !!q && nm(l.firstChild.textContent).indexOf(q) >= 0));
       const info = root.querySelector('[data-findinfo]'); if (info) info.textContent = q ? (days.size ? 'дней: ' + days.size + ' (чеков: ' + cnt + ')' : 'не найдено') : '';
     }
-    function render() {
+    function render(force) {
+      if (!force && ui.add && root.querySelector('.xp-add') && root.querySelector('.xp-add').contains(document.activeElement)) return;   /* не мешаем вводу чека */
       painted = painted || S.state === 'ready';
       const keep = [root.scrollTop], hadFind = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.find !== undefined, caret = hadFind ? document.activeElement.selectionStart : 0;
       const n = (ui.day ? 1 : 0) + (ui.day && ui.item ? 1 : 0);
-      root.innerHTML = calendar() + (ui.day ? '<div class="xp-sub s' + n + '">' + details() + (ui.item ? chartPanel() : '') + '</div>' : '');
+      root.innerHTML = addHtml() + calendar() + (ui.day ? '<div class="xp-sub s' + n + '">' + details() + (ui.item ? chartPanel() : '') + '</div>' : '');
       applyFind(); if (hadFind) { const f = root.querySelector('[data-find]'); if (f) { f.focus(); try { f.setSelectionRange(caret, caret); } catch (e) { /* нет */ } } }
     }
     S.onChange = () => { if (alive) render(); };
+    const num = v => parseFloat(String(v).replace(',', '.')) || 0;
+    const calcRow = i => { const l = ui.add.lines[i], e = root.querySelector('[data-sm="' + i + '"]'); if (e) e.textContent = X.num(num(l.price) * num(l.qty)); const tt = root.querySelector('[data-addtot]'); if (tt) tt.textContent = 'Итого: ' + X.num(ui.add.lines.reduce((a, z) => a + num(z.price) * num(z.qty), 0)) + ' тг'; };
+    root.addEventListener('input', ev => {
+      const t = ev.target;
+      if (ui.add && t.dataset.af) { ui.add[t.dataset.af] = t.value; return; }
+      if (ui.add && t.dataset.al) { const i = +t.closest('.xp-al').dataset.i; ui.add.lines[i][t.dataset.al] = t.value; if (t.dataset.al !== 'name') { if (t.dataset.al === 'price') ui.add.lines[i].pm = true; calcRow(i); } }
+    });
+    root.addEventListener('change', ev => {
+      const t = ev.target;
+      if (ui.add && t.dataset.al === 'name') {
+        const i = +t.closest('.xp-al').dataset.i, l = ui.add.lines[i], c = S.findCard(t.value);
+        if (c) { l.unit = c.unit; if (!l.pm || !num(l.price)) { const lp = S.lastPrice(c); l.price = lp ? String(lp).replace('.', ',') : ''; l.pm = false; } if (!l.qty) l.qty = '1'; const row = t.closest('.xp-al'); row.querySelector('[data-al=price]').value = l.price; row.querySelector('[data-al=qty]').value = l.qty; calcRow(i); }
+      }
+    });
+    root.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+      if (a === 'addrc') { ui.add = ui.add ? null : { day: ui.day || today, time: '12:00', lines: [{ name: '', qty: '1', price: '' }], err: '' }; render(true); const n = root.querySelector('[data-al=name]'); if (n) n.focus(); return; }
+      if (a === 'addln' && ui.add) { ui.add.lines.push({ name: '', qty: '1', price: '' }); render(true); const ns = root.querySelectorAll('[data-al=name]'); if (ns.length) ns[ns.length - 1].focus(); return; }
+      if (a === 'delln' && ui.add) { ui.add.lines.splice(+b.closest('.xp-al').dataset.i, 1); if (!ui.add.lines.length) ui.add.lines.push({ name: '', qty: '1', price: '' }); render(true); return; }
+      if (a === 'addno') { ui.add = null; render(true); return; }
+      if (a === 'addok' && ui.add) {
+        const f = ui.add, r = S.addReceipt(f.day, f.time, f.lines.map(l => ({ name: l.name, qty: num(l.qty), price: num(l.price), unit: l.unit })));
+        if (!r.ok) { f.err = r.msg; render(true); return; }
+        ui.add = null; ui.day = f.day; ui.y = +f.day.slice(0, 4); ui.m = +f.day.slice(5, 7); ui.open.add(r.id); note = 'Чек добавлен: ' + r.n + ' стр., ' + X.num(r.total) + ' тг.'; render(true); return;
+      }
+      if (a === 'mv') { ui.mv = ui.mv === b.dataset.rc ? null : b.dataset.rc; render(true); return; }
+      if (a === 'mvno') { ui.mv = null; render(true); return; }
+      if (a === 'mvok') {
+        const d = root.querySelector('[data-mvd]').value, tm = root.querySelector('[data-mvt]').value, r = S.moveReceipt(b.dataset.rc, d, tm);
+        if (!r.ok) { note = r.msg; } else { note = 'Чек перенесён на ' + d + ' ' + tm + '.'; ui.mv = null; ui.day = d; ui.y = +d.slice(0, 4); ui.m = +d.slice(5, 7); ui.open.add(b.dataset.rc); }
+        render(true); return;
+      }
+    });
     root.addEventListener('input', ev => {
       const t = ev.target;
       if (t.dataset.find !== undefined) { ui.q = t.value; applyFind(); return; }
