@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D176_M45_S41";</script>
+<script>window.LIFE_BUILD = "D177_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2135,7 +2135,7 @@
     { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
-  const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
+  const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['carousel', 'Карусель дел'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
   const OV_SIDE = [['timers', 'Таймеры'], ['emo', 'Эмоции'], ['shop', 'Покупки']];
   /* Виджеты быстрого просмотра (плитки сверху «Обзора»). Новый виджет = строка здесь + функция в overview.js (WIDGETS) */
   const OV_TILES = [['today', 'Сегодня', 'время таймеров за день'], ['income', 'Доходы', 'за 14 дней'], ['expense', 'Расходы', 'за 14 дней'], ['volume', 'Объём в сферах', 'часы и суммы в планах'], ['mood', 'Состояние', 'дней с отметками из 10'],
@@ -2202,6 +2202,9 @@
     'overview.spheresSort': { type: 'enum', def: 'manual', opts: [['manual', 'Как в «Сферах»'], ['name', 'По названию'], ['activity', 'По времени (больше сверху)'], ['plan', 'По сумме в планах']], label: 'Порядок сфер' },
     'overview.spheresOpen': { type: 'int', def: 2, min: 0, max: 8, step: 1, unit: '', label: 'Сколько сфер раскрыто' },
     'overview.itemLimit': { type: 'int', def: 4, min: 2, max: 12, step: 1, unit: '', label: 'Дел на уровне, не больше' },
+    'overview.crRows': { type: 'int', def: 5, min: 3, max: 8, step: 1, unit: '', label: 'Карусель: карточек в стеке' },
+    'overview.crSec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель: интервал смены' },
+    'overview.crKind': { type: 'enum', def: 'tasks', opts: [['tasks', 'Только задачи'], ['all', 'Задачи и проекты']], label: 'Карусель: что показывать' },
     'overview.freeOnly': { type: 'bool', def: false, label: 'Только бесплатные дела' },
     'overview.tracksDays': { type: 'enum', def: '14', opts: [['14', '14 дней'], ['28', '28 дней']], label: 'Треки: период' },
     'overview.tracksKind': { type: 'enum', def: 'all', opts: [['all', 'Все'], ['money', 'Только деньги'], ['tracks', 'Только треки']], label: 'Треки: что показывать' },
@@ -9275,7 +9278,7 @@ window.LifeStateCss = `
 
     /* ---------- запуск на деле из «Сфер» без своей карточки ---------- */
     /* Есть карточка с этим делом — запускаем её на этом деле. Нет — заводим временную карточку (видна только в дни с записями, «Закрепить» оставляет её). */
-    S.startItem = function (itemId, title, kind) {
+    S.startItem = function (itemId, title, kind, keep) {
       if (D.runs.some(r => r.locked)) return { ok: false, msg: 'Таймер на замке. Снимите замок: свайп вправо по идущей карточке или значок замка.' };
       if (D.runs.length >= 2) return { ok: false, msg: 'Уже идут два таймера. Остановите один из них.' };
       D.items[itemId] = Object.assign({ title, done: false, kind }, D.items[itemId] || {});
@@ -9285,8 +9288,8 @@ window.LifeStateCss = `
       if (free) { const c = card(free.card_id), T = tx(); T.put('timer_cards', Object.assign({}, c, { last_target: free.id })); T.commit(); const r = S.start(c.id); r.name = c.name; return r; }
       const T = tx(), id = newId('tc'), name = String(title || 'Дело').trim().slice(0, 60) || 'Дело';
       const tg = targetRow({ id: newId('tg'), card_id: id, kind: 'item', item_id: itemId, sort: 1024 });
-      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
-      T.log('create', 'card', id, 'Временный таймер для дела из СД: ' + name); T.commit();
+      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: keep ? null : M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
+      T.log('create', 'card', id, (keep ? 'Таймер для дела из СД: ' : 'Временный таймер для дела из СД: ') + name); T.commit();
       const r = S.start(id); r.name = name; r.created = true; return r;
     };
     S.pinCard = function (id) {
@@ -10245,7 +10248,12 @@ window.LifeStateCss = `
     return { on: on.sort((a, b) => (a.checked ? 1 : 0) - (b.checked ? 1 : 0) || String(a.ord_at).localeCompare(String(b.ord_at))), cart: cart.length, total, sumOf };
   }
 
-  global.LifeOverviewModel = { pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
+  /* дела для карусели: невыполненные задачи (kind='tasks') или задачи и проекты ('all'), цвет — цвет сферы */
+  function carousel(model, kind) {
+    if (!model) return []; const col = {}, nm = {}; model.spheres.forEach(x => { col[x.id] = x.color; nm[x.id] = x.name; });
+    return model.items.filter(i => !i.done && (kind === 'all' || i.type === 'task') && col[i.sphereId]).map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId] }));
+  }
+  global.LifeOverviewModel = { carousel, pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
 })(window);
 
 </script>
@@ -10334,6 +10342,9 @@ window.LifeOverviewCss = `
 .ov-sub{font-size:12px;color:var(--ui-mut);margin:4px 0}
 .ov-err{color:var(--ui-bad);font-size:12px}
 .ov-empty{color:var(--ui-mut);font-size:13px;padding:8px 0}
+.ov-cr{overflow:hidden;position:relative}.ov-crs{will-change:transform}
+.ov-cri{height:34px;margin-bottom:4px;display:flex;align-items:center;padding:0 14px;border-radius:9px;cursor:pointer;background:color-mix(in srgb,var(--c) 42%,#fff);border-left:6px solid var(--c);color:#1f2a24;font-weight:600;font-size:14px;overflow:hidden}
+.ov-cri span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ov-cri:hover{filter:brightness(.96)}.ov-crm{min-height:18px;font-size:12px;color:var(--ui-mut);margin-top:4px}
 @media(max-width:1280px){.ov{flex-direction:column}.ov-side{width:100%;flex-direction:row;flex-wrap:wrap}.ov-side>*{flex:1 1 280px}}
 @media(max-width:980px){.ov-tiles{grid-template-columns:repeat(2,1fr)}.ov-two,.ov-plan{grid-template-columns:1fr}}`;
 
@@ -10529,6 +10540,7 @@ window.LifeSettingsCss = `
         <div class="se-sub">Правая колонка</div>${orderList('overview.side', 'overview.sideHidden', M.OV_SIDE)}
         <div class="se-sub">Строка поиска</div><div class="se-row"><label>Показывать строку поиска и «Быструю запись»<small>всегда вверху страницы</small></label><div class="v"><input type="checkbox" data-show="overview.hidden" data-id="search" ${V('overview.hidden').includes('search') ? '' : 'checked'}></div></div>
         <div class="se-sub">Сферы жизни</div>${selRow('overview.spheresSort')}${rangeRow('overview.spheresOpen')}${rangeRow('overview.itemLimit')}${boolRow('overview.freeOnly')}
+        <div class="se-sub">Карусель дел</div>${rangeRow('overview.crRows')}${selRow('overview.crSec')}${selRow('overview.crKind')}
         <div class="se-sub">Треки</div>${row('overview.tracksDays', chips('overview.tracksDays', C('overview.tracksDays').opts))}${row('overview.tracksKind', chips('overview.tracksKind', C('overview.tracksKind').opts))}${selRow('overview.tracksSort')}
         ${resetBtn('overview.', 'Сбросить «Обзор»')}</section>`;
     }
@@ -11050,6 +11062,43 @@ window.LifePageStyleCss = `
       }).join('') + '</div></section>';
       return h;
     }
+    /* ---------- карусель дел: состояние живёт здесь, а не в разметке (обзор перерисовывается часто — порядок не должен сбрасываться) ---------- */
+    const CR = { ids: [], map: {}, pos: 0, paused: false, raw: null, kind: '', timer: 0, sec: 0, msg: '', msgUntil: 0, busy: false };
+    const ROW = 38;
+    function crSync() {
+      if (!SP.raw) return; const kind = cfg('crKind');
+      if (CR.raw === SP.raw && CR.kind === kind) return; CR.raw = SP.raw; CR.kind = kind;
+      const list = O.carousel(spModel(), kind), map = {}; list.forEach(x => { map[x.id] = x; });
+      const keep = CR.ids.filter(id => map[id]), have = new Set(keep);
+      list.forEach(x => { if (!have.has(x.id)) keep.splice(Math.floor(Math.random() * (keep.length + 1)), 0, x.id); });   /* новые дела — в случайное место: при загрузке получается случайный порядок */
+      CR.ids = keep; CR.map = map; if (CR.pos >= keep.length) CR.pos = 0;
+    }
+    const crRows = () => Math.max(3, Math.min(8, +cfg('crRows') || 5));
+    function crRowHtml(id) {
+      const x = CR.map[id]; if (!x) return '';
+      return `<div class="ov-cri" data-act="cr" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${esc(x.sphere)} — нажмите, чтобы запустить таймер"><span>${esc(x.title)}</span></div>`;
+    }
+    function crWindow() { const n = CR.ids.length, r = crRows(), cnt = n <= r ? n : r + 1; let h = ''; for (let i = 0; i < cnt; i++) h += crRowHtml(CR.ids[(CR.pos + i) % n]); return h; }
+    function carouselCard() {
+      let h = '<section class="ui-card ov-crw"><div class="ov-ch"><h2>Карусель дел</h2><small>нажмите на дело — запустится таймер; на наведённой мышке стоит на паузе</small></div>';
+      if (!SP.raw) return h + `<div class="ov-empty">${SP.state === 'error' ? esc(SP.note) : 'Загрузка…'}</div></section>`;
+      crSync(); if (!CR.ids.length) return h + '<div class="ov-empty">Нет невыполненных дел.</div></section>';
+      return h + `<div class="ov-cr" style="height:${Math.min(CR.ids.length, crRows()) * ROW - 4}px"><div class="ov-crs">${crWindow()}</div></div><div class="ov-crm">${Date.now() < CR.msgUntil ? esc(CR.msg) : ''}</div></section>`;
+    }
+    function crTick() {
+      const node = body.querySelector('.ov-crs'); if (!node || CR.paused || CR.busy || document.hidden || CR.ids.length <= crRows()) return;
+      const ms = Math.round(Math.min(350, CR.sec * 700)); CR.busy = true; node.style.transition = `transform ${ms}ms ease`; node.style.transform = `translateY(-${ROW}px)`;
+      setTimeout(() => { CR.busy = false; CR.pos = (CR.pos + 1) % CR.ids.length; const n2 = body.querySelector('.ov-crs'); if (n2) { n2.style.transition = 'none'; n2.style.transform = 'none'; n2.innerHTML = crWindow(); } }, ms + 20);
+    }
+    function crTimer() { const sec = parseFloat(cfg('crSec')) || 1; if (CR.timer && CR.sec === sec) return; clearInterval(CR.timer); CR.sec = sec; CR.timer = setInterval(crTick, sec * 1000); }
+    function crStart(id) {
+      const x = CR.map[id]; if (!x) return; let r;
+      try { r = T.state === 'ready' || T.D ? T.startItem(id, x.title, x.type, true) : { ok: false, msg: 'Таймеры ещё загружаются.' }; } catch (e) { r = { ok: false, msg: 'Не удалось запустить таймер: ' + (e && e.message) }; }
+      CR.msg = r.ok ? 'Таймер запущен: ' + (r.name || x.title) + (r.created ? ' (карточка создана)' : '') : (r.msg || 'Не удалось запустить таймер.'); CR.msgUntil = Date.now() + 5000;
+      const m = body.querySelector('.ov-crm'); if (m) m.textContent = CR.msg; setTimeout(() => { const m2 = body.querySelector('.ov-crm'); if (m2 && Date.now() >= CR.msgUntil) m2.textContent = ''; }, 5100);
+    }
+    el.addEventListener('mouseover', e => { CR.paused = !!(e.target.closest && e.target.closest('.ov-crw')); });
+    el.addEventListener('mouseleave', () => { CR.paused = false; });
     function tracksCard(today) {
       let h = `<section class="ui-card"><div class="ov-ch"><h2>Треки</h2><small>${K.state === 'ready' ? 'слоты: занято ' + K.D.tracks.filter(t => t.status === 'new' && t.kind === 'habit').length + ' из ' + K.cfg.cap : ''}</small><span class="sp"></span>
         <button class="ui-btn sm ${cfg('tracksKind') === 'money' ? 'on' : ''}" data-act="kind" data-k="money">Только деньги</button><button class="ui-btn sm ${cfg('tracksKind') === 'tracks' ? 'on' : ''}" data-act="kind" data-k="tracks">Только треки</button>
@@ -11139,7 +11188,7 @@ window.LifePageStyleCss = `
     function render() {
       if (!alive) return; const now = Date.now(), today = TM.dayKey(now, TZ);
       head.hidden = cfg('hidden').includes('search');
-      const mk = { tiles: () => tiles(now, today), spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today) };
+      const mk = { tiles: () => tiles(now, today), spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard() };
       const order = cfg('blocks').filter(id => !cfg('hidden').includes(id)); let html = '';
       for (let i = 0; i < order.length; i++) {
         const id = order[i], nx = order[i + 1];
@@ -11149,7 +11198,7 @@ window.LifePageStyleCss = `
       side.hidden = !cfg('side').some(id => !cfg('sideHidden').includes(id));
       side.innerHTML = sideCards(now, today);
       const run = T.D.runs[0], slot = head.querySelector('[data-run]'); if (slot) slot.innerHTML = run ? runPill(run) : '';
-      decorate();
+      decorate(); crTimer();
     }
     /* «Глаз» в правом верхнем углу каждой карточки: размывает её содержимое от посторонних взглядов (не блокировка). Состояние помнит устройство. */
     const EYE = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.5" fill="currentColor"/></svg>';
@@ -11181,6 +11230,7 @@ window.LifePageStyleCss = `
     });
     function onClick(e) {
       const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
+      if (a === 'cr') return crStart(t.dataset.id);
       if (a === 'go') return go(t.dataset.tab);
       if (a === 'phone') { if (ctxIn.phone) ctxIn.phone(true); return; }
       if (a === 'hit') { const h = head.querySelector('.ov-res')._hits[+t.dataset.i]; if (h.tab === 'phone') { if (ctxIn.phone) ctxIn.phone(true); } else go(h.tab); return; }
@@ -11206,7 +11256,7 @@ window.LifePageStyleCss = `
     renderHead(); render();
     const loadAll = () => { stores.forEach(s => s.load()); loadSpheres(); };
     loadAll();
-    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); clearTimeout(rt); document.removeEventListener('click', docClick); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
+    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); clearInterval(CR.timer); clearTimeout(rt); document.removeEventListener('click', docClick); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
   }
   global.LifeModules.overview = { mount };
 })(window);
