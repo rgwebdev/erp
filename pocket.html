@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D163_M44_S39";</script>
+<script>window.LIFE_BUILD = "D175_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2313,10 +2313,18 @@ window.LifeShopCss = `
     };
     S.goldBuy = function (id) {
       const it = item(id); if (!it || it.status !== 'on') return null; const T = tx(), t = it.thing_id ? thing(it.thing_id) : null;
+      /* чек: как в списках 1–3 (строка покупки + запись «факт» в деньгах), чтобы покупка была в «Расходах». Без цены чек не создаётся */
+      const now = Date.now(), day = TM.dayKey(now, TZ), price = M.effPrice(it), q = +it.qty || 1; let receipt = false;
+      if (price > 0) {
+        let rid = M.receiptFor(D, now, day);
+        if (!rid) { rid = newId('rc'); T.put('shop_receipts', { id: rid, started_at: iso(now), local_date: day, created_at: iso(now), deleted_at: null }); }
+        const g = { id: core.uuid(), receipt_id: rid, kind: 'goods', item_id: it.id, name: it.name, unit: it.unit, price, qty: q, amount: M.round2(price * q), days: 1, ref_qty: 1, supply_days: 1, bought_at: iso(now), local_date: day, thing_id: it.thing_id || null, created_at: iso(now), deleted_at: null };
+        T.put('shop_purchases', g); T.putMoney(money(g)); D.lastBought[it.name] = now; S.rcSync(T, rid); receipt = true;
+      }
       T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
       if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
-      T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
-      return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t };
+      T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (receipt ? ', ' + M.money(M.round2(price * q)) : ', без цены (чек не создан)') + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
+      return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t, receipt };
     };
     /* вернуть купленное в список вручную: вещица снова «купить» */
     function goldUnbuy(T, it) { const t = it.thing_id ? thing(it.thing_id) : null; if (t && t.have) { const prev = thRow(t); t.have = false; T.ext('things', thRow(t), prev); } }
@@ -2689,7 +2697,7 @@ window.LifeShopCss = `
       q('.fire').addEventListener('click', ev => { ev.stopPropagation(); S.setHot(id); });
       q('.chk').addEventListener('click', ev => ev.stopPropagation());
       q('.chk-in').addEventListener('change', ev => S.setChecked(id, ev.target.checked));
-      q('.buy').addEventListener('click', ev => { ev.stopPropagation(); openMenu = null; const r = S.goldBuy(id); if (!r) return; undoToast('Куплено: ' + r.text + (r.linked ? '. В Вещицах: «есть».' : '.'), r.tx, 'Отмена покупки'); });
+      q('.buy').addEventListener('click', ev => { ev.stopPropagation(); openMenu = null; const r = S.goldBuy(id); if (!r) return; undoToast('Куплено: ' + r.text + (r.receipt ? '. Чек создан.' : '. Без цены — чек не создан.') + (r.linked ? ' В Вещицах: «есть».' : ''), r.tx, 'Отмена покупки'); });
       q('.more').addEventListener('click', ev => {
         ev.stopPropagation(); openMenu = openMenu === id ? null : id; const c = cur();
         if (openMenu === id && c) { q('.g-name').value = c.name; q('.g-price').value = +c.price ? String(c.price).replace('.', ',') : ''; q('.g-cmt').value = c.comment || ''; err.hidden = true; gp.hidden = true; }

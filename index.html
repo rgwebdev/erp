@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D173_M44_S41";</script>
+<script>window.LIFE_BUILD = "D175_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -7896,6 +7896,278 @@ window.LifeLangCss = `
 
 </script>
 <script>
+/* ---- modules/kitchen-ref.js ---- */
+/* «Кухня»: справочник типовых продуктов (на 100 г). window.LifeKitchenRef.list = [{n, a:[синонимы], v:{kcal,protein,fat,carb_fast,carb_slow}}].
+   Значения ПРИБЛИЗИТЕЛЬНЫЕ, по типовым таблицам; у конкретного производителя они отличаются. Быстрые углеводы = сахара, медленные = остальные углеводы.
+   Крупы и макароны — в сухом виде, если не сказано «варёная». Строка: название | синонимы через ; | ккал | белки | жиры | угл. быстрые | угл. медленные. */
+(function (global) {
+  'use strict';
+  const RAW = `
+Гречка (крупа сухая)|гречневая крупа;ядрица;гречка ядрица;продел|313|12.6|3.3|1|57
+Гречка варёная|гречневая каша;каша гречневая|110|4.2|1.1|0.5|20
+Рис белый (сухой)|рис;рис длиннозёрный;рис круглозёрный;басмати;жасмин|344|6.7|0.7|0.5|77
+Рис варёный|рис отварной|130|2.7|0.3|0.1|28
+Рис бурый (сухой)|рис коричневый;рис нешлифованный|337|7.4|1.8|0.7|72
+Овсяные хлопья (сухие)|овсянка;геркулес;хлопья овсяные;овсяные хлопья|352|12.3|6.1|1|60
+Овсяная каша на воде|овсянка на воде;каша овсяная|88|3|1.7|0.3|15
+Овсяная каша на молоке|овсянка на молоке|102|3.2|4.1|3.6|12
+Пшено (сухое)|пшённая крупа;пшенная крупа|342|11.5|3.3|0.5|68
+Перловка (сухая)|перловая крупа|320|9.3|1.1|0.5|70
+Манная крупа|манка|328|10.3|1|0.5|70
+Кукурузная крупа|кукурузная каша;полента|337|8.3|1.2|0.5|71
+Булгур (сухой)|булгур|342|12.3|1.3|0.8|69
+Кускус (сухой)|кускус|376|12.8|0.6|0.5|72
+Киноа (сухая)|киноа|368|14.1|6.1|1.5|58
+Макароны (сухие)|паста;спагетти;вермишель;лапша;рожки;пенне;фузилли|344|11|1.3|3|68
+Макароны варёные|паста варёная;спагетти варёные;вермишель варёная|131|5|1.1|0.6|26
+Горох (сухой)|горох колотый;горох сухой|298|20.5|2|3|46
+Чечевица (сухая)|чечевица|295|24|1.5|2|44
+Нут (сухой)|нут;турецкий горох|309|20.1|4.3|3|47
+Фасоль (сухая)|фасоль белая;фасоль красная|298|21|2|3|44
+Фасоль консервированная|фасоль в банке|99|6.7|0.3|0.5|15
+Горошек зелёный консервированный|горошек консервированный;горошек в банке|55|3.5|0.2|3|6
+Кукуруза консервированная|кукуруза в банке|82|2.4|0.4|4|12
+Хлеб пшеничный белый|хлеб белый;белый хлеб;хлеб|265|8|3.2|3|48
+Хлеб ржаной (чёрный)|хлеб чёрный;хлеб ржаной;бородинский|214|6.6|1.2|3|40
+Хлеб цельнозерновой|хлеб зерновой;хлеб с отрубями|247|9.5|3|4|42
+Лаваш тонкий|лаваш|275|9.1|1.2|1|56
+Батон нарезной|батон|262|7.5|2.9|3.5|51
+Сухари|сухари пшеничные|331|11.2|1.4|4|70
+Лепёшка (тортилья)|тортилья;лепешка|297|8|7.5|1.5|48
+Мука пшеничная|мука;мука в/с;мука высший сорт|334|10.3|1.1|0.5|68
+Мука цельнозерновая|мука грубого помола|340|13|2.5|1|66
+Печенье овсяное|овсяное печенье|437|6.5|14|22|50
+Печенье песочное|печенье|458|6.5|21|24|49
+Круассан|круассан|406|8.2|21|11|46
+Пельмени|пельмени замороженные|275|11.9|12.4|1.5|29
+Вареники с картофелем|вареники|190|4.5|3|1|36
+Блины|блинчики;оладьи|233|6.1|12.3|5|26
+Пицца|пицца|266|11|10|3.6|33
+Молоко 1,5%|молоко 1.5|44|2.8|1.5|4.7|0
+Молоко 2,5%|молоко 2.5|52|2.8|2.5|4.7|0
+Молоко 3,2%|молоко 3.2;молоко цельное|60|2.9|3.2|4.7|0
+Молоко обезжиренное|молоко 0.5;молоко 0%|31|3|0.1|4.7|0
+Молоко сухое цельное|сухое молоко|476|26|25|38|0
+Молоко сгущённое|сгущёнка;сгущенка;молоко сгущенное|320|7.2|8.5|56|0
+Кефир 1%|кефир 1|40|3|1|4|0
+Кефир 2,5%|кефир 2.5;кефир|53|2.9|2.5|4|0
+Кефир 3,2%|кефир 3.2|59|2.9|3.2|4|0
+Ряженка 4%|ряженка|67|3|4|4.2|0
+Йогурт натуральный 3,2%|йогурт;йогурт натуральный|66|4.5|3.2|4.5|0
+Йогурт греческий 2%|греческий йогурт|73|9|2|4|0
+Йогурт фруктовый|йогурт с наполнителем|90|3.5|2.5|14|0
+Сметана 10%|сметана 10|119|3|10|3|0
+Сметана 15%|сметана 15|158|2.6|15|3|0
+Сметана 20%|сметана 20;сметана|206|2.8|20|3.2|0
+Сливки 10%|сливки 10|118|3|10|4|0
+Сливки 20%|сливки 20;сливки|205|2.8|20|3.7|0
+Сливки 33%|сливки 33;сливки 35|322|2.2|33|3|0
+Творог обезжиренный|творог 0%;творог 0|71|16.5|0.6|1.3|0
+Творог 5%|творог 5|121|17|5|1.8|0
+Творог 9%|творог 9;творог|159|16.7|9|2|0
+Творог 18%|творог 18;творог жирный|232|14|18|2.8|0
+Сыр твёрдый|сыр;сыр российский;сыр голландский;сыр гауда;сыр чеддер|360|24|29|0.3|0
+Сыр моцарелла|моцарелла|280|18|22|1|0
+Сыр пармезан|пармезан|392|33|28|0|0
+Сыр плавленый|плавленый сыр;сыр плавленый|257|16|19|2|0
+Сыр брынза (фета)|брынза;фета;сыр фета|264|14|21|1.5|0
+Сыр сулугуни|сулугуни|290|20|24|0.5|0
+Сыр творожный|крем-чиз;сливочный сыр;филадельфия|342|6|34|3|0
+Рикотта|рикотта|174|11|13|3|0
+Масло сливочное 82,5%|масло сливочное;сливочное масло;масло 82.5|748|0.5|82.5|0.8|0
+Масло сливочное 72,5%|масло крестьянское;масло 72.5|661|1|72.5|1.3|0
+Масло топлёное (ghee)|гхи;масло топленое|892|0.3|99|0|0
+Мороженое пломбир|мороженое|227|3.2|15|20|0
+Яйцо куриное|яйца;яйцо;яйцо куриное|157|12.7|11.5|0.7|0
+Яичный белок|белок яичный|48|11|0.2|0.7|0
+Яичный желток|желток|352|16|31|1|0
+Яйцо перепелиное|перепелиные яйца|158|11.9|13.1|0.6|0
+Куриная грудка (сырая)|курица грудка;филе куриное;грудка куриная;куриное филе;филе грудки|113|23.6|1.9|0|0
+Куриная грудка варёная|грудка варёная;курица варёная|137|29.8|1.8|0|0
+Куриное бедро|бедро куриное;окорочок;окорочка;куриные бёдра|185|17|12.5|0|0
+Куриные голени|голень;голени куриные;голень куриная|160|18|9.5|0|0
+Куриные крылья|крылья куриные;крылышки|186|19|12|0|0
+Курица целая|курица;цыплёнок;цыпленок;тушка курицы|219|18.7|16.1|0|0
+Куриная печень|печень куриная|137|19.1|5.9|0.7|0
+Куриное сердце|сердечки куриные;сердце куриное|159|15.8|10.3|0.8|0
+Куриный фарш|фарш куриный|143|17.4|8.1|0|0
+Индейка филе|индейка;филе индейки;грудка индейки|114|23.6|1.5|0|0
+Индейка бедро|бедро индейки|144|19|7|0|0
+Говядина (нежирная)|говядина;мякоть говядины|187|18.9|12.4|0|0
+Говядина вырезка|вырезка говяжья|150|21|7|0|0
+Говядина варёная|говядина отварная|254|25.8|16.8|0|0
+Говяжий фарш|фарш говяжий|254|17.2|20|0|0
+Фарш смешанный|фарш домашний;фарш говядина свинина;фарш|263|16|21|0|0
+Свинина (средняя жирность)|свинина;мякоть свинины|259|16|21.6|0|0
+Свинина нежирная|свинина постная;корейка;карбонад|142|19.4|7.1|0|0
+Свиная шея|шея свиная|270|15|23|0|0
+Свиные рёбра|рёбра свиные;ребрышки|321|15|29|0|0
+Сало|сало шпик;шпик|797|2.4|89|0|0
+Бекон|бекон|500|23|45|0|0
+Баранина|баранина|209|15.6|16.3|0|0
+Телятина|телятина|97|19.7|1.2|0|0
+Говяжья печень|печень говяжья;печень|127|17.9|3.7|0|4
+Говяжье сердце|сердце говяжье|96|16|3.5|0|0
+Говяжий язык|язык говяжий;язык|173|16|12.1|0|0
+Колбаса варёная (докторская)|колбаса;колбаса докторская;колбаса варёная|257|13|22.8|1.5|0
+Сосиски|сосиски молочные|266|11.3|24|1.6|0
+Сардельки|сардельки|332|10.1|31.6|1.9|0
+Колбаса сырокопчёная|колбаса копчёная;салями;сервелат|473|24|41|0|0
+Ветчина|ветчина|279|22.6|20.9|0|0
+Тушёнка говяжья|тушенка;тушёнка;говядина тушёная|232|16.8|18.3|0|0
+Паштет печёночный|паштет|301|12|27|3|0
+Сёмга (лосось)|лосось;сёмга;семга;лосось свежий|208|20|13.4|0|0
+Сёмга слабосолёная|лосось слабосолёный;красная рыба слабосолёная|202|20|13|0|0
+Форель|форель|141|19.9|6.2|0|0
+Скумбрия|скумбрия|191|18|13.2|0|0
+Сельдь|сельдь;селёдка;селедка|217|17.7|16.8|0|0
+Сельдь слабосолёная|селёдка солёная;сельдь солёная|262|17.7|21|0|0
+Треска|треска|69|16|0.6|0|0
+Минтай|минтай|72|15.9|0.9|0|0
+Хек|хек|86|16.6|2.2|0|0
+Тунец консервированный (в собственном соку)|тунец;тунец в банке|96|21|1|0|0
+Горбуша|горбуша|142|20.5|6.5|0|0
+Судак|судак;щука|84|18.4|1.1|0|0
+Карп|карп;сазан|112|16|5.3|0|0
+Шпроты в масле|шпроты|363|17.4|32.4|0|0
+Сардины в масле|сардины|208|24.6|11.5|0|0
+Крабовые палочки|крабовые палочки;сурими|87|7.5|1|2|7
+Креветки|креветки|87|18|1.1|0|0
+Мидии|мидии|77|11.5|2|3.3|0
+Кальмар|кальмары|75|18|0.3|0.3|0
+Икра красная|икра лососевая|263|31.6|13.8|0|0
+Морская капуста|ламинария;водоросли|25|0.9|0.2|3|0
+Картофель сырой|картофель;картошка|77|2|0.4|1|16
+Картофель варёный|картошка варёная;картофель отварной|82|2|0.4|1|16
+Картофель жареный|картошка жареная|192|2.8|9.5|0.5|22
+Картофель фри|фри|312|3.8|15|0.5|41
+Картофельное пюре|пюре картофельное;пюре|106|2.3|4.2|1|14
+Батат|сладкий картофель|86|1.6|0.1|4.2|16
+Морковь|морковь;морковка|32|1.3|0.1|4.7|2.2
+Свёкла|свекла;свёкла;бурак|43|1.6|0.2|6.8|2.8
+Капуста белокочанная|капуста|28|1.8|0.1|4.7|0
+Капуста цветная|цветная капуста|30|2.5|0.3|2|2.5
+Брокколи|брокколи;капуста брокколи|34|2.8|0.4|1.7|4.9
+Капуста квашеная|квашеная капуста|23|1.8|0.1|4.4|0
+Капуста пекинская|пекинка;пекинская капуста|16|1.2|0.2|2|0
+Лук репчатый|лук;лук репка|41|1.4|0|6|4.4
+Лук зелёный|зелёный лук;зеленый лук|19|1.3|0|3.5|0.7
+Чеснок|чеснок|143|6.5|0.5|1.4|28.5
+Помидоры|помидор;томат;томаты;помидоры черри;черри|20|1.1|0.2|3.5|0.5
+Огурцы|огурец;огурцы свежие|15|0.8|0.1|2.5|0.5
+Перец болгарский|перец сладкий;болгарский перец;перец|27|1.3|0.1|4.2|1.5
+Баклажан|баклажаны|24|1.2|0.1|3|2
+Кабачок|кабачки;цукини|24|0.6|0.3|3|1.5
+Тыква|тыква|28|1|0.1|4.2|2
+Редис|редиска|19|1.2|0.1|2.5|1
+Репа|репа|32|1.5|0.1|4.5|2
+Сельдерей (стебель)|сельдерей|14|0.7|0.2|1.5|1.5
+Шпинат|шпинат|23|2.9|0.4|0.4|2
+Салат листовой|салат;салат айсберг;руккола;салатные листья|15|1.4|0.2|1|1.4
+Укроп|укроп|40|2.5|0.5|0.1|4
+Петрушка (зелень)|петрушка;зелень|49|3.7|0.4|0.5|6.8
+Шампиньоны|грибы;грибы шампиньоны;шампиньон|27|4.3|1|0.1|0.1
+Белые грибы|грибы белые;боровики|34|3.7|1.7|1.1|0
+Вешенки|вёшенки;вешенка|38|3.3|0.4|0.5|3
+Кукуруза (початок)|кукуруза|123|4.1|2.3|3|17
+Горошек зелёный свежий|горох зелёный;зелёный горошек|72|5|0.2|5|8
+Фасоль стручковая|стручковая фасоль;спаржевая фасоль|31|1.8|0.2|2.5|4
+Оливки|маслины;оливки|115|0.8|10.7|0.5|3
+Огурцы солёные|огурцы маринованные;солёные огурцы;соленые огурцы|11|0.8|0.1|1.3|0
+Томатная паста|паста томатная;томатная паста|82|4.8|0.5|12|5
+Кетчуп|кетчуп|93|1.8|1|16|2
+Яблоко|яблоки|47|0.4|0.4|9.8|1.5
+Банан|бананы|96|1.5|0.2|12|10
+Апельсин|апельсины|43|0.9|0.2|8.1|2
+Мандарин|мандарины|38|0.8|0.2|7.5|0.6
+Лимон|лимоны|29|1.1|0.3|2.5|3
+Груша|груши|42|0.4|0.3|9.8|1
+Виноград|виноград|65|0.6|0.2|15.5|0.5
+Киви|киви|48|1|0.6|8.9|2
+Ананас|ананас|49|0.4|0.2|10|1
+Арбуз|арбуз|27|0.6|0.1|5.8|1
+Дыня|дыня|33|0.6|0.3|7.5|1
+Персик|персики;нектарин|39|0.9|0.1|8.4|1
+Абрикос|абрикосы|41|0.9|0.1|8.5|1
+Слива|сливы|42|0.8|0.2|9.6|1
+Клубника|клубника;земляника|33|0.8|0.4|4.6|2
+Малина|малина|46|0.8|0.5|4.5|6
+Черника|черника;голубика|44|1.1|0.6|7.6|0
+Смородина чёрная|смородина|44|1|0.4|7.3|0
+Вишня|вишня;черешня|52|0.8|0.2|10.3|1
+Гранат|гранат|52|0.9|0|11.9|0
+Хурма|хурма|67|0.5|0.4|15.3|1
+Авокадо|авокадо|160|2|14.7|0.7|2
+Манго|манго|60|0.8|0.4|13.7|1.5
+Грейпфрут|грейпфрут|35|0.7|0.2|6.5|1
+Изюм|изюм;кишмиш|299|2.5|0.5|65|14
+Курага|курага;сушёный абрикос|241|5.2|0.3|51|5
+Чернослив|чернослив|242|2.3|0.7|38|20
+Финики|финики|282|2.5|0.4|65|10
+Инжир сушёный|инжир|257|3.1|0.8|48|10
+Миндаль|миндаль|645|18.6|57.7|4|9
+Грецкий орех|грецкие орехи;орех грецкий;орехи|654|15.2|65.2|2.6|7
+Фундук|фундук|704|16.1|66.9|4|6
+Кешью|кешью|600|18|48|6|24
+Арахис|арахис|551|26.3|45.2|4|6
+Фисташки|фисташки|556|20|50|7|14
+Семена подсолнечника|семечки;подсолнечник семена|601|20.7|52.9|2.6|5
+Семена тыквы|тыквенные семечки|556|24.5|45.8|1|4
+Семена чиа|чиа|486|16.5|30.7|0|8
+Семена льна|лён семена;семена льна|534|18|42|1.6|1
+Кунжут|кунжут|573|17.7|48.7|0.3|12
+Арахисовая паста|паста арахисовая;арахисовое масло|588|25|50|9|10
+Шоколад молочный|шоколад|534|7|30|54|3
+Шоколад тёмный 70%|шоколад горький;тёмный шоколад;темный шоколад|598|7.8|42.6|24|22
+Мёд|мед|329|0.8|0|80|0.3
+Сахар|сахар;сахарный песок|399|0|0|99.8|0
+Варенье|джем;повидло|263|0.3|0.2|65|0
+Сироп кленовый|кленовый сироп|260|0|0.1|67|0
+Халва|халва|523|11.6|29.7|50|3
+Зефир|зефир;пастила|299|0.8|0|78|0
+Мармелад|мармелад;жевательный мармелад|296|0.4|0.1|76|0
+Конфеты шоколадные|конфеты|530|4|28|60|4
+Вафли|вафли|530|3.2|24|60|0
+Пряники|пряник|336|4.8|2.8|45|25
+Мюсли|мюсли|352|11|5|20|50
+Гранола|гранола|471|10|20|20|55
+Кукурузные хлопья|хлопья кукурузные;сухой завтрак|360|7|1|8|78
+Масло подсолнечное|подсолнечное масло;масло растительное;растительное масло|899|0|99.9|0|0
+Масло оливковое|оливковое масло;олив масло|898|0|99.8|0|0
+Масло кокосовое|кокосовое масло|892|0|99.9|0|0
+Масло льняное|льняное масло|898|0|99.8|0|0
+Маргарин|маргарин|743|0.5|82|0|0
+Майонез 67%|майонез|627|2.4|67|3.9|0
+Майонез лёгкий|майонез лёгкий;майонез 30%|260|1|26|5|3
+Соевый соус|соус соевый|53|8.1|0|4.9|0
+Кола|кока-кола;пепси;газировка;лимонад|42|0|0|10.6|0
+Сок яблочный|яблочный сок|46|0.5|0.1|10|0
+Сок апельсиновый|апельсиновый сок|45|0.7|0.2|9|0
+Пиво|пиво|43|0.5|0|0|3.6
+Вино красное сухое|вино|68|0.2|0|0.3|2
+Водка|водка;коньяк;виски|235|0|0|0|0
+Кофе чёрный (без сахара)|кофе;кофе без сахара|2|0.2|0|0|0
+Чай (без сахара)|чай;чай без сахара|1|0|0|0|0
+Какао (порошок)|какао|289|24.3|15|1.5|9
+Молоко кокосовое|кокосовое молоко|197|2|21|3|0
+Молоко соевое|соевое молоко|41|3.3|1.8|2.8|0
+Молоко миндальное (без сахара)|миндальное молоко|24|1|1.1|0.5|0
+Молоко овсяное|овсяное молоко|46|1|1.5|4|3
+Протеин сывороточный|протеин;сывороточный протеин|400|80|6|4|3
+Тофу|тофу;соевый сыр|76|8|4.8|0.6|1
+Хумус|хумус|166|8|9.6|0.5|14
+Крахмал картофельный|крахмал|335|0.1|0|0|83.5
+Соль|соль|0|0|0|0|0
+`;
+  const list = RAW.split('\n').map(s => s.trim()).filter(Boolean).map(s => {
+    const f = s.split('|');
+    return { n: f[0], a: (f[1] || '').split(';').map(x => x.trim()).filter(Boolean), v: { kcal: +f[2], protein: +f[3], fat: +f[4], carb_fast: +f[5], carb_slow: +f[6] } };
+  });
+  global.LifeKitchenRef = { list };
+})(window);
+
+</script>
+<script>
 /* ---- modules/kitchen-model.js ---- */
 /* «Кухня»: чистая логика (без экрана и базы). window.LifeKitchenModel
    Питание продукта — на 100 г. Столбцы питания — в COLS: чтобы добавить витамины, достаточно добавить строку сюда и столбец/extra в базе. */
@@ -7968,7 +8240,64 @@ window.LifeLangCss = `
     });
   }
 
-  global.LifeKitchenModel = { COLS, SORTS, num, norm, fmt, r1, filled, importPlan, calc, itemTotals, mealTotals, dayTotals, addT, zero, sortProducts };
+  /* ---------- подбор питания по названию из справочника LifeKitchenRef ---------- */
+  const tokens = str => String(str == null ? '' : str).toLowerCase().replace(/ё/g, 'е').replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-zа-я0-9.%]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/%/g, ' ').split(' ').filter(t => t.length >= 2 || /\d/.test(t));
+  const stem = t => (/^\d/.test(t) ? t : t.slice(0, Math.max(4, Math.min(6, t.length - 2))));
+  let refIdx = null;
+  function refIndex() {
+    if (refIdx) return refIdx; const L = (global.LifeKitchenRef && global.LifeKitchenRef.list) || [];
+    refIdx = L.map(e => ({ e, name: tokens(e.n).map(stem), al: e.a.map(a => tokens(a).map(stem)), full: [norm(e.n)].concat(e.a.map(norm)) })); return refIdx;
+  }
+  /* до limit подходящих позиций справочника: [{e:{n,v}, score}] (score 0..1.2). Совпадение по началу слов, цифры (процент жирности) учитываются */
+  function refFind(query, limit) {
+    const q = tokens(query).map(stem); if (!q.length) return [];
+    const qn = norm(query), out = [];
+    refIndex().forEach(x => {
+      const sets = [x.name].concat(x.al); let best = 0;
+      sets.forEach(set => {
+        let hit = 0, num = 0; q.forEach(t => { if (set.some(w => w === t || (!/^\d/.test(t) && !/^\d/.test(w) && (w.indexOf(t) === 0 || t.indexOf(w) === 0) && Math.min(w.length, t.length) >= 5))) { hit++; if (/^\d/.test(t)) num++; } });
+        if (!hit) return; const sc = hit / q.length - 0.03 * Math.max(0, set.length - hit);
+        if (sc > best) best = sc;
+      });
+      if (x.full.indexOf(qn) >= 0) best += 0.2;
+      if (best > 0.3) out.push({ e: x.e, score: Math.round(best * 100) / 100 });
+    });
+    out.sort((a, b) => b.score - a.score || a.e.n.length - b.e.n.length);
+    return out.slice(0, limit || 3);
+  }
+  /* что нужно заполнить: продукты, у которых хоть одно из питательных полей пусто */
+  const needsNutrition = p => COLS.some(c => p[c.k] == null);
+  /* CSV для обмена: выгрузка продуктов без питания и загрузка обратно. Разделитель ; — Excel открывает нормально */
+  const CSV_HEAD = ['id', 'name'].concat(COLS.map(c => c.k));
+  function buildCsv(products) {
+    const q = v => { v = v == null ? '' : String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return '\ufeff' + [CSV_HEAD.join(';')].concat(products.map(p => [p.id, p.name].concat(COLS.map(c => p[c.k] == null ? '' : String(p[c.k]).replace('.', ','))).map(q).join(';'))).join('\r\n') + '\r\n';
+  }
+  function parseCsv(text) {
+    text = String(text || '').replace(/^\ufeff/, ''); const first = text.split(/\r?\n/)[0] || '', d = first.split(';').length > 1 ? ';' : first.split('\t').length > 1 ? '\t' : ',';
+    const rows = []; let row = [], cur = '', inq = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inq) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else inq = false; } else cur += ch; }
+      else if (ch === '"') inq = true; else if (ch === d) { row.push(cur); cur = ''; } else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; } else if (ch !== '\r') cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    const head = (rows.shift() || []).map(h => h.trim().toLowerCase());
+    return rows.filter(r => r.some(x => x.trim() !== '')).map(r => { const o = {}; head.forEach((h, i) => { o[h] = (r[i] || '').trim(); }); return o; });
+  }
+  /* строки файла → что вписать: {id, vals} только в ПУСТЫЕ поля; нечисловое и пустое пропускаем */
+  function mergePlan(rows, products) {
+    const byId = {}, byName = {}; products.forEach(p => { byId[p.id] = p; byName[norm(p.name)] = p; });
+    const plan = []; let skipped = 0;
+    rows.forEach(r => {
+      const p = (r.id && byId[r.id]) || byName[norm(r.name)]; if (!p) { skipped++; return; }
+      const vals = {}; COLS.forEach(c => { const v = num(r[c.k]); if (v != null && v >= 0 && p[c.k] == null) vals[c.k] = v; });
+      if (Object.keys(vals).length) plan.push({ id: p.id, vals }); else skipped++;
+    });
+    return { plan, skipped };
+  }
+
+  global.LifeKitchenModel = { refFind, needsNutrition, buildCsv, parseCsv, mergePlan, COLS, SORTS, num, norm, fmt, r1, filled, importPlan, calc, itemTotals, mealTotals, dayTotals, addT, zero, sortProducts };
 })(window);
 
 </script>
@@ -7999,6 +8328,7 @@ window.LifeKitchenCss = `
 .kt-tbl th.gh{text-align:center;font-size:11px;border-bottom:1px solid var(--line)}
 .kt-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;align-items:start}.kt-day .kt-kb{margin:4px 0}
 .kt-meal{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.kt-mi{display:flex;gap:4px;align-items:center;margin:3px 0}.kt-mi .kt-in:first-child{flex:1}.kt-mi .kt-in.g{width:64px;text-align:right}.kt-mi .kk{font-size:11px;opacity:.7;min-width:62px;text-align:right}
+.kt-fitlist{max-height:380px;overflow:auto;margin:8px 0}.kt-fit{display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid var(--line)}.kt-fit b{flex:0 0 220px;font-weight:600}.kt-fit select{flex:1;min-width:0}.kt-tbl td.act{white-space:nowrap}
 @media (max-width:640px){.kt-app{padding:8px}.kt-kb{grid-template-columns:repeat(3,minmax(0,1fr))}}
 `;
 
@@ -8049,6 +8379,14 @@ window.LifeKitchenCss = `
       else val = M.num(val);
       p[key] = val; p.updated_at = core.now();
       const row = Object.assign({}, p); delete row.user_id; delete row.updated_by; put('kitchen_products', row);
+    };
+    /* вписать питание в ПУСТЫЕ поля (заполненное не трогаем); list = [{id, vals}] */
+    S.fillNutrition = function (list) {
+      const rows = []; let n = 0;
+      list.forEach(it => { const p = S.products.find(x => x.id === it.id); if (!p) return; let ch = false; M.COLS.forEach(c => { if (it.vals[c.k] != null && p[c.k] == null) { p[c.k] = it.vals[c.k]; ch = true; } }); if (!ch) return; p.updated_at = core.now(); n++; const row = Object.assign({}, p); delete row.user_id; delete row.updated_by; rows.push(row); });
+      for (let i = 0; i < rows.length; i += 150) core.commit({ writes: [{ table: 'kitchen_products', rows: rows.slice(i, i + 150) }], journal: [] });
+      if (n) core.commit({ writes: [], journal: [{ op: 'change', module: MOD, entity_kind: 'import', entity_id: 'nutrition', summary: 'Кухня: заполнено питание у продуктов: ' + n }] });
+      changed(); return n;
     };
     S.usedIn = id => S.recipes.filter(r => (r.items || []).some(i => i.p === id));
     S.delProduct = function (id) {
@@ -8125,11 +8463,28 @@ window.LifeKitchenCss = `
     if (!document.getElementById('kt-css')) { const s = document.createElement('style'); s.id = 'kt-css'; s.textContent = global.LifeKitchenCss; document.head.appendChild(s); }
     const root = document.createElement('div'); root.className = 'kt-app'; el.appendChild(root);
     const u0 = core.store.get(UIK, null) || {}, ui = { tab: TABS.some(t => t[0] === u0.tab) ? u0.tab : 'products', q: '', sort: M.SORTS.some(x => x[0] === u0.sort) ? u0.sort : 'alpha' };
-    let alive = true, msg = '', msgBad = false, draft = null, menu = normMenu(core.store.get(MENUK, null));
+    let alive = true, msg = '', msgBad = false, draft = null, fit = null, fitSug = {}, fitPick = {}, menu = normMenu(core.store.get(MENUK, null));
     const saveUi = () => core.store.set(UIK, { tab: ui.tab, sort: ui.sort });
     const saveMenu = () => core.store.set(MENUK, menu);
 
     const kbHtml = (t, big) => '<div class="kt-kb' + (big ? ' big' : '') + '">' + M.COLS.map(c => '<div><b>' + M.fmt(t[c.k]) + '</b><span>' + esc(c.t || c.s) + '</span></div>').join('') + '</div>';
+
+    /* ---------- подбор питания из справочника ---------- */
+    const lab = v => M.fmt(v.kcal) + ' ккал · Б ' + M.fmt(v.protein) + ' · Ж ' + M.fmt(v.fat) + ' · У ' + M.fmt(v.carb_fast) + '+' + M.fmt(v.carb_slow);
+    function openFit(ids) {
+      fitSug = {}; fitPick = {}; const list = ids.map(id => S.products.find(p => p.id === id)).filter(p => p && M.needsNutrition(p));
+      list.forEach(p => { fitSug[p.id] = M.refFind(p.name, 3); }); fit = list.map(p => p.id);
+    }
+    function fitHtml() {
+      if (!fit) return '';
+      let h = '<div class="kt-card"><b>Подбор питания по справочнику</b><div class="kt-mut">Значения справочника приблизительные (на 100 г), у вашего производителя могут отличаться — сверяйтесь с упаковкой. Крупы и макароны в справочнике сухие; варёные — отдельные строки. Заполняются только пустые клетки. Автоматически выбрано только однозначное совпадение — остальное выберите сами.</div><div class="kt-fitlist">';
+      if (!fit.length) return h + '<div class="kt-empty">Нет продуктов с пустым питанием.</div></div></div>';
+      fit.forEach(id => {
+        const p = S.products.find(x => x.id === id); if (!p) return; const sug = fitSug[id] || [], pre = sug.length && sug[0].score >= 0.7 && (sug.length < 2 || sug[0].score - sug[1].score >= 0.1) ? 0 : -1;
+        h += '<div class="kt-fit" data-fid="' + esc(id) + '"><b>' + esc(p.name) + '</b>' + (sug.length ? '<select class="kt-in" data-fit><option value=""' + (fitPick[id] === '' ? ' selected' : '') + '>— не подставлять —</option>' + sug.map((r, i) => '<option value="' + i + '"' + (i === (fitPick[id] !== undefined ? (fitPick[id] === '' ? -1 : +fitPick[id]) : pre) ? ' selected' : '') + '>' + esc(r.e.n) + ' — ' + lab(r.e.v) + '</option>').join('') + '</select>' : '<span class="kt-mut">в справочнике не найдено</span>') + '</div>';
+      });
+      return h + '</div><div class="kt-row"><button class="kt-btn primary" data-act="fitok">Применить выбранное</button><button class="kt-btn" data-act="fitno">Закрыть</button></div></div>';
+    }
 
     /* ---------- продукты ---------- */
     function productsHtml() {
@@ -8137,6 +8492,9 @@ window.LifeKitchenCss = `
       let h = '<div class="kt-row"><input class="kt-in" data-f="q" placeholder="Поиск по названию" value="' + esc(ui.q) + '" style="width:220px">'
         + '<input class="kt-in" data-f="newname" placeholder="Новый продукт" style="width:200px"><button class="kt-btn primary" data-act="addp">+ Добавить</button><span class="kt-sp"></span>'
         + '<button class="kt-btn" data-act="imp" title="Берёт карточки списков «Покупок» 1, 2, 3; что уже есть — пропускает">Подгрузить из Покупок</button></div>'
+        + '<div class="kt-row"><button class="kt-btn" data-act="fitall" title="Подбирает ккал и БЖУ по названию из встроенного справочника; пустые клетки заполняются только после вашего подтверждения">Подобрать питание</button>'
+        + '<button class="kt-btn" data-act="csvout" title="Файл со списком продуктов, у которых питание не заполнено">Выгрузить список без питания</button><button class="kt-btn" data-act="csvin" title="Файл в том же виде; заполняются только пустые клетки">Загрузить из файла</button><input type="file" class="kt-file" accept=".csv,.txt,text/csv" hidden></div>'
+        + fitHtml()
         + '<div class="kt-row"><span class="kt-mut">Сортировка:</span>' + M.SORTS.map(s => '<button class="kt-btn sm' + (ui.sort === s[0] ? ' primary' : '') + '" data-sort="' + s[0] + '">' + s[1] + '</button>').join('') + '</div>';
       if (msg) h += '<div class="' + (msgBad ? 'kt-warn' : 'kt-ok') + '">' + esc(msg) + '</div>';
       if (!S.hasV2) h += '<div class="kt-warn">Чтобы работал столбец «Вес», выполните SQL 0034_kitchen_v2.sql.</div>';
@@ -8146,7 +8504,7 @@ window.LifeKitchenCss = `
         + '<tr><th>Название</th><th>Цена</th><th title="Вес продукта в граммах, за который указана цена">Вес, г</th>' + M.COLS.map(c => '<th title="' + esc(c.l) + ', ' + c.u + ' на 100 г">' + esc(c.s) + '</th>').join('') + '<th></th></tr></thead><tbody>';
       list.forEach(p => {
         h += '<tr data-id="' + esc(p.id) + '"><td class="nm"><input class="kt-in" data-k="name" value="' + esc(p.name) + '"></td><td class="n"><input class="kt-in" data-k="price" inputmode="decimal" value="' + val(p.price) + '"></td><td class="n"><input class="kt-in" data-k="weight_g" inputmode="decimal" value="' + val(p.weight_g) + '"' + (S.hasV2 ? '' : ' disabled') + '></td>'
-          + M.COLS.map(c => '<td class="n"><input class="kt-in' + (p[c.k] == null ? ' empty' : '') + '" data-k="' + c.k + '" inputmode="decimal" value="' + val(p[c.k]) + '"></td>').join('') + '<td><button class="kt-x" data-act="delp" title="Удалить">×</button></td></tr>';
+          + M.COLS.map(c => '<td class="n"><input class="kt-in' + (p[c.k] == null ? ' empty' : '') + '" data-k="' + c.k + '" inputmode="decimal" value="' + val(p[c.k]) + '"></td>').join('') + '<td class="act">' + (M.needsNutrition(p) ? '<button class="kt-x" data-act="fitone" title="Подобрать питание по справочнику">≈</button>' : '') + '<button class="kt-x" data-act="delp" title="Удалить">×</button></td></tr>';
       });
       return h + '</tbody></table></div>';
     }
@@ -8264,6 +8622,12 @@ window.LifeKitchenCss = `
     });
     root.addEventListener('change', e => {
       const t = e.target;
+      if (t.dataset.fit !== undefined) { const d = t.closest('.kt-fit'); if (d) fitPick[d.dataset.fid] = t.value; return; }
+      if (t.classList && t.classList.contains('kt-file')) {
+        const f = t.files && t.files[0]; if (!f) return;
+        const rd = new FileReader(); rd.onload = () => { if (!alive) return; const rows = M.parseCsv(String(rd.result || '')), pl = M.mergePlan(rows, S.products), n = S.fillNutrition(pl.plan); flash('Из файла заполнено продуктов: ' + n + (pl.skipped ? '. Пропущено строк: ' + pl.skipped + ' (не найден продукт или нечего заполнять)' : '') + '.', !n); };
+        rd.onerror = () => flash('Не удалось прочитать файл.', true); rd.readAsText(f, 'utf-8'); return;
+      }
       if (t.dataset.k && !draft) { const id = t.closest('tr').dataset.id; S.setProduct(id, t.dataset.k, t.value); const p = S.products.find(x => x.id === id); if (p) { if (t.dataset.k === 'name') t.value = p.name; else { t.value = val(p[t.dataset.k]); t.classList.toggle('empty', p[t.dataset.k] == null && t.dataset.k !== 'weight_g' && t.dataset.k !== 'price'); } } return; }
       if (t.dataset.mf) {
         if (t.dataset.mf === 'mname') mealOf(t).name = t.value;
@@ -8285,6 +8649,19 @@ window.LifeKitchenCss = `
       const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
       if (a === 'addp') { const n = root.querySelector('[data-f=newname]'), r = S.addProduct(n.value); if (r.error) { flash(r.error, true); return; } msg = ''; ui.q = ''; paint(); const f = root.querySelector('tr[data-id="' + r.id + '"] [data-k=kcal]'); if (f) f.focus(); return; }
       if (a === 'imp') { b.disabled = true; b.textContent = 'Загрузка…'; S.importShop().then(r => { if (!alive) return; if (r.error) flash(r.error, true); else flash('Добавлено: ' + r.added + '. Уже было в Кухне: ' + r.have + '.', false); }); return; }
+      if (a === 'fitall') { openFit(S.products.map(p => p.id)); msg = ''; paint(); return; }
+      if (a === 'fitone') { openFit([b.closest('tr').dataset.id]); msg = ''; paint(); return; }
+      if (a === 'fitno') { fit = null; paint(); return; }
+      if (a === 'fitok') {
+        const pick = []; root.querySelectorAll('.kt-fit').forEach(d => { const sel = d.querySelector('[data-fit]'); if (sel && sel.value !== '') { const r = (fitSug[d.dataset.fid] || [])[+sel.value]; if (r) pick.push({ id: d.dataset.fid, vals: r.e.v }); } });
+        const n = S.fillNutrition(pick); fit = null; flash(n ? 'Заполнено продуктов: ' + n + '. Проверьте значения по упаковке.' : 'Ничего не выбрано.', !n); return;
+      }
+      if (a === 'csvout') {
+        const list = S.products.filter(M.needsNutrition); if (!list.length) { flash('У всех продуктов питание заполнено.', false); return; }
+        const url = URL.createObjectURL(new Blob([M.buildCsv(list)], { type: 'text/csv;charset=utf-8' })), a2 = document.createElement('a'); a2.href = url; a2.download = 'kitchen-produkty-bez-pitaniya.csv'; document.body.appendChild(a2); a2.click(); a2.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        flash('Выгружено продуктов: ' + list.length + '. Столбцы ккал, белки, жиры, углеводы — на 100 г.', false); return;
+      }
+      if (a === 'csvin') { const f = root.querySelector('.kt-file'); if (f) { f.value = ''; f.click(); } return; }
       if (a === 'delp') { const id = b.closest('tr').dataset.id, p = S.products.find(x => x.id === id), used = S.usedIn(id); if (!confirm('Удалить продукт «' + (p ? p.name : '') + '»?' + (used.length ? '\nОн используется в рецептах: ' + used.map(r => r.name).join(', ') + '.' : ''))) return; S.delProduct(id); paint(); return; }
       if (a === 'addr') { const id = S.addRecipe(); draft = JSON.parse(JSON.stringify(S.recipes.find(r => r.id === id))); paint(); const n = root.querySelector('[data-r=name]'); if (n) { n.focus(); n.select(); } return; }
       if (a === 'openr') { const r = S.recipes.find(x => x.id === b.dataset.id); if (r) { draft = JSON.parse(JSON.stringify(r)); paint(); } return; }
@@ -9512,10 +9889,18 @@ window.LifeStateCss = `
     };
     S.goldBuy = function (id) {
       const it = item(id); if (!it || it.status !== 'on') return null; const T = tx(), t = it.thing_id ? thing(it.thing_id) : null;
+      /* чек: как в списках 1–3 (строка покупки + запись «факт» в деньгах), чтобы покупка была в «Расходах». Без цены чек не создаётся */
+      const now = Date.now(), day = TM.dayKey(now, TZ), price = M.effPrice(it), q = +it.qty || 1; let receipt = false;
+      if (price > 0) {
+        let rid = M.receiptFor(D, now, day);
+        if (!rid) { rid = newId('rc'); T.put('shop_receipts', { id: rid, started_at: iso(now), local_date: day, created_at: iso(now), deleted_at: null }); }
+        const g = { id: core.uuid(), receipt_id: rid, kind: 'goods', item_id: it.id, name: it.name, unit: it.unit, price, qty: q, amount: M.round2(price * q), days: 1, ref_qty: 1, supply_days: 1, bought_at: iso(now), local_date: day, thing_id: it.thing_id || null, created_at: iso(now), deleted_at: null };
+        T.put('shop_purchases', g); T.putMoney(money(g)); D.lastBought[it.name] = now; S.rcSync(T, rid); receipt = true;
+      }
       T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
       if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
-      T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
-      return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t };
+      T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (receipt ? ', ' + M.money(M.round2(price * q)) : ', без цены (чек не создан)') + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
+      return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t, receipt };
     };
     /* вернуть купленное в список вручную: вещица снова «купить» */
     function goldUnbuy(T, it) { const t = it.thing_id ? thing(it.thing_id) : null; if (t && t.have) { const prev = thRow(t); t.have = false; T.ext('things', thRow(t), prev); } }
