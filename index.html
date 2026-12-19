@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D180_M45_S41";</script>
+<script>window.LIFE_BUILD = "D181_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -1007,6 +1007,7 @@
 .d-fc{white-space:nowrap}.d-fc.fm{cursor:pointer;color:#ef6c00;margin-left:18px}.d-fc.ft{color:#a66bd0}
 .d-board{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding:14px}
 .d-col{flex:1 0 auto;min-width:285px;background:var(--ui-soft);border-radius:9px;overflow:hidden}
+.d-flash{animation:d-fl .5s 3;position:relative;z-index:5}@keyframes d-fl{0%,100%{box-shadow:0 0 0 0 rgba(229,57,53,0)}50%{box-shadow:0 0 0 4px #e53935,0 0 16px 5px rgba(229,57,53,.75)}}
 .d-colh{padding:9px 11px;position:relative}.d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none;z-index:1}.d-card{position:relative}.d-card>.d-snow{left:0;top:0;border-radius:6px 6px 0 0}.d-snow .s1{fill:#f6f9fc}.d-snow .s2{fill:#9db8d2}.d-colt{display:flex;align-items:center;gap:6px}.d-colname{font-weight:600;font-size:15px;white-space:nowrap}
 .d-cols{font-size:12px;margin-top:3px;white-space:nowrap}
 .d-fold{border:0;background:color-mix(in srgb,var(--ui-card) 35%,transparent);color:inherit !important;border-radius:4px;padding:1px 7px;font-size:11px;margin-left:8px}.d-fold:hover{background:color-mix(in srgb,var(--ui-card) 55%,transparent)}
@@ -2013,7 +2014,23 @@
         const fm = root.querySelector('[data-fc="money"]'), ft = root.querySelector('[data-fc="time"]');
         if (fm) fm.textContent = fmtCur(pm, ui.usd, usdRate); if (ft) ft.textContent = fmtMin(pt);
       }
-      syncBadge();
+      syncBadge(); if (state === 'ready') applyFocus();
+    }
+    /* Переход из «Обзора» (клик по делу в карусели): раскрыть всё, что скрывает дело, прокрутить к нему и мигнуть красным 3 раза по 0,5 с */
+    let flash = null;
+    function applyFocus() {
+      if (flash && Date.now() - flash.t0 < 1550) { const m = root.querySelector('[data-card="' + flash.id + '"]'); if (m && !m.classList.contains('d-flash')) { m.classList.add('d-flash'); m.style.animationDelay = '-' + (Date.now() - flash.t0) + 'ms'; setTimeout(() => m.classList.remove('d-flash'), Math.max(50, 1550 - (Date.now() - flash.t0))); } return; }   /* перерисовка посреди вспышки — продолжаем её, а не теряем */
+      const f = store.get('lifeerp-focus', null); if (!f || !f.id) return;
+      const it = ctx && ctx.idx[f.id]; if (!it || Date.now() - f.ts > 15000) { store.set('lifeerp-focus', null); return; }
+      let ch = false; const open = k => { if (ui.col[k]) { delete ui.col[k]; ch = true; } };
+      if (ui.box[it.sphereId]) { delete ui.box[it.sphereId]; ch = true; }
+      if (it.type === 'task' && !ui.showTask) { ui.showTask = true; ch = true; } if (it.type !== 'task' && !ui.showProj) { ui.showProj = true; ch = true; }
+      if (!ui.imp[it.imp || 0]) { ui.imp[it.imp || 0] = true; ch = true; } if (it.type === 'task' && ui.zeroOnly && it.planMoney) { ui.zeroOnly = false; ch = true; }
+      let p = it, g = 0; while (p.parentId && ctx.idx[p.parentId] && g++ < 50) { p = ctx.idx[p.parentId]; open(p.id); } if (p.groupId) open(p.groupId);
+      if (ch) { uiSave(); render(); return; }
+      store.set('lifeerp-focus', null);
+      const n = root.querySelector('[data-card="' + f.id + '"]'); if (!n) return;
+      n.scrollIntoView({ block: 'center', inline: 'center' }); n.classList.add('d-flash'); flash = { id: f.id, t0: Date.now() }; setTimeout(() => n.classList.remove('d-flash'), 1550);
     }
 
     /* ---------- события ---------- */
@@ -10250,15 +10267,22 @@ window.LifeStateCss = `
     return { on: on.sort((a, b) => (a.checked ? 1 : 0) - (b.checked ? 1 : 0) || String(a.ord_at).localeCompare(String(b.ord_at))), cart: cart.length, total, sumOf };
   }
 
+  /* родитель дела для подписи: ближайший проект выше, а если проекта нет — группа (сферу не пишем: она видна по цвету) */
+  function parentName(model, idx, i) {
+    let cur = i, g = 0; while (cur.parentId && idx[cur.parentId] && g++ < 50) { const p = idx[cur.parentId]; if (p.type === 'project') return p.title; cur = p; }
+    if (cur.groupId) { const gr = (model.groups || []).find(x => x.id === cur.groupId); if (gr) return gr.name; }
+    return '';
+  }
+  const indexOf = model => { const m = {}; model.items.forEach(i => { m[i.id] = i; }); return m; };
   /* дела для карусели: невыполненные задачи (kind='tasks') или задачи и проекты ('all'), цвет — цвет сферы */
   function carousel(model, kind) {
     if (!model) return []; const col = {}, nm = {}; model.spheres.forEach(x => { col[x.id] = x.color; nm[x.id] = x.name; });
-    return model.items.filter(i => !i.done && (kind === 'all' || i.type === 'task') && col[i.sphereId]).map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId] }));
+    const idx = indexOf(model); return model.items.filter(i => !i.done && (kind === 'all' || i.type === 'task') && col[i.sphereId]).map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId], parent: parentName(model, idx, i) }));
   }
   /* спящие дела (статус «серый» — без движения): невыполненные дела сфер с цветом сферы */
   function sleeping(SM, model, now) {
     if (!model) return []; const c = SM.buildCtx(model, now), col = {}, nm = {}; model.spheres.forEach(x => { col[x.id] = x.color; nm[x.id] = x.name; });
-    return model.items.filter(i => !i.done && col[i.sphereId] && c.status(i).k === 'gray').map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId] }));
+    const idx = indexOf(model); return model.items.filter(i => !i.done && col[i.sphereId] && c.status(i).k === 'gray').map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId], parent: parentName(model, idx, i) }));
   }
   global.LifeOverviewModel = { sleeping, carousel, pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
 })(window);
@@ -10360,7 +10384,8 @@ window.LifeOverviewCss = `
 .ov-cell>.ui-card,.ov-cell>.ov-tile{flex:1 1 auto;min-height:0;overflow:auto;box-sizing:border-box}
 .ov-cell.srch{z-index:5}.ov-cell.srch .ov-head{flex:1 1 auto;align-content:center}
 .ov-cell .ov-tile{display:flex;flex-direction:column;justify-content:center}
-.ov-cell>.ov-crw{overflow:hidden}
+.ov-cell>.ov-crw{overflow:hidden}.ov-crp{font-style:normal;font-weight:300;opacity:.6;margin-left:9px;font-size:.9em}
+.ov-crw{position:relative}.ov-crw .d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none;z-index:1}.ov-crw .d-snow .s1{fill:#f6f9fc}.ov-crw .d-snow .s2{fill:#9db8d2}.ov-crw.snowy .ov-ch{padding-top:8px;position:relative;z-index:2}
 .ov-etop:empty{display:none}.ov-etop{display:flex;justify-content:flex-end}
 .ov-hdr{display:flex;gap:10px;align-items:flex-start;align-self:stretch;min-width:0}.ov-hdr.on{flex:1 1 420px}
 .ov-wr{width:26px;height:26px;padding:0;font-size:14px;line-height:1;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;flex:none;margin-top:4px}
@@ -11312,11 +11337,11 @@ window.LifePageStyleCss = `
     const crRows = () => Math.max(3, Math.min(8, +cfg('crRows') || 5));
     function crRowHtml(c, id) {
       const x = c.map[id]; if (!x) return '';
-      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${esc(x.sphere)} · 2 клика — запустить таймер, 1 клик — открыть дело"><span>${esc(x.title)}</span></div>`;
+      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${esc(x.sphere)} · 2 клика — запустить таймер, 1 клик — открыть дело"><span>${esc(x.title)}${x.parent ? `<em class="ov-crp">${esc(x.parent)}</em>` : ''}</span></div>`;
     }
     function crWindow(c) { const n = c.ids.length, r = crRows(), cnt = n <= r ? n : r + 1; let h = ''; for (let i = 0; i < cnt; i++) h += crRowHtml(c, c.ids[(c.pos + i) % n]); return h; }
     function carouselCard(c, title, empty) {
-      let h = `<section class="ui-card ov-crw" data-car="${c.key}" style="--fs:${fontOf(c)}px;--rh:${rhOf(c)}px"><div class="ov-ch"><h2>${title}</h2></div>`;
+      let h = `<section class="ui-card ov-crw${c === SL ? ' snowy' : ''}" data-car="${c.key}" style="--fs:${fontOf(c)}px;--rh:${rhOf(c)}px">${c === SL ? SM.snowSvg('sleeping', 16) : ''}<div class="ov-ch"><h2>${title}</h2></div>`;
       if (!SP.raw) return h + `<div class="ov-empty">${SP.state === 'error' ? esc(SP.note) : 'Загрузка…'}</div></section>`;
       crSync(c); if (!c.ids.length) return h + `<div class="ov-empty">${empty}</div></section>`;
       return h + `<div class="ov-cr" style="height:${Math.min(c.ids.length, crRows()) * rowOf(c) - 4}px"><div class="ov-crs">${crWindow(c)}</div></div><div class="ov-crm">${Date.now() < c.msgUntil ? esc(c.msg) : ''}</div></section>`;
@@ -11339,7 +11364,7 @@ window.LifePageStyleCss = `
     function crClick(c, id) {
       if (crClk && crClk.id === id) { clearTimeout(crClk.t); crClk = null; crStart(c, id); return; }
       if (crClk) clearTimeout(crClk.t);
-      crClk = { id, t: setTimeout(() => { crClk = null; go('spheres'); }, 280) };
+      crClk = { id, t: setTimeout(() => { crClk = null; core.store.set('lifeerp-focus', { id, ts: Date.now() }); go('spheres'); }, 280) };
     }
     el.addEventListener('mouseover', e => { const w = e.target.closest && e.target.closest('.ov-crw'); CARS.forEach(c => { c.paused = !!w && w.dataset.car === c.key; }); });
     el.addEventListener('mouseleave', () => { CARS.forEach(c => { c.paused = false; }); });
