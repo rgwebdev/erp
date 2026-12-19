@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D175_M45_S41";</script>
+<script>window.LIFE_BUILD = "D182_M46_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -1054,7 +1054,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
 
     /* ---------- запуск на деле из «Сфер» без своей карточки ---------- */
     /* Есть карточка с этим делом — запускаем её на этом деле. Нет — заводим временную карточку (видна только в дни с записями, «Закрепить» оставляет её). */
-    S.startItem = function (itemId, title, kind) {
+    S.startItem = function (itemId, title, kind, keep) {
       if (D.runs.some(r => r.locked)) return { ok: false, msg: 'Таймер на замке. Снимите замок: свайп вправо по идущей карточке или значок замка.' };
       if (D.runs.length >= 2) return { ok: false, msg: 'Уже идут два таймера. Остановите один из них.' };
       D.items[itemId] = Object.assign({ title, done: false, kind }, D.items[itemId] || {});
@@ -1064,8 +1064,8 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       if (free) { const c = card(free.card_id), T = tx(); T.put('timer_cards', Object.assign({}, c, { last_target: free.id })); T.commit(); const r = S.start(c.id); r.name = c.name; return r; }
       const T = tx(), id = newId('tc'), name = String(title || 'Дело').trim().slice(0, 60) || 'Дело';
       const tg = targetRow({ id: newId('tg'), card_id: id, kind: 'item', item_id: itemId, sort: 1024 });
-      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
-      T.log('create', 'card', id, 'Временный таймер для дела из СД: ' + name); T.commit();
+      T.put('timer_cards', cardRow({ id, name }, { sort: nextSort(D.cards), archived_from: keep ? null : M.TEMP, last_target: tg.id })); T.put('timer_targets', tg);
+      T.log('create', 'card', id, (keep ? 'Таймер для дела из СД: ' : 'Временный таймер для дела из СД: ') + name); T.commit();
       const r = S.start(id); r.name = name; r.created = true; return r;
     };
     S.pinCard = function (id) {
@@ -2324,8 +2324,21 @@ window.LifeShopCss = `
       T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
       if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
       T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (receipt ? ', ' + M.money(M.round2(price * q)) : ', без цены (чек не создан)') + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
+      if (t) goldSyncTasks(t);
       return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t, receipt };
     };
+    /* вещица стала «есть» — связанные задачи из «Сфер и дел» отмечаются выполненными (как при отметке в «Вещицах»). Деньги задаче не пишем: покупка уже в чеке, иначе расход задвоится */
+    async function goldSyncTasks(t) {
+      try {
+        const links = await core.select('entity_links', { filters: ['relation=eq.linked_thing', 'to_module=eq.things', 'to_id=eq.' + t.id, 'from_module=eq.spheres', 'deleted_at=is.null'] }), rows = [], jrn = [], st = core.now();
+        for (const l of links) {
+          const r = ((await core.select('sphere_items', { filters: ['id=eq.' + l.from_id, 'deleted_at=is.null'] })) || [])[0]; if (!r || r.done || r.kind !== 'task') continue;
+          const row = Object.assign({}, r, { done: true, updated_at: st }); delete row.user_id; delete row.updated_by; rows.push(row);
+          jrn.push({ op: 'change', module: 'spheres', entity_kind: 'item', entity_id: r.id, summary: 'Отмечено выполненным: ' + r.title + '; куплено в Покупках4, вещица «' + t.name + '» стала «есть»' });
+        }
+        if (rows.length) core.commit({ writes: [{ table: 'sphere_items', rows }], journal: jrn });
+      } catch (e) { /* не критично: задачу можно отметить в «Сферах» вручную */ }
+    }
     /* вернуть купленное в список вручную: вещица снова «купить» */
     function goldUnbuy(T, it) { const t = it.thing_id ? thing(it.thing_id) : null; if (t && t.have) { const prev = thRow(t); t.have = false; T.ext('things', thRow(t), prev); } }
     /* закладка: 0 нет, 1..10 цвета по кругу. Порядок меняется через секунду (hold), чтобы карточка не убегала из-под пальца */

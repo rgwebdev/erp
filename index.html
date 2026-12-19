@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D181_M45_S41";</script>
+<script>window.LIFE_BUILD = "D182_M46_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2220,6 +2220,9 @@
     'overview.spheresOpen': { type: 'int', def: 2, min: 0, max: 8, step: 1, unit: '', label: 'Сколько сфер раскрыто' },
     'overview.itemLimit': { type: 'int', def: 4, min: 2, max: 12, step: 1, unit: '', label: 'Дел на уровне, не больше' },
     'overview.crRows': { type: 'int', def: 5, min: 3, max: 8, step: 1, unit: '', label: 'Карусель: карточек в стеке' },
+    'overview.moneyDaysIn': { type: 'enum', def: '14', opts: [['7', '7 дней'], ['14', '14 дней'], ['30', '30 дней'], ['60', '60 дней'], ['90', '90 дней'], ['180', '180 дней'], ['365', 'Год']], label: 'Доходы: период' },
+    'overview.moneyDaysOut': { type: 'enum', def: '14', opts: [['7', '7 дней'], ['14', '14 дней'], ['30', '30 дней'], ['60', '60 дней'], ['90', '90 дней'], ['180', '180 дней'], ['365', 'Год']], label: 'Расходы: период' },
+    'overview.moneyDaysBal': { type: 'enum', def: '14', opts: [['7', '7 дней'], ['14', '14 дней'], ['30', '30 дней'], ['60', '60 дней'], ['90', '90 дней'], ['180', '180 дней'], ['365', 'Год']], label: 'Баланс: период' },
     'overview.crFont': { type: 'int', def: 14, min: 9, max: 30, step: 1, unit: 'px', label: 'Карусель «Можно сделать»: шрифт' },
     'overview.slFont': { type: 'int', def: 14, min: 9, max: 30, step: 1, unit: 'px', label: 'Карусель «Спящие дела»: шрифт' },
     'overview.crSec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель: интервал смены' },
@@ -5542,6 +5545,7 @@ window.LifePlanCss = `
 .ts-c.pv::after{content:"";position:absolute;inset:0;background:var(--pv,transparent);box-shadow:0 0 0 2px var(--ui-text) inset;pointer-events:none}
 .ts-wk{overflow-x:auto}.ts-wkg{display:grid;grid-template-columns:30px repeat(var(--n),minmax(26px,1fr));gap:2px;min-width:calc(30px + var(--n) * 28px)}
 .ts-c .n.c{z-index:1;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;opacity:.75;font-size:9.5px;font-weight:600}
+.ts-c.today .n{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;box-sizing:border-box;padding:0 2px;border-radius:50%;background:#14532d;color:#fff;opacity:1;text-shadow:none;z-index:2;font-weight:700}.ts-c.today .n.c{width:fit-content;margin:0 auto}
 .ts-wkg .mh{font-size:10px;color:var(--ui-mut);white-space:nowrap;overflow:visible}.ts-wkg .wd{text-align:left}.ts-wkg .ts-c{min-height:0}
 `;
 })(window);
@@ -7910,7 +7914,8 @@ window.LifeLangCss = `
     }
     function pairsMark(id) {
       const g = game, w = wordOf(id); if (!w) return; if (g.sel && g.sel.id === id) g.sel = null;
-      const r = S.toggleNew(ui.lang, w, 'pairs'); g.noteBad = !!r.error; g.note = r.error || (r.on ? '«' + w.word + '» — ' + w.tr + ': добавлено в новые слова.' : '«' + w.word + '»: пометка снята.'); render();
+      const r = S.toggleNew(ui.lang, w, 'pairs'); if (r.on && !r.error) { g.res[id] = false; g.rr[id] = false; }   /* «не знаю»: слово в статистике считается ошибкой, даже если потом пару выбрали верно */
+      g.noteBad = !!r.error; g.note = r.error || (r.on ? '«' + w.word + '» — ' + w.tr + ': добавлено в новые слова.' : '«' + w.word + '»: пометка снята.'); render();
     }
     function pairsPick(side, id) {
       const g = game; if (g.matched.has(id) || g.flash) return;
@@ -10003,8 +10008,21 @@ window.LifeStateCss = `
       T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
       if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
       T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (receipt ? ', ' + M.money(M.round2(price * q)) : ', без цены (чек не создан)') + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
+      if (t) goldSyncTasks(t);
       return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t, receipt };
     };
+    /* вещица стала «есть» — связанные задачи из «Сфер и дел» отмечаются выполненными (как при отметке в «Вещицах»). Деньги задаче не пишем: покупка уже в чеке, иначе расход задвоится */
+    async function goldSyncTasks(t) {
+      try {
+        const links = await core.select('entity_links', { filters: ['relation=eq.linked_thing', 'to_module=eq.things', 'to_id=eq.' + t.id, 'from_module=eq.spheres', 'deleted_at=is.null'] }), rows = [], jrn = [], st = core.now();
+        for (const l of links) {
+          const r = ((await core.select('sphere_items', { filters: ['id=eq.' + l.from_id, 'deleted_at=is.null'] })) || [])[0]; if (!r || r.done || r.kind !== 'task') continue;
+          const row = Object.assign({}, r, { done: true, updated_at: st }); delete row.user_id; delete row.updated_by; rows.push(row);
+          jrn.push({ op: 'change', module: 'spheres', entity_kind: 'item', entity_id: r.id, summary: 'Отмечено выполненным: ' + r.title + '; куплено в Покупках4, вещица «' + t.name + '» стала «есть»' });
+        }
+        if (rows.length) core.commit({ writes: [{ table: 'sphere_items', rows }], journal: jrn });
+      } catch (e) { /* не критично: задачу можно отметить в «Сферах» вручную */ }
+    }
     /* вернуть купленное в список вручную: вещица снова «купить» */
     function goldUnbuy(T, it) { const t = it.thing_id ? thing(it.thing_id) : null; if (t && t.have) { const prev = thRow(t); t.have = false; T.ext('things', thRow(t), prev); } }
     /* закладка: 0 нет, 1..10 цвета по кругу. Порядок меняется через секунду (hold), чтобы карточка не убегала из-под пальца */
@@ -10384,7 +10402,7 @@ window.LifeOverviewCss = `
 .ov-cell>.ui-card,.ov-cell>.ov-tile{flex:1 1 auto;min-height:0;overflow:auto;box-sizing:border-box}
 .ov-cell.srch{z-index:5}.ov-cell.srch .ov-head{flex:1 1 auto;align-content:center}
 .ov-cell .ov-tile{display:flex;flex-direction:column;justify-content:center}
-.ov-cell>.ov-crw{overflow:hidden}.ov-crp{font-style:normal;font-weight:300;opacity:.6;margin-left:9px;font-size:.9em}
+.ov-cell>.ov-crw{overflow:hidden}.ov-fl{color:#7fb2e0;font-weight:400}.ov-crp{font-style:normal;font-weight:300;opacity:.6;margin-left:9px;font-size:.9em}
 .ov-crw{position:relative}.ov-crw .d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none;z-index:1}.ov-crw .d-snow .s1{fill:#f6f9fc}.ov-crw .d-snow .s2{fill:#9db8d2}.ov-crw.snowy .ov-ch{padding-top:8px;position:relative;z-index:2}
 .ov-etop:empty{display:none}.ov-etop{display:flex;justify-content:flex-end}
 .ov-hdr{display:flex;gap:10px;align-items:flex-start;align-self:stretch;min-width:0}.ov-hdr.on{flex:1 1 420px}
@@ -10429,10 +10447,11 @@ window.LifeOverviewCss = `
     plan: { title: 'Моделирование финансов и времени', w: 12, h: 10, minW: 4, minH: 4 }
   };
   const TILE = { w: 2, h: 3, minW: 2, minH: 2 };
+  const TGEAR = { t_income: ['moneyDaysIn'], t_expense: ['moneyDaysOut'], t_balance: ['moneyDaysBal'] };   /* у денежных плиток — выбор периода */
   /* метаданные виджета; плитки — id вида t_<имя>, названия берём из каталога настроек */
   function meta(id, tileNames) {
     if (BLOCKS[id]) return BLOCKS[id];
-    if (/^t_/.test(id)) return Object.assign({ title: (tileNames && tileNames[id.slice(2)]) || id.slice(2) }, TILE);
+    if (/^t_/.test(id)) return Object.assign({ gear: TGEAR[id] }, { title: (tileNames && tileNames[id.slice(2)]) || id.slice(2) }, TILE);
     return null;
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -11273,7 +11292,8 @@ window.LifePageStyleCss = `
        Новый виджет: функция здесь + строка в OV_TILES (settings-model.js). Порядок и показ — «Настройки → Виджеты». */
     function tiles(now, today, only) {
       const hid = cfg('tilesHidden'), order = only || cfg('tiles').filter(id => !hid.includes(id)); if (!order.length) return '';
-      const kOk = K.state === 'ready' && (order.includes('income') || order.includes('expense') || order.includes('balance')), inc = kOk ? O.moneyPeriod(K, TK, today, 14, 'in') : null, out = kOk ? O.moneyPeriod(K, TK, today, 14, 'out') : null;
+      const kOk = K.state === 'ready' && (order.includes('income') || order.includes('expense') || order.includes('balance')), nd = k => +cfg(k) || 14, lbl = n => n >= 365 ? 'год' : n + ' дн.', mpc = {}, mp = (kind, n) => kOk ? (mpc[kind + n] = mpc[kind + n] || O.moneyPeriod(K, TK, today, n, kind)) : null;
+      const dIn = nd('moneyDaysIn'), dOut = nd('moneyDaysOut'), dBal = nd('moneyDaysBal'), inc = mp('in', dIn), out = mp('out', dOut);
       const sub = p => p && p.parts.length ? p.parts.slice(0, 2).map(x => esc(x.name)).join(', ') : 'нет записей';
       const need = id => order.includes(id), tt = need('today') ? O.timersToday(T.D, today, now) : null;
       const sp = need('volume') && SP.raw ? O.spheres(SM, spModel(), now, {}) : null, st = sp ? O.sphereTotals(sp) : null;
@@ -11282,11 +11302,11 @@ window.LifePageStyleCss = `
       const from7 = TM.shiftDay(today, -6), dn = need('diary') && Y.state === 'ready' ? Y.D.entries.filter(e => e.day >= from7 && e.day <= today).length : null;
       const W = {
         today: () => ({ t: 'Сегодня', v: O.clock(tt.sec), s: tt.runs + ' ' + O.plural(tt.runs, 'запуск', 'запуска', 'запусков') + ' таймеров', tick: 'today' }),
-        income: () => ({ t: 'Доходы · 14 дн.', v: inc ? O.dec(inc.total) + ' тыс. ₸' : '…', s: inc ? sub(inc) : '', cls: 'in' }),
-        expense: () => ({ t: 'Расходы · 14 дн.', v: out ? O.dec(out.total) + ' тыс. ₸' : '…', s: out ? sub(out) : '', cls: 'out' }),
+        income: () => ({ t: 'Доходы · ' + lbl(dIn), v: inc ? O.dec(inc.total) + ' тыс. ₸' : '…', s: inc ? sub(inc) : '', cls: 'in' }),
+        expense: () => ({ t: 'Расходы · ' + lbl(dOut), v: out ? O.dec(out.total) + ' тыс. ₸' : '…', s: out ? sub(out) : '', cls: 'out' }),
         volume: () => ({ t: 'Объём в сферах', v: st ? O.hours(st.sec) : '…', s: st ? O.spc(st.planMoney) + ' ₸ в планах' : '' }),
         mood: () => ({ t: 'Состояние', v: md == null ? '…' : md + ' из 10', s: 'дней с отметками' }),
-        balance: () => { const b = inc && out ? O.r1(inc.total - out.total) : null; return { t: 'Баланс · 14 дн.', v: b == null ? '…' : (b > 0 ? '+' : b < 0 ? '−' : '') + O.dec(Math.abs(b)) + ' тыс. ₸', s: 'доходы минус расходы', cls: b == null ? '' : b >= 0 ? 'in' : 'out' }; },
+        balance: () => { const bi = mp('in', dBal), bo = mp('out', dBal), b = bi && bo ? O.r1(bi.total - bo.total) : null; return { t: 'Баланс · ' + lbl(dBal), v: b == null ? '…' : (b > 0 ? '+' : b < 0 ? '−' : '') + O.dec(Math.abs(b)) + ' тыс. ₸', s: 'доходы минус расходы', cls: b == null ? '' : b >= 0 ? 'in' : 'out' }; },
         shop: () => ({ t: 'Список покупок', v: sh ? O.spc(sh.total) + ' ₸' : '…', s: sh ? sh.on.length + ' ' + O.plural(sh.on.length, 'позиция', 'позиции', 'позиций') + ' · в корзине ' + sh.cart : '' }),
         diary: () => ({ t: 'Дневник · 7 дн.', v: dn == null ? '…' : String(dn), s: dn == null ? '' : O.plural(dn, 'запись', 'записи', 'записей') })
       };
@@ -11341,7 +11361,7 @@ window.LifePageStyleCss = `
     }
     function crWindow(c) { const n = c.ids.length, r = crRows(), cnt = n <= r ? n : r + 1; let h = ''; for (let i = 0; i < cnt; i++) h += crRowHtml(c, c.ids[(c.pos + i) % n]); return h; }
     function carouselCard(c, title, empty) {
-      let h = `<section class="ui-card ov-crw${c === SL ? ' snowy' : ''}" data-car="${c.key}" style="--fs:${fontOf(c)}px;--rh:${rhOf(c)}px">${c === SL ? SM.snowSvg('sleeping', 16) : ''}<div class="ov-ch"><h2>${title}</h2></div>`;
+      let h = `<section class="ui-card ov-crw" data-car="${c.key}" style="--fs:${fontOf(c)}px;--rh:${rhOf(c)}px"><div class="ov-ch"><h2>${title}</h2></div>`;
       if (!SP.raw) return h + `<div class="ov-empty">${SP.state === 'error' ? esc(SP.note) : 'Загрузка…'}</div></section>`;
       crSync(c); if (!c.ids.length) return h + `<div class="ov-empty">${empty}</div></section>`;
       return h + `<div class="ov-cr" style="height:${Math.min(c.ids.length, crRows()) * rowOf(c) - 4}px"><div class="ov-crs">${crWindow(c)}</div></div><div class="ov-crm">${Date.now() < c.msgUntil ? esc(c.msg) : ''}</div></section>`;
@@ -11496,7 +11516,7 @@ window.LifePageStyleCss = `
     function render() {
       if (!alive) return; if (LAY.busy) { LAY.pend = true; return; } const now = Date.now(), today = TM.dayKey(now, TZ);
       if (head.parentNode !== mainEl) mainEl.insertBefore(head, body);
-      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', 'Нет невыполненных дел.'), sleeping: () => carouselCard(SL, 'Спящие дела', 'Спящих дел нет.') };
+      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', 'Нет невыполненных дел.'), sleeping: () => carouselCard(SL, '<span class="ov-fl">❄</span> Спящие дела <span class="ov-fl">❄</span>', 'Спящих дел нет.') };
       const items = layItems(), order = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x);
       body.innerHTML = order.map(id => {
         const r = items[id], inner = id === 'search' ? '' : /^t_/.test(id) ? tiles(now, today, [id.slice(2)]) : mk[id] ? mk[id]() : '';
