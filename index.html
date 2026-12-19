@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D177_M45_S41";</script>
+<script>window.LIFE_BUILD = "D178_M45_S41";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -10346,7 +10346,226 @@ window.LifeOverviewCss = `
 .ov-cri{height:34px;margin-bottom:4px;display:flex;align-items:center;padding:0 14px;border-radius:9px;cursor:pointer;background:color-mix(in srgb,var(--c) 42%,#fff);border-left:6px solid var(--c);color:#1f2a24;font-weight:600;font-size:14px;overflow:hidden}
 .ov-cri span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ov-cri:hover{filter:brightness(.96)}.ov-crm{min-height:18px;font-size:12px;color:var(--ui-mut);margin-top:4px}
 @media(max-width:1280px){.ov{flex-direction:column}.ov-side{width:100%;flex-direction:row;flex-wrap:wrap}.ov-side>*{flex:1 1 280px}}
-@media(max-width:980px){.ov-tiles{grid-template-columns:repeat(2,1fr)}.ov-two,.ov-plan{grid-template-columns:1fr}}`;
+@media(max-width:980px){.ov-tiles{grid-template-columns:repeat(2,1fr)}.ov-two,.ov-plan{grid-template-columns:1fr}}
+/* сетка раскладки (12 колонок, строка 24px); положение ячейки задают --x --y --w --h */
+.ov-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:24px;gap:var(--ui-gap);position:relative}
+.ov-cell{grid-column:var(--x) / span var(--w);grid-row:var(--y) / span var(--h);min-width:0;min-height:0;position:relative;display:flex;flex-direction:column}
+.ov-cell>.ui-card,.ov-cell>.ov-tile{flex:1 1 auto;min-height:0;overflow:auto;box-sizing:border-box}
+.ov-cell.srch{z-index:5}.ov-cell.srch .ov-head{flex:1 1 auto;align-content:center}
+.ov-cell .ov-tile{display:flex;flex-direction:column;justify-content:center}
+.ov-etop{display:flex;justify-content:flex-end}.ov.editing .ov-etop{display:none}
+.ov-etb{padding:10px 14px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;z-index:30}
+.ov-etr{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ov-etr .sp{flex:1 1 auto}.ov-ets{font-size:12px;color:var(--ui-mut)}
+.ov-chip{font:inherit;font-size:12px;border:1px dashed var(--ui-line);background:var(--ui-soft);color:var(--ui-text);border-radius:999px;padding:3px 10px;cursor:pointer}.ov-chip:hover{border-color:var(--ui-accent,#2f7d5b)}
+.ov-grid.ed{background-image:linear-gradient(to right,rgba(120,130,125,.10) 1px,transparent 1px);background-size:calc((100% + var(--ui-gap)) / 12) 100%;border-radius:8px}
+.ov-grid.ed .ov-cell{outline:2px dashed var(--ui-line);outline-offset:2px;border-radius:var(--ui-r);transition:none}
+.ov-grid.ed .ov-cell>*:not(.ov-eh):not(.ov-er){pointer-events:none;opacity:.55}
+.ov-grid.ed .ov-cell.srch .ov-head *{pointer-events:none}
+.ov-grid.ed .ov-cell.lift{outline-color:var(--ui-accent,#2f7d5b);z-index:20;box-shadow:0 6px 22px rgba(0,0,0,.18)}
+.ov-grid.drag{user-select:none;cursor:grabbing}
+.ov-grid.ed .ov-cell{padding-top:28px;box-sizing:border-box}.ov-grid.ed .ov-eye{display:none}
+.ov-eh{position:absolute;left:0;right:0;top:0;display:flex;gap:4px;align-items:center;padding:3px 4px;background:var(--ui-soft);border-radius:var(--ui-r) var(--ui-r) 0 0;z-index:6;font-size:12px}
+.ov-eht{flex:1 1 auto;cursor:grab;touch-action:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px}
+.ov-ehb{font:inherit;border:0;background:transparent;cursor:pointer;color:var(--ui-text);padding:2px 6px;border-radius:6px}.ov-ehb:hover{background:var(--ui-line)}
+.ov-er{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;z-index:6;background:linear-gradient(135deg,transparent 55%,var(--ui-mut) 55%,var(--ui-mut) 62%,transparent 62%,transparent 74%,var(--ui-mut) 74%,var(--ui-mut) 81%,transparent 81%)}
+.ov-pop2{position:fixed;z-index:200;width:260px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.ov-pop2 h3{margin:0;font-size:14px}.ov-pop2 label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ui-mut)}.ov-pop2 label.ck{flex-direction:row;align-items:center;gap:6px}
+@media(max-width:980px){.ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto}.ov-cell,.ov-cell.big{grid-column:auto;grid-row:auto}.ov-cell.big,.ov-cell.srch{grid-column:1 / -1}.ov-cell>.ui-card,.ov-cell>.ov-tile{overflow:visible}.ov-etop{display:none}}
+`;
+
+</script>
+<script>
+/* ---- modules/overview-layout-model.js ---- */
+/* «Обзор»: раскладка главного экрана на сетке 12 колонок — чистая логика (без экрана). window.LifeOverviewLayoutModel
+   items = { id: {x, y, w, h} } в клетках сетки; виджет, которого нет в items, «снят с экрана» (лежит в палитре). */
+(function (global) {
+  'use strict';
+  const COLS = 12;
+  /* min — наименьший размер; w,h — размер при добавлении из палитры; gear — настройки виджета (ключи 'overview.<ключ>') */
+  const BLOCKS = {
+    search: { title: 'Поиск и быстрая запись', w: 12, h: 2, minW: 3, minH: 2 },
+    carousel: { title: 'Карусель дел', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'crSec', 'crKind'] },
+    spheres: { title: 'Сферы жизни', w: 12, h: 12, minW: 4, minH: 4, gear: ['spheresSort', 'spheresOpen', 'itemLimit', 'freeOnly'] },
+    tracks: { title: 'Треки', w: 6, h: 10, minW: 3, minH: 3, gear: ['tracksDays', 'tracksKind', 'tracksSort'] },
+    diary: { title: 'Дневник', w: 6, h: 10, minW: 3, minH: 4 },
+    plan: { title: 'Моделирование финансов и времени', w: 12, h: 10, minW: 4, minH: 4 }
+  };
+  const TILE = { w: 2, h: 3, minW: 2, minH: 2 };
+  /* метаданные виджета; плитки — id вида t_<имя>, названия берём из каталога настроек */
+  function meta(id, tileNames) {
+    if (BLOCKS[id]) return BLOCKS[id];
+    if (/^t_/.test(id)) return Object.assign({ title: (tileNames && tileNames[id.slice(2)]) || id.slice(2) }, TILE);
+    return null;
+  }
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const copy = items => { const o = {}; Object.keys(items).forEach(k => { o[k] = Object.assign({}, items[k]); }); return o; };
+
+  /* привести прямоугольник к допустимому: целые числа, внутри сетки, не меньше минимума */
+  function fit(id, r, tileNames) {
+    const m = meta(id, tileNames) || { minW: 1, minH: 1 };
+    const w = clamp(Math.round(+r.w) || m.w || 1, m.minW, COLS), h = Math.max(m.minH, Math.round(+r.h) || m.h || 1);
+    return { x: clamp(Math.round(+r.x) || 0, 0, COLS - w), y: Math.max(0, Math.round(+r.y) || 0), w, h };
+  }
+  /* убрать пересечения: зафиксированный виджет стоит, остальные (сверху вниз) сдвигаются под тех, кого задевают */
+  function settle(items, fixedId) {
+    const ids = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x), placed = [];
+    if (fixedId && items[fixedId]) placed.push(fixedId);
+    ids.forEach(id => {
+      if (id === fixedId) return; const r = items[id]; let moved = true;
+      while (moved) { moved = false; for (const pid of placed) { const p = items[pid]; if (overlap(r, p)) { r.y = p.y + p.h; moved = true; } } }
+      placed.push(id);
+    });
+    return items;
+  }
+  /* подтянуть всё вверх, пока есть место (убирает пустые «дыры») */
+  function compact(items) {
+    const ids = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x), placed = [];
+    ids.forEach(id => { const r = items[id]; r.y = 0; let moved = true; while (moved) { moved = false; for (const pid of placed) { if (overlap(r, items[pid])) { r.y = items[pid].y + items[pid].h; moved = true; } } } placed.push(id); });
+    return items;
+  }
+  const bottom = items => Object.keys(items).reduce((m, k) => Math.max(m, items[k].y + items[k].h), 0);
+  /* поставить виджет (двигаем/растягиваем) и разрулить пересечения */
+  function place(items, id, rect, tileNames) { const o = copy(items); o[id] = fit(id, rect, tileNames); return settle(o, id); }
+  /* добавить из палитры вниз экрана */
+  function add(items, id, tileNames) { const m = meta(id, tileNames); if (!m || items[id]) return items; const o = copy(items); o[id] = fit(id, { x: 0, y: bottom(o), w: m.w, h: m.h }, tileNames); return settle(o, id); }
+  function remove(items, id) { const o = copy(items); delete o[id]; return o; }
+  /* стандартная раскладка по прежним настройкам «Обзора»: поиск, плитки рядами, блоки по порядку (треки и дневник рядом) */
+  function defaults(o) {
+    const items = {}; let y = 0; const tiles = o.tiles || [], blocks = o.blocks || [];
+    if (o.search !== false) { items.search = fit('search', { x: 0, y, w: 12, h: 2 }); y += 2; }
+    if (tiles.length) {
+      const cols = tiles.length > 5 ? Math.ceil(tiles.length / 2) : tiles.length, tw = Math.max(2, Math.floor(COLS / cols));
+      tiles.forEach((t, i) => { items['t_' + t] = fit('t_' + t, { x: (i % cols) * tw, y: y + Math.floor(i / cols) * TILE.h, w: tw, h: TILE.h }); });
+      y += Math.ceil(tiles.length / cols) * TILE.h;
+    }
+    for (let i = 0; i < blocks.length; i++) {
+      const id = blocks[i], nx = blocks[i + 1], m = BLOCKS[id]; if (!m) continue;
+      if ((id === 'tracks' && nx === 'diary') || (id === 'diary' && nx === 'tracks')) { items[id] = fit(id, { x: 0, y, w: 6, h: 10 }); items[nx] = fit(nx, { x: 6, y, w: 6, h: 10 }); y += 10; i++; }
+      else { items[id] = fit(id, { x: 0, y, w: 12, h: m.h }); y += m.h; }
+    }
+    return items;
+  }
+  /* прочитать сохранённое: выбросить неизвестные виджеты, поправить размеры */
+  function normalize(raw, tileNames, knownTiles) {
+    const out = {}; if (!raw || typeof raw !== 'object') return out;
+    Object.keys(raw).forEach(id => { if (!(BLOCKS[id] || (/^t_/.test(id) && (!knownTiles || knownTiles.indexOf(id.slice(2)) >= 0)))) return; const r = raw[id]; if (r && typeof r === 'object') out[id] = fit(id, r, tileNames); });
+    return settle(out, null);
+  }
+  /* виджеты, которых нет на экране */
+  const free = (items, tileIds) => Object.keys(BLOCKS).concat((tileIds || []).map(t => 't_' + t)).filter(id => !items[id]);
+
+  global.LifeOverviewLayoutModel = { COLS, BLOCKS, TILE, meta, fit, settle, compact, place, add, remove, defaults, normalize, free, bottom, copy, overlap };
+})(window);
+
+</script>
+<script>
+/* ---- modules/overview-edit.js ---- */
+/* «Обзор»: режим «Настроить экран» — перетаскивание и растягивание виджетов по сетке, палитра, шестерёнки, именованные раскладки.
+   Работает прямо с готовой сеткой на экране (.ov-cell внутри .ov-body); данные и сохранение даёт overview.js через api. window.LifeOverviewEdit */
+(function (global) {
+  'use strict';
+  const LM = global.LifeOverviewLayoutModel, UNIT = 24;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function create(api) {
+    let open = false, bar = null, pop = null, drag = null;
+    const grid = () => api.grid(), host = api.host;
+    const ids = () => Object.keys(api.getItems());
+
+    /* положение ячеек на экране (без сохранения) */
+    function position(items) {
+      const g = grid(); if (!g) return;
+      g.querySelectorAll('.ov-cell').forEach(c => { const r = items[c.dataset.w]; if (!r) return; c.style.setProperty('--x', r.x + 1); c.style.setProperty('--y', r.y + 1); c.style.setProperty('--w', r.w); c.style.setProperty('--h', r.h); c.classList.toggle('big', r.w >= 6); });
+      if (open) g.style.gridTemplateRows = 'repeat(' + (LM.bottom(items) + 6) + ',' + UNIT + 'px)';
+    }
+    function metrics() {
+      const g = grid(), rect = g.getBoundingClientRect(), gap = parseFloat(getComputedStyle(g).columnGap) || 14, cw = (rect.width - (LM.COLS - 1) * gap) / LM.COLS;
+      return { ux: cw + gap, uy: UNIT + gap };
+    }
+
+    /* панель сверху */
+    function buildBar() {
+      if (!bar) { bar = document.createElement('div'); bar.className = 'ov-etb ui-card'; api.barHost().insertBefore(bar, grid()); }
+      const L = api.layouts, act = L.active(), items = api.getItems(), free = LM.free(items, api.tileIds());
+      bar.innerHTML = `<div class="ov-etr"><b>Настроить экран</b><span class="ov-ets">тяните карточку за заголовок, растягивайте за правый нижний угол</span><span class="sp"></span>
+        <select class="ui-in" data-ed="pick" title="Раскладка"><option value="">Стандартная (по настройкам)</option>${L.names().map(n => `<option value="${esc(n)}" ${n === act ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <button class="ui-btn sm" data-ed="saveas">Сохранить как…</button><button class="ui-btn sm" data-ed="remove" ${act ? '' : 'disabled'}>Удалить</button>
+        <button class="ui-btn sm" data-ed="reset">Сбросить</button><button class="ui-btn sm" data-ed="compact">Подтянуть вверх</button><button class="ui-btn sm on" data-ed="done">Готово</button></div>
+        <div class="ov-etr ov-etp">${free.length ? '<span class="ov-ets">Добавить на экран:</span>' + free.map(id => `<button class="ov-chip" data-ed="add" data-id="${id}">+ ${esc(api.titleOf(id))}</button>`).join('') : '<span class="ov-ets">Все виджеты уже на экране.</span>'}</div>`;
+    }
+    /* ручки на каждой ячейке (после каждой перерисовки) */
+    function decorate() {
+      const g = grid(); if (!g || !open) return; g.classList.add('ed'); position(api.getItems());
+      g.querySelectorAll('.ov-cell').forEach(c => {
+        if (c.querySelector(':scope > .ov-eh')) return; const id = c.dataset.w, m = LM.meta(id, api.tileNames()) || {};
+        const eh = document.createElement('div'); eh.className = 'ov-eh';
+        eh.innerHTML = `<span class="ov-eht" data-ed="grab">⠿ ${esc(api.titleOf(id))}</span>${m.gear ? '<button class="ov-ehb" data-ed="gear" title="Настройки виджета">⚙</button>' : ''}<button class="ov-ehb" data-ed="del" title="Убрать с экрана">✕</button>`;
+        c.appendChild(eh); const r = document.createElement('i'); r.className = 'ov-er'; r.dataset.ed = 'size'; r.title = 'Растянуть'; c.appendChild(r);
+      });
+      buildBar();
+    }
+    function start() { open = true; decorate(); }
+    function stop() { open = false; closePop(); if (bar) { bar.remove(); bar = null; } const g = grid(); if (g) { g.classList.remove('ed'); g.style.gridTemplateRows = ''; } }
+
+    /* шестерёнка: параметры виджета из общего каталога настроек */
+    function closePop() { if (pop) { pop.remove(); pop = null; } }
+    function gear(btn, id) {
+      closePop(); const m = LM.meta(id, api.tileNames()); if (!m || !m.gear) return;
+      pop = document.createElement('div'); pop.className = 'ov-pop2 ui-card';
+      pop.innerHTML = `<h3>${esc(api.titleOf(id))}</h3>` + m.gear.map(k => {
+        const d = api.catalog['overview.' + k]; if (!d) return ''; const v = api.cfgGet(k);
+        if (d.type === 'enum') return `<label>${esc(d.label)}<select class="ui-in" data-k="${k}">${d.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+        if (d.type === 'int') return `<label>${esc(d.label)}<input class="ui-in" type="number" data-k="${k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(v)}"></label>`;
+        if (d.type === 'bool') return `<label class="ck"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${esc(d.label)}</label>`;
+        return '';
+      }).join('') + '<button class="ui-btn sm" data-ed="gclose">Закрыть</button>';
+      host.appendChild(pop); const b = btn.getBoundingClientRect(), pw = 260;
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, b.right - pw)) + 'px'; pop.style.top = Math.min(window.innerHeight - 40, b.bottom + 6) + 'px';
+      pop.addEventListener('change', e => {
+        const t = e.target, k = t.dataset && t.dataset.k; if (!k) return; const d = api.catalog['overview.' + k];
+        let v = t.type === 'checkbox' ? t.checked : d.type === 'int' ? Math.max(d.min, Math.min(d.max, Math.round(+t.value) || d.def)) : t.value; api.cfgSet(k, v);
+      });
+    }
+
+    /* перетаскивание и растягивание */
+    function begin(e, id, mode) {
+      const items = api.getItems(); drag = { id, mode, x0: e.clientX, y0: e.clientY, start: LM.copy(items), orig: Object.assign({}, items[id]), m: metrics(), cur: items };
+      api.busy(true); try { e.target.setPointerCapture(e.pointerId); } catch (x) { /* не критично */ } grid().classList.add('drag'); const c = grid().querySelector('.ov-cell[data-w="' + id + '"]'); if (c) c.classList.add('lift');
+    }
+    function move(e) {
+      if (!drag) return; const d = drag, dx = (e.clientX - d.x0) / d.m.ux, dy = (e.clientY - d.y0) / d.m.uy, o = d.orig;
+      const rect = d.mode === 'size' ? { x: o.x, y: o.y, w: o.w + Math.round(dx), h: o.h + Math.round(dy) } : { x: o.x + Math.round(dx), y: o.y + Math.round(dy), w: o.w, h: o.h };
+      d.cur = LM.place(d.start, d.id, rect, api.tileNames()); position(d.cur);
+    }
+    function end() {
+      if (!drag) return; const d = drag; drag = null; grid().classList.remove('drag'); api.busy(false);
+      const c = grid().querySelector('.ov-cell.lift'); if (c) c.classList.remove('lift'); api.save(d.cur);
+    }
+    host.addEventListener('pointerdown', e => {
+      if (!open || e.button) return; const t = e.target.closest('[data-ed]'); if (!t) return; const cell = t.closest('.ov-cell'); if (!cell) return;
+      if (t.dataset.ed === 'grab') { e.preventDefault(); closePop(); begin(e, cell.dataset.w, 'move'); } else if (t.dataset.ed === 'size') { e.preventDefault(); closePop(); begin(e, cell.dataset.w, 'size'); }
+    });
+    host.addEventListener('pointermove', move); host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    host.addEventListener('click', e => {
+      if (!open) return; const t = e.target.closest('[data-ed]'); if (!t) return; const a = t.dataset.ed, cell = t.closest('.ov-cell'), L = api.layouts;
+      if (a === 'del' && cell) { closePop(); api.save(LM.remove(api.getItems(), cell.dataset.w)); }
+      else if (a === 'gear' && cell) gear(t, cell.dataset.w);
+      else if (a === 'gclose') closePop();
+      else if (a === 'add') api.save(LM.add(api.getItems(), t.dataset.id, api.tileNames()));
+      else if (a === 'compact') api.save(LM.compact(LM.copy(api.getItems())));
+      else if (a === 'reset') { if (global.confirm('Вернуть стандартную раскладку по настройкам «Обзора»? Сохранённые раскладки останутся.')) L.reset(); }
+      else if (a === 'saveas') { const n = (global.prompt('Название раскладки:', L.active() || '') || '').trim(); if (n) L.saveAs(n); }
+      else if (a === 'remove') { if (L.active() && global.confirm('Удалить раскладку «' + L.active() + '»?')) L.remove(L.active()); }
+      else if (a === 'done') api.close();
+    });
+    host.addEventListener('change', e => { if (open && e.target.dataset && e.target.dataset.ed === 'pick') api.layouts.choose(e.target.value); });
+    const outside = e => { if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('[data-ed="gear"]'))) closePop(); };
+    document.addEventListener('click', outside, true);
+    return { start, stop, decorate, position, refresh() { if (open) buildBar(); }, isOpen: () => open, dispose() { document.removeEventListener('click', outside, true); stop(); } };
+  }
+  global.LifeOverviewEdit = { create };
+})(window);
 
 </script>
 <script>
@@ -10536,7 +10755,7 @@ window.LifeSettingsCss = `
     }
     function secOverview() {
       return `<section class="ui-card se-sec"><h2>Обзор</h2><div class="ui-mut">Какие блоки показывать, в каком порядке и как их сортировать.</div>
-        <div class="se-sub">Основная часть</div>${orderList('overview.blocks', 'overview.hidden', M.OV_BLOCKS)}
+        <div class="se-note">Расположение и размеры виджетов главного экрана теперь настраиваются на самом экране: «Обзор» → кнопка «⚙ Настроить экран». Ниже — состав по умолчанию (для стандартной раскладки).</div><div class="se-sub">Основная часть</div>${orderList('overview.blocks', 'overview.hidden', M.OV_BLOCKS)}
         <div class="se-sub">Правая колонка</div>${orderList('overview.side', 'overview.sideHidden', M.OV_SIDE)}
         <div class="se-sub">Строка поиска</div><div class="se-row"><label>Показывать строку поиска и «Быструю запись»<small>всегда вверху страницы</small></label><div class="v"><input type="checkbox" data-show="overview.hidden" data-id="search" ${V('overview.hidden').includes('search') ? '' : 'checked'}></div></div>
         <div class="se-sub">Сферы жизни</div>${selRow('overview.spheresSort')}${rangeRow('overview.spheresOpen')}${rangeRow('overview.itemLimit')}${boolRow('overview.freeOnly')}
@@ -10958,7 +11177,7 @@ window.LifePageStyleCss = `
     const offSS = SS.subscribe ? SS.subscribe(() => { if (alive) sched(); }) : null;
     const SP = { raw: null, state: 'loading', note: '' };
     let ym = today0.slice(0, 7), alive = true, quick = { open: false, text: '', diary: '', msg: '' }, q = '';
-    el.innerHTML = '<div class="ov"><div class="ov-main"><div class="ov-head"></div><div class="ov-body"></div></div><aside class="ov-side"></aside></div>';
+    el.innerHTML = '<div class="ov"><div class="ov-main"><div class="ov-etop"><button class="ui-btn sm" data-act="edit" title="Расставить виджеты на экране как нравится">⚙ Настроить экран</button></div><div class="ov-head"></div><div class="ov-body ov-grid"></div></div><aside class="ov-side"></aside></div>';
     const head = el.querySelector('.ov-head'), body = el.querySelector('.ov-body'), side = el.querySelector('.ov-side');
     const phoneOn = () => !!(ctxIn.phone && ctxIn.phone());
 
@@ -11011,9 +11230,9 @@ window.LifePageStyleCss = `
     /* ---------- карточки ---------- */
     /* Виджеты быстрого просмотра. Каждый — функция, возвращающая {t: заголовок, v: значение, s: подпись, cls?, tick?}.
        Новый виджет: функция здесь + строка в OV_TILES (settings-model.js). Порядок и показ — «Настройки → Виджеты». */
-    function tiles(now, today) {
-      const hid = cfg('tilesHidden'), order = cfg('tiles').filter(id => !hid.includes(id)); if (!order.length) return '';
-      const kOk = K.state === 'ready', inc = kOk ? O.moneyPeriod(K, TK, today, 14, 'in') : null, out = kOk ? O.moneyPeriod(K, TK, today, 14, 'out') : null;
+    function tiles(now, today, only) {
+      const hid = cfg('tilesHidden'), order = only || cfg('tiles').filter(id => !hid.includes(id)); if (!order.length) return '';
+      const kOk = K.state === 'ready' && (order.includes('income') || order.includes('expense') || order.includes('balance')), inc = kOk ? O.moneyPeriod(K, TK, today, 14, 'in') : null, out = kOk ? O.moneyPeriod(K, TK, today, 14, 'out') : null;
       const sub = p => p && p.parts.length ? p.parts.slice(0, 2).map(x => esc(x.name)).join(', ') : 'нет записей';
       const need = id => order.includes(id), tt = need('today') ? O.timersToday(T.D, today, now) : null;
       const sp = need('volume') && SP.raw ? O.spheres(SM, spModel(), now, {}) : null, st = sp ? O.sphereTotals(sp) : null;
@@ -11033,7 +11252,9 @@ window.LifePageStyleCss = `
         sleeping: () => ({ t: 'Спящие дела', v: sleepN == null ? '…' : String(sleepN), s: 'без движения в сферах' })
       };
       const cols = order.length > 5 ? Math.ceil(order.length / 2) : order.length;
-      return `<div class="ov-tiles" style="--cols:${cols}">` + order.map(id => { const w = W[id] && W[id](); return w ? `<div class="ov-tile"><div class="t">${w.t}</div><div class="v ${w.cls || ''}" ${w.tick ? `data-tick="${w.tick}"` : ''}>${w.v}</div><div class="s">${w.s}</div></div>` : ''; }).join('') + '</div>';
+      const one = id => { const w = W[id] && W[id](); return w ? `<div class="ov-tile"><div class="t">${w.t}</div><div class="v ${w.cls || ''}" ${w.tick ? `data-tick="${w.tick}"` : ''}>${w.v}</div><div class="s">${w.s}</div></div>` : ''; };
+      if (only) return order.map(one).join('');
+      return `<div class="ov-tiles" style="--cols:${cols}">` + order.map(one).join('') + '</div>';
     }
     function itemRow(n, d) {
       const k = n.status.k, cls = k === 'gray' ? 'gray' : k === 'red' ? 'red' : k === 'blocked' ? 'blocked' : '';
@@ -11185,20 +11406,55 @@ window.LifePageStyleCss = `
     }
 
     /* ---------- отрисовка ---------- */
+    /* ---------- раскладка главного экрана: сетка 12 колонок, именованные раскладки ---------- */
+    const LM = global.LifeOverviewLayoutModel, SETM = global.LifeSettingsModel, LKEY = 'lifeerp-overview-layouts', LID = 'modules.overview.layouts';
+    const TILE_IDS = SETM.OV_TILES.map(x => x[0]), TILE_NAMES = {}; SETM.OV_TILES.forEach(x => { TILE_NAMES[x[0]] = x[1]; });
+    const LAY = { active: '', list: {}, created: null, edit: false, busy: false, pend: false };
+    { const c = core.store.get(LKEY, null); if (c && typeof c === 'object') { LAY.active = c.active || ''; LAY.list = c.list && typeof c.list === 'object' ? c.list : {}; } }
+    const layItems = () => { const L = LAY.list[LAY.active]; if (L) return LM.normalize(L.items, TILE_NAMES, TILE_IDS);
+      return LM.defaults({ search: !cfg('hidden').includes('search'), tiles: cfg('tiles').filter(id => !cfg('tilesHidden').includes(id)), blocks: cfg('blocks').filter(id => !cfg('hidden').includes(id)) }); };
+    function layPersist() {
+      core.store.set(LKEY, { active: LAY.active, list: LAY.list });
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: LID, scope: 'modules', key: 'overview.layouts', value: { active: LAY.active, list: LAY.list }, created_at: LAY.created || new Date().toISOString(), deleted_at: null }] }], owner: core.me() }); LAY.created = LAY.created || new Date().toISOString(); } catch (e) { /* очередь повторит */ }
+    }
+    async function layLoad() {
+      try { const r = await core.select('app_settings', { filters: ['id=eq.' + LID, 'deleted_at=is.null'] }); if (r[0] && r[0].value && typeof r[0].value === 'object') { LAY.created = r[0].created_at; if (!LAY.edit && !LAY.busy) { LAY.active = r[0].value.active || ''; LAY.list = r[0].value.list || {}; core.store.set(LKEY, { active: LAY.active, list: LAY.list }); sched(); } } } catch (e) { /* нет связи — остаётся копия на устройстве */ }
+    }
+    const titleOf = id => LM.BLOCKS[id] ? LM.BLOCKS[id].title : /^t_/.test(id) ? 'Плитка · ' + (TILE_NAMES[id.slice(2)] || id.slice(2)) : id;
+    const layApi = {
+      names: () => Object.keys(LAY.list), active: () => LAY.active,
+      choose(n) { LAY.active = LAY.list[n] ? n : ''; layPersist(); sched(); },
+      saveAs(n) { LAY.list[n] = { items: layItems() }; LAY.active = n; layPersist(); sched(); },
+      remove(n) { delete LAY.list[n]; LAY.active = ''; layPersist(); sched(); },
+      reset() { LAY.active = ''; layPersist(); sched(); }
+    };
+    const mainEl = el.querySelector('.ov-main');
+    const ED = global.LifeOverviewEdit.create({
+      host: el, grid: () => body, barHost: () => mainEl, getItems: layItems, layouts: layApi, catalog: SETM.CATALOG, titleOf, tileNames: () => TILE_NAMES, tileIds: () => TILE_IDS,
+      cfgGet: cfg, cfgSet: (k, v) => SS.set('overview.' + k, v),
+      busy(f) { LAY.busy = f; if (!f && LAY.pend) { LAY.pend = false; sched(); } },
+      save(items) {
+        if (!LAY.active) { let n = 'Основная', i = 2; while (LAY.list[n]) n = 'Основная ' + i++; LAY.active = n; }
+        LAY.list[LAY.active] = { items }; layPersist(); sched();
+      },
+      close() { LAY.edit = false; ED.stop(); el.firstChild.classList.remove('editing'); sched(); }
+    });
+
+    /* ---------- отрисовка ---------- */
     function render() {
-      if (!alive) return; const now = Date.now(), today = TM.dayKey(now, TZ);
-      head.hidden = cfg('hidden').includes('search');
-      const mk = { tiles: () => tiles(now, today), spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard() };
-      const order = cfg('blocks').filter(id => !cfg('hidden').includes(id)); let html = '';
-      for (let i = 0; i < order.length; i++) {
-        const id = order[i], nx = order[i + 1];
-        if ((id === 'tracks' && nx === 'diary') || (id === 'diary' && nx === 'tracks')) { html += `<div class="ov-two">${mk[id]()}${mk[nx]()}</div>`; i++; } else html += mk[id]();
-      }
-      body.innerHTML = html || '<div class="ov-empty">Все блоки скрыты. Включите их в «Настройки → Обзор».</div>';
+      if (!alive) return; if (LAY.busy) { LAY.pend = true; return; } const now = Date.now(), today = TM.dayKey(now, TZ);
+      if (head.parentNode !== mainEl) mainEl.insertBefore(head, body);
+      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard() };
+      const items = layItems(), order = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x);
+      body.innerHTML = order.map(id => {
+        const r = items[id], inner = id === 'search' ? '' : /^t_/.test(id) ? tiles(now, today, [id.slice(2)]) : mk[id] ? mk[id]() : '';
+        return `<div class="ov-cell${id === 'search' ? ' srch' : ''}${r.w >= 6 ? ' big' : ''}" data-w="${id}" style="--x:${r.x + 1};--y:${r.y + 1};--w:${r.w};--h:${r.h}">${inner}</div>`;
+      }).join('') || '<div class="ov-empty">На экране пусто. Нажмите «Настроить экран» и добавьте виджеты.</div>';
+      const sc = body.querySelector('.ov-cell.srch'); if (sc) { sc.appendChild(head); head.hidden = false; } else head.hidden = true;
       side.hidden = !cfg('side').some(id => !cfg('sideHidden').includes(id));
       side.innerHTML = sideCards(now, today);
       const run = T.D.runs[0], slot = head.querySelector('[data-run]'); if (slot) slot.innerHTML = run ? runPill(run) : '';
-      decorate(); crTimer();
+      decorate(); crTimer(); if (LAY.edit) ED.decorate();
     }
     /* «Глаз» в правом верхнем углу каждой карточки: размывает её содержимое от посторонних взглядов (не блокировка). Состояние помнит устройство. */
     const EYE = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2.5" fill="currentColor"/></svg>';
@@ -11230,6 +11486,7 @@ window.LifePageStyleCss = `
     });
     function onClick(e) {
       const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
+      if (a === 'edit') { LAY.edit = true; el.firstChild.classList.add('editing'); ED.start(); return; }
       if (a === 'cr') return crStart(t.dataset.id);
       if (a === 'go') return go(t.dataset.tab);
       if (a === 'phone') { if (ctxIn.phone) ctxIn.phone(true); return; }
@@ -11254,9 +11511,9 @@ window.LifePageStyleCss = `
     document.addEventListener('click', docClick);
 
     renderHead(); render();
-    const loadAll = () => { stores.forEach(s => s.load()); loadSpheres(); };
+    const loadAll = () => { stores.forEach(s => s.load()); loadSpheres(); layLoad(); };
     loadAll();
-    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); clearInterval(CR.timer); clearTimeout(rt); document.removeEventListener('click', docClick); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
+    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); clearInterval(CR.timer); clearTimeout(rt); document.removeEventListener('click', docClick); ED.dispose(); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
   }
   global.LifeModules.overview = { mount };
 })(window);
