@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D183_M47_S41";</script>
+<script>window.LIFE_BUILD = "D184_M47_S42";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2612,6 +2612,10 @@ window.LifeDiaryCss = `
 .dy-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .dy-chip{border:1px solid var(--line);border-radius:12px;padding:2px 10px;background:var(--ui-card);color:var(--ui-mut);font-size:13px}
 .dy-chip.on{font-weight:600}
+.dy-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.dy-tg{border:1px solid var(--ui-line);border-radius:12px;padding:2px 10px;background:var(--ui-card);color:var(--ui-mut);font-size:13px;cursor:pointer}.dy-tg.on{background:#29b6ff;border-color:#29b6ff;color:#fff;font-weight:600;box-shadow:0 0 9px rgba(41,182,255,.75)}
+.dy-tgx{border:0;background:none;color:var(--ui-mut);cursor:pointer;padding:0 2px;font-size:12px;margin-left:-4px}.dy-tgx:hover{color:#c33}
+.dy-tgb{border:1px dashed var(--ui-line);border-radius:10px;background:none;color:var(--ui-mut);font-size:11px;padding:0 7px;margin-left:6px;cursor:pointer}.dy-tgb.on{border-style:solid;border-color:#29b6ff;color:#0b6aa8;background:#e6f6ff}
 .dy-mut{font-size:12px;opacity:.7}
 .dy-nav{display:flex;gap:10px;align-items:center;margin:6px 0;min-height:30px}
 .dy-cals{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}.dy-cm{flex:1 1 0;min-width:300px;max-width:448px}.dy-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -2683,23 +2687,25 @@ window.LifeDiaryCss += `
 
   function create(core) {
     const TZ = core.TZ;
-    const D = { diaries: [], entries: [] };
-    const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null, hasProt: false };
+    const D = { diaries: [], entries: [], tags: [] };
+    const S = { D, TZ, state: 'loading', note: '', loadedAt: 0, onChange: null, hasProt: false, hasTag: false, tagsCreated: null };
+    const TAGS_ID = 'modules.diary.tags';
     const iso = ms => new Date(ms).toISOString();
     const changed = () => { if (S.onChange) S.onChange(); };
     S.today = () => M.dayKey(Date.now(), TZ);
     const diary = id => D.diaries.find(d => d.id === id) || null;
     S.diary = diary;
 
-    function apply(d) { D.diaries = (d.diaries || []).filter(r => !r.deleted_at); D.entries = (d.entries || []).filter(r => !r.deleted_at); if (D.entries.some(r => 'is_protected' in r)) S.hasProt = true; }
+    function apply(d) { D.diaries = (d.diaries || []).filter(r => !r.deleted_at); D.entries = (d.entries || []).filter(r => !r.deleted_at); if (D.entries.some(r => 'is_protected' in r)) S.hasProt = true; if (D.entries.some(r => 'tag' in r)) S.hasTag = true; D.tags = Array.isArray(d.tags) ? d.tags.slice() : []; }
     S.load = async function () {
       if (S.state !== 'ready') S.state = 'loading'; changed();
       try { await core.flush(); } catch (e) { /* очередь повторит */ }
       try {
         if (core.status().pending > 0) throw Object.assign(new Error('очередь'), { pendingQueue: true });
         const f = { filters: ['deleted_at=is.null'] };
-        const [diaries, entries] = await Promise.all([core.select('diaries', f), core.select('diary_entries', f)]);
-        apply({ diaries, entries }); core.cache.set(CACHE, { diaries: D.diaries, entries: D.entries }); S.state = 'ready'; S.note = ''; S.loadedAt = Date.now();
+        const [diaries, entries, st] = await Promise.all([core.select('diaries', f), core.select('diary_entries', f), core.select('app_settings', { filters: ['id=eq.' + TAGS_ID, 'deleted_at=is.null'] })]);
+        const tags = st[0] && st[0].value && Array.isArray(st[0].value.list) ? st[0].value.list : []; if (st[0]) S.tagsCreated = st[0].created_at;
+        apply({ diaries, entries, tags }); core.cache.set(CACHE, { diaries: D.diaries, entries: D.entries, tags: D.tags }); S.state = 'ready'; S.note = ''; S.loadedAt = Date.now();
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; changed(); return; }
         const c = core.cache.get(CACHE);
@@ -2720,7 +2726,7 @@ window.LifeDiaryCss += `
         },
         log(op, kind, id, summary) { j.push({ op, module: MOD, entity_kind: kind, entity_id: id, summary }); },
         commit() {
-          core.cache.set(CACHE, { diaries: D.diaries, entries: D.entries });
+          core.cache.set(CACHE, { diaries: D.diaries, entries: D.entries, tags: D.tags });
           const writes = ['diaries', 'diary_entries'].filter(t => w[t]).map(t => ({ table: t, rows: Object.keys(w[t]).map(k => w[t][k]) }));
           try { core.commit({ writes, journal: j }); } catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
           changed();
@@ -2728,7 +2734,7 @@ window.LifeDiaryCss += `
       };
       return T;
     }
-    const entryRow = (e, over) => Object.assign({ id: e.id, diary_id: e.diary_id, day: e.day, ts: e.ts, created_at: e.created_at, edited_at: e.edited_at || null, body: e.body, is_encrypted: false, deleted_at: null }, S.hasProt ? { is_protected: !!e.is_protected } : {}, over || {});
+    const entryRow = (e, over) => Object.assign({ id: e.id, diary_id: e.diary_id, day: e.day, ts: e.ts, created_at: e.created_at, edited_at: e.edited_at || null, body: e.body, is_encrypted: false, deleted_at: null }, (S.hasProt ? { is_protected: !!e.is_protected } : {}), (S.hasTag ? { tag: e.tag || null } : {}), over || {});
     const diaryRow = (d, over) => Object.assign({ id: d.id, name: d.name, color: d.color, created_at: d.created_at, deleted_at: null }, over || {});
 
     S.addDiary = function (name, color) {
@@ -2755,7 +2761,7 @@ window.LifeDiaryCss += `
       if (!body) return { ok: false, msg: 'Введите текст записи' };
       if (!M.isDay(day)) return { ok: false, msg: 'Неверная дата' };
       const now = Date.now(), ts = day === S.today() ? now : M.zonedTs(day, M.hms(now, TZ), TZ);
-      const e = { id: 'e' + now, diary_id: dr.id, day, ts: iso(ts), created_at: iso(now), edited_at: null, body, is_encrypted: false, deleted_at: null }; if (S.hasProt) e.is_protected = false;
+      const e = { id: 'e' + now, diary_id: dr.id, day, ts: iso(ts), created_at: iso(now), edited_at: null, body, is_encrypted: false, deleted_at: null }; if (S.hasProt) e.is_protected = false; if (S.hasTag) e.tag = null;
       const T = tx(); T.put('diary_entries', e); T.log('create', 'entry', e.id, 'Запись в дневнике «' + dr.name + '», ' + day + ', символов ' + body.length); T.commit(); return { ok: true, id: e.id };
     };
     S.editEntry = function (id, text) {
@@ -2771,6 +2777,38 @@ window.LifeDiaryCss += `
       if (!S.hasProt) return { ok: false, msg: 'Защита записей заработает после SQL 0017 (миграция «Дневник: is_protected»).' };
       on = !!on; if (!!e.is_protected === on) return { ok: true, same: true };
       const dr = diary(e.diary_id), T = tx(); T.put('diary_entries', entryRow(e, { is_protected: on })); T.log('change', 'entry', id, 'Запись в дневнике «' + (dr ? dr.name : '?') + '», ' + e.day + (on ? ': включена защита' : ': защита снята')); T.commit(); return { ok: true };
+    };
+    /* ---------- теги: облако (список имён) в app_settings, тег записи — столбец diary_entries.tag (SQL 0035) ---------- */
+    const tagsSorted = () => D.tags.slice().sort((a, b) => a.localeCompare(b, 'ru'));
+    S.tagList = tagsSorted;
+    function saveTags() {
+      core.cache.set(CACHE, { diaries: D.diaries, entries: D.entries, tags: D.tags });
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: TAGS_ID, scope: 'modules', key: 'diary.tags', value: { list: D.tags }, created_at: S.tagsCreated || iso(Date.now()), deleted_at: null }] }], owner: core.me() }); S.tagsCreated = S.tagsCreated || iso(Date.now()); } catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
+    }
+    S.addTag = function (name) {
+      name = String(name || '').trim().replace(/\s+/g, ' '); if (!name) return { ok: false, msg: 'Введите название тега' }; if (name.length > 30) return { ok: false, msg: 'Тег длиннее 30 знаков' };
+      if (D.tags.some(t => t.toLowerCase() === name.toLowerCase())) return { ok: false, msg: 'Такой тег уже есть' };
+      D.tags.push(name); saveTags(); changed(); return { ok: true, name };
+    };
+    /* переименовать тег: меняется в облаке и у всех записей с ним */
+    S.renameTag = function (old, name) {
+      name = String(name || '').trim().replace(/\s+/g, ' '); if (!name) return { ok: false, msg: 'Введите название тега' }; if (name.length > 30) return { ok: false, msg: 'Тег длиннее 30 знаков' };
+      if (name === old) return { ok: true, same: true }; if (D.tags.some(t => t !== old && t.toLowerCase() === name.toLowerCase())) return { ok: false, msg: 'Такой тег уже есть' };
+      D.tags = D.tags.map(t => (t === old ? name : t)); const T = tx(); D.entries.filter(e => e.tag === old).forEach(e => T.put('diary_entries', entryRow(e, { tag: name })));
+      T.log('change', 'tag', 'diary-tags', 'Тег «' + old + '» → «' + name + '»'); saveTags(); T.commit(); return { ok: true };
+    };
+    /* удалить тег: убирается из облака и снимается у записей */
+    S.deleteTag = function (name) {
+      const n = D.entries.filter(e => e.tag === name); D.tags = D.tags.filter(t => t !== name); const T = tx(); n.forEach(e => T.put('diary_entries', entryRow(e, { tag: null })));
+      T.log('delete', 'tag', 'diary-tags', 'Тег «' + name + '» удалён, снят у записей: ' + n.length); saveTags(); T.commit(); return { ok: true, n: n.length };
+    };
+    /* кнопка записи: «+ Тег» → первый по алфавиту → следующий … → после последнего снова без тега */
+    S.cycleTag = function (id) {
+      const e = D.entries.find(x => x.id === id); if (!e) return { ok: false, msg: 'Запись не найдена' };
+      if (!S.hasTag) return { ok: false, msg: 'Теги записей заработают после SQL 0035 (миграция «Дневник: теги»).' };
+      const list = tagsSorted(); if (!list.length) return { ok: false, msg: 'Сначала создайте теги в облаке над календарём («+ Тег»).' };
+      const i = e.tag ? list.indexOf(e.tag) : -1, next = i + 1 < list.length ? list[i + 1] : null, dr = diary(e.diary_id), T = tx();
+      T.put('diary_entries', entryRow(e, { tag: next })); T.log('change', 'entry', id, 'Запись в дневнике «' + (dr ? dr.name : '?') + '», ' + e.day + ': тег ' + (next ? '«' + next + '»' : 'снят')); T.commit(); return { ok: true, tag: next };
     };
     S.deleteEntry = function (id) {
       const e = D.entries.find(x => x.id === id); if (!e) return { ok: false };
@@ -2925,8 +2963,10 @@ window.LifeDiaryCss += `
     ctxIn = ctxIn || {};
     const core = ctxIn.core || global.LifeCore, TZ = core.TZ, S = global.LifeDiaryStore.create(core), D = S.D;
     if (!document.getElementById('dy-css')) { const s = document.createElement('style'); s.id = 'dy-css'; s.textContent = global.LifeDiaryCss; document.head.appendChild(s); }
-    const ui = (() => { const u = core.store.get(UI_KEY, null) || {}; return { on: Array.isArray(u.on) ? u.on : null }; })();
-    const saveUi = () => core.store.set(UI_KEY, { on: ui.on });
+    const ui = (() => { const u = core.store.get(UI_KEY, null) || {}; return { on: Array.isArray(u.on) ? u.on : null, tags: Array.isArray(u.tags) ? u.tags : [] }; })();
+    const saveUi = () => core.store.set(UI_KEY, { on: ui.on, tags: ui.tags });
+    let tagMgr = false;
+    const tagOk = e => !ui.tags.length || ui.tags.indexOf(e.tag) >= 0;   /* фильтр по тегам: запись с любым из отмеченных тегов */
     const t0 = S.today(), p0 = M.dayParts(t0);
     let y = p0.y, mo = p0.m, bk = { dy: null, sp: null }, chars0 = 0, q = { text: '', term: '', t0: 0, ids: new Set(), res: null, tm: null, deb: null }, reveal = {}, revT = {}, armed = null, buf = '', armT = null, bmsg = '', form = null, editing = null, delAsk = null, open = {}, mk = null, alive = true, imp = { text: '', busy: false, confirm: false };
     const visible = id => ui.on === null ? true : ui.on.indexOf(id) >= 0;
@@ -3000,9 +3040,10 @@ window.LifeDiaryCss += `
       const e = x.e, c = diaryColor(dr), ed = editing && editing.id === e.id, id = esc(dr && dr.id), hid = hidden(e);
       if (ed) { if (!x.first) return ''; return `<div class="dy-e"><span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span><textarea class="dy-ta" data-f="edit" data-dd="${id}" style="color:${c}">${esc(editing.tx)}</textarea>${editing.err ? `<div class="dy-warn">${esc(editing.err)}</div>` : ''}<div class="dy-row"><button class="dy-btn primary" data-act="edit-save">Сохранить</button><button class="dy-btn" data-act="edit-cancel">Отмена</button></div></div>`; }
       const btns = x.last && open[e.id] && !hid ? `<div class="dy-row"><button class="dy-btn sm" data-act="edit" data-id="${esc(e.id)}">Исправить</button><button class="dy-btn sm" data-act="del" data-id="${esc(e.id)}">${delAsk === e.id ? 'Точно удалить?' : 'Удалить'}</button>${e.is_protected ? `<button class="dy-btn sm" data-act="unprot" data-id="${esc(e.id)}">Снять защиту</button>` : ''}</div>` : '';
+      const tgb = x.first && !hid ? `<button class="dy-tgb ${e.tag ? 'on' : ''}" data-act="tgcyc" data-id="${esc(e.id)}" title="Клик: следующий тег по алфавиту">${e.tag ? esc(e.tag) : '+ Тег'}</button>` : '';
       const lock = x.first ? `<button class="dy-lk ${e.is_protected ? 'on' : ''}" data-act="lock" data-id="${esc(e.id)}" title="${e.is_protected ? (hid ? 'Защищена: клик и ввод кода' : 'Защищена: скрыть снова') : 'Защитить запись'}" aria-label="Защита записи">${e.is_protected ? LK : UL}</button>` : '';
       const text = hid ? x.text.replace(/\S/g, 'о') : x.text;
-      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${btns}</div>`;
+      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${tgb}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${btns}</div>`;
     }
     /* «Тетрадка»: вкладки видимых дневников, разворот из двух страниц, листание стрелками в нижних углах */
     function book(vis) {
@@ -3048,8 +3089,10 @@ window.LifeDiaryCss += `
       else {
         h += ds.length ? `<div class="dy-chips"><span class="dy-mut">Дневники:</span>${ds.map(d => { const on = visible(d.id); return `<button class="dy-chip ${on ? 'on' : ''} ${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? 'dy-nudge' : ''}" data-act="chip" data-id="${esc(d.id)}" style="${!on && q.res && q.res.hper && q.res.hper.some(x => x[0] === d.id) ? `animation-delay:-${Math.min((Date.now() - q.t0) / 1000, 3).toFixed(2)}s;` : ''}border-color:${on ? diaryColor(d) : 'var(--line)'};color:${on ? diaryColor(d) : '#777'}" title="${on ? 'Скрыть' : 'Показать'} записи дневника">${esc(d.name)}</button>`; }).join('')}</div>${vis.length ? '' : '<div class="dy-mut">Выберите дневник, чтобы увидеть его записи на календаре и в тетради.</div>'}`
           : '<div class="dy-empty">Дневников пока нет. Нажмите «+ Запись», там же можно создать первый дневник.</div>';
+        ui.tags = ui.tags.filter(t => D.tags.indexOf(t) >= 0);
+        h += `<div class="dy-tags"><span class="dy-mut">Теги:</span>${S.tagList().map(t => `<button class="dy-tg ${ui.tags.indexOf(t) >= 0 ? 'on' : ''}" data-act="tgf" data-t="${esc(t)}" title="Фильтр календаря">${esc(t)}</button>${tagMgr ? `<button class="dy-tgx" data-act="tgren" data-t="${esc(t)}" title="Переименовать">✎</button><button class="dy-tgx" data-act="tgdel" data-t="${esc(t)}" title="Удалить тег">✕</button>` : ''}`).join('')}<button class="dy-btn sm" data-act="tgadd">+ Тег</button>${D.tags.length ? `<button class="dy-btn sm" data-act="tgmgr">${tagMgr ? 'Готово' : '✎'}</button>` : ''}${ui.tags.length ? '<button class="dy-btn sm" data-act="tgclear">Сбросить фильтр</button>' : ''}</div>`;
         const month = (yy, mm, first) => {
-          const g = M.monthGrid(yy, mm), cnt = M.counts(D.entries, visible, g.prefix);
+          const g = M.monthGrid(yy, mm), cnt = M.counts(D.entries.filter(tagOk), visible, g.prefix);
           let m = `<div class="dy-cm"><div class="dy-nav">${first ? '<button class="dy-btn sm" data-act="prev" aria-label="Предыдущий месяц">‹</button>' : ''}<b>${M.MONTHS[mm]} ${yy}</b>${first ? '<button class="dy-btn sm" data-act="next" aria-label="Следующий месяц">›</button><button class="dy-btn sm" data-act="cur">Сегодня</button>' : ''}</div><div class="dy-grid">${M.DOW.map(x => `<div class="dy-h">${x}</div>`).join('')}${'<div></div>'.repeat(g.lead)}`;
           for (let d = 1; d <= g.days; d++) {
             const k = g.prefix + String(d).padStart(2, '0'), c = cnt[k] || {}, nums = vis.filter(x => c[x.id]);
@@ -3090,6 +3133,13 @@ window.LifeDiaryCss += `
       if (armed) { const en = ev.target.closest('.dy-e'); if (!en || en.dataset.id !== armed) { disarm(); render(); } }
       const t = ev.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
       if (a === 'show') { ev.stopPropagation(); const pgs = M.pages(D.entries.filter(e => e.diary_id === id), chars0); bk = { dy: id, sp: Math.floor(M.pageOfDay(pgs, t.dataset.day) / 2) }; render(); const b = root.querySelector('.dy-book'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
+      if (a === 'tgf') { const k = ui.tags.indexOf(t.dataset.t); if (k >= 0) ui.tags.splice(k, 1); else ui.tags.push(t.dataset.t); saveUi(); render(); return; }
+      if (a === 'tgclear') { ui.tags = []; saveUi(); render(); return; }
+      if (a === 'tgmgr') { tagMgr = !tagMgr; render(); return; }
+      if (a === 'tgadd') { const n = global.prompt('Новый тег:'); if (n !== null) { const r = S.addTag(n); if (!r.ok) say(r.msg); else render(); } return; }
+      if (a === 'tgren') { const old = t.dataset.t, n = global.prompt('Новое название тега «' + old + '»:', old); if (n !== null) { const r = S.renameTag(old, n); if (!r.ok) say(r.msg); else { const k = ui.tags.indexOf(old); if (k >= 0 && !r.same) { ui.tags[k] = n.trim().replace(/\s+/g, ' '); saveUi(); } render(); } } return; }
+      if (a === 'tgdel') { const nm = t.dataset.t, cnt = D.entries.filter(e => e.tag === nm).length; if (global.confirm('Удалить тег «' + nm + '»?' + (cnt ? ' У записей (' + cnt + ') он будет снят.' : ''))) { S.deleteTag(nm); render(); } return; }
+      if (a === 'tgcyc') { ev.stopPropagation(); const r0 = S.cycleTag(id); if (!r0.ok) { say(r0.msg); return; } render(); return; }
       if (a === 'tab') { bk = { dy: id, sp: null }; editing = null; hideAll(); render(); return; }
       if (a === 'flip') { const pgs = M.pages(D.entries.filter(e => e.diary_id === bk.dy), chars0), nsp = Math.max(1, Math.ceil(pgs.length / 2)), cur = bk.sp == null ? nsp - 1 : bk.sp; bk.sp = Math.max(0, Math.min(nsp - 1, cur + (+t.dataset.d))); editing = null; hideAll(); render(); return; }
       if (a === 'qgo-search') { search(); return; }
