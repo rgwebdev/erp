@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D184_M47_S42";</script>
+<script>window.LIFE_BUILD = "D185_M47_S43";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2615,7 +2615,7 @@ window.LifeDiaryCss = `
 .dy-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .dy-tg{border:1px solid var(--ui-line);border-radius:12px;padding:2px 10px;background:var(--ui-card);color:var(--ui-mut);font-size:13px;cursor:pointer}.dy-tg.on{background:#29b6ff;border-color:#29b6ff;color:#fff;font-weight:600;box-shadow:0 0 9px rgba(41,182,255,.75)}
 .dy-tgx{border:0;background:none;color:var(--ui-mut);cursor:pointer;padding:0 2px;font-size:12px;margin-left:-4px}.dy-tgx:hover{color:#c33}
-.dy-tgb{border:1px dashed var(--ui-line);border-radius:10px;background:none;color:var(--ui-mut);font-size:11px;padding:0 7px;margin-left:6px;cursor:pointer}.dy-tgb.on{border-style:solid;border-color:#29b6ff;color:#0b6aa8;background:#e6f6ff}
+.dy-tgb{border:1px dashed var(--ui-line);border-radius:10px;background:none;color:var(--ui-mut);font-size:11px;padding:0 7px;margin-left:6px;cursor:pointer}.dy-tgp{display:inline-flex;flex-wrap:wrap;gap:2px;align-items:center}.dy-tgb.on{border-style:solid;border-color:#29b6ff;color:#0b6aa8;background:#e6f6ff}
 .dy-mut{font-size:12px;opacity:.7}
 .dy-nav{display:flex;gap:10px;align-items:center;margin:6px 0;min-height:30px}
 .dy-cals{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}.dy-cm{flex:1 1 0;min-width:300px;max-width:448px}.dy-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -2696,7 +2696,7 @@ window.LifeDiaryCss += `
     const diary = id => D.diaries.find(d => d.id === id) || null;
     S.diary = diary;
 
-    function apply(d) { D.diaries = (d.diaries || []).filter(r => !r.deleted_at); D.entries = (d.entries || []).filter(r => !r.deleted_at); if (D.entries.some(r => 'is_protected' in r)) S.hasProt = true; if (D.entries.some(r => 'tag' in r)) S.hasTag = true; D.tags = Array.isArray(d.tags) ? d.tags.slice() : []; }
+    function apply(d) { D.diaries = (d.diaries || []).filter(r => !r.deleted_at); D.entries = (d.entries || []).filter(r => !r.deleted_at); if (D.entries.some(r => 'is_protected' in r)) S.hasProt = true; if (D.entries.some(r => 'tags' in r)) S.hasTag = true; D.tags = Array.isArray(d.tags) ? d.tags.slice() : []; }
     S.load = async function () {
       if (S.state !== 'ready') S.state = 'loading'; changed();
       try { await core.flush(); } catch (e) { /* очередь повторит */ }
@@ -2734,7 +2734,7 @@ window.LifeDiaryCss += `
       };
       return T;
     }
-    const entryRow = (e, over) => Object.assign({ id: e.id, diary_id: e.diary_id, day: e.day, ts: e.ts, created_at: e.created_at, edited_at: e.edited_at || null, body: e.body, is_encrypted: false, deleted_at: null }, (S.hasProt ? { is_protected: !!e.is_protected } : {}), (S.hasTag ? { tag: e.tag || null } : {}), over || {});
+    const entryRow = (e, over) => Object.assign({ id: e.id, diary_id: e.diary_id, day: e.day, ts: e.ts, created_at: e.created_at, edited_at: e.edited_at || null, body: e.body, is_encrypted: false, deleted_at: null }, (S.hasProt ? { is_protected: !!e.is_protected } : {}), (S.hasTag ? { tags: Array.isArray(e.tags) ? e.tags : [] } : {}), over || {});
     const diaryRow = (d, over) => Object.assign({ id: d.id, name: d.name, color: d.color, created_at: d.created_at, deleted_at: null }, over || {});
 
     S.addDiary = function (name, color) {
@@ -2761,7 +2761,7 @@ window.LifeDiaryCss += `
       if (!body) return { ok: false, msg: 'Введите текст записи' };
       if (!M.isDay(day)) return { ok: false, msg: 'Неверная дата' };
       const now = Date.now(), ts = day === S.today() ? now : M.zonedTs(day, M.hms(now, TZ), TZ);
-      const e = { id: 'e' + now, diary_id: dr.id, day, ts: iso(ts), created_at: iso(now), edited_at: null, body, is_encrypted: false, deleted_at: null }; if (S.hasProt) e.is_protected = false; if (S.hasTag) e.tag = null;
+      const e = { id: 'e' + now, diary_id: dr.id, day, ts: iso(ts), created_at: iso(now), edited_at: null, body, is_encrypted: false, deleted_at: null }; if (S.hasProt) e.is_protected = false; if (S.hasTag) e.tags = [];
       const T = tx(); T.put('diary_entries', e); T.log('create', 'entry', e.id, 'Запись в дневнике «' + dr.name + '», ' + day + ', символов ' + body.length); T.commit(); return { ok: true, id: e.id };
     };
     S.editEntry = function (id, text) {
@@ -2794,21 +2794,21 @@ window.LifeDiaryCss += `
     S.renameTag = function (old, name) {
       name = String(name || '').trim().replace(/\s+/g, ' '); if (!name) return { ok: false, msg: 'Введите название тега' }; if (name.length > 30) return { ok: false, msg: 'Тег длиннее 30 знаков' };
       if (name === old) return { ok: true, same: true }; if (D.tags.some(t => t !== old && t.toLowerCase() === name.toLowerCase())) return { ok: false, msg: 'Такой тег уже есть' };
-      D.tags = D.tags.map(t => (t === old ? name : t)); const T = tx(); D.entries.filter(e => e.tag === old).forEach(e => T.put('diary_entries', entryRow(e, { tag: name })));
+      D.tags = D.tags.map(t => (t === old ? name : t)); const T = tx(); D.entries.filter(e => (e.tags || []).includes(old)).forEach(e => T.put('diary_entries', entryRow(e, { tags: e.tags.map(t => (t === old ? name : t)) })));
       T.log('change', 'tag', 'diary-tags', 'Тег «' + old + '» → «' + name + '»'); saveTags(); T.commit(); return { ok: true };
     };
     /* удалить тег: убирается из облака и снимается у записей */
     S.deleteTag = function (name) {
-      const n = D.entries.filter(e => e.tag === name); D.tags = D.tags.filter(t => t !== name); const T = tx(); n.forEach(e => T.put('diary_entries', entryRow(e, { tag: null })));
+      const n = D.entries.filter(e => (e.tags || []).includes(name)); D.tags = D.tags.filter(t => t !== name); const T = tx(); n.forEach(e => T.put('diary_entries', entryRow(e, { tags: e.tags.filter(t => t !== name) })));
       T.log('delete', 'tag', 'diary-tags', 'Тег «' + name + '» удалён, снят у записей: ' + n.length); saveTags(); T.commit(); return { ok: true, n: n.length };
     };
-    /* кнопка записи: «+ Тег» → первый по алфавиту → следующий … → после последнего снова без тега */
-    S.cycleTag = function (id) {
+    /* тег у записи: у записи может быть несколько тегов; повторный вызов с тем же тегом его снимает */
+    S.toggleTag = function (id, name) {
       const e = D.entries.find(x => x.id === id); if (!e) return { ok: false, msg: 'Запись не найдена' };
-      if (!S.hasTag) return { ok: false, msg: 'Теги записей заработают после SQL 0035 (миграция «Дневник: теги»).' };
-      const list = tagsSorted(); if (!list.length) return { ok: false, msg: 'Сначала создайте теги в облаке над календарём («+ Тег»).' };
-      const i = e.tag ? list.indexOf(e.tag) : -1, next = i + 1 < list.length ? list[i + 1] : null, dr = diary(e.diary_id), T = tx();
-      T.put('diary_entries', entryRow(e, { tag: next })); T.log('change', 'entry', id, 'Запись в дневнике «' + (dr ? dr.name : '?') + '», ' + e.day + ': тег ' + (next ? '«' + next + '»' : 'снят')); T.commit(); return { ok: true, tag: next };
+      if (!S.hasTag) return { ok: false, msg: 'Теги записей заработают после SQL 0036 (миграция «Дневник: несколько тегов»).' };
+      if (!D.tags.includes(name)) return { ok: false, msg: 'Такого тега нет в облаке.' };
+      const cur = Array.isArray(e.tags) ? e.tags : [], on = cur.includes(name), next = on ? cur.filter(t => t !== name) : cur.concat(name).sort((x, y) => x.localeCompare(y, 'ru')), dr = diary(e.diary_id), T = tx();
+      T.put('diary_entries', entryRow(e, { tags: next })); T.log('change', 'entry', id, 'Запись в дневнике «' + (dr ? dr.name : '?') + '», ' + e.day + ': тег «' + name + '» ' + (on ? 'снят' : 'добавлен')); T.commit(); return { ok: true, on: !on };
     };
     S.deleteEntry = function (id) {
       const e = D.entries.find(x => x.id === id); if (!e) return { ok: false };
@@ -2966,7 +2966,8 @@ window.LifeDiaryCss += `
     const ui = (() => { const u = core.store.get(UI_KEY, null) || {}; return { on: Array.isArray(u.on) ? u.on : null, tags: Array.isArray(u.tags) ? u.tags : [] }; })();
     const saveUi = () => core.store.set(UI_KEY, { on: ui.on, tags: ui.tags });
     let tagMgr = false;
-    const tagOk = e => !ui.tags.length || ui.tags.indexOf(e.tag) >= 0;   /* фильтр по тегам: запись с любым из отмеченных тегов */
+    const tagOk = e => !ui.tags.length || (e.tags || []).some(t => ui.tags.indexOf(t) >= 0);
+    let tagPick = null;   /* id записи, у которой открыт выбор тегов */   /* фильтр по тегам: запись с любым из отмеченных тегов */
     const t0 = S.today(), p0 = M.dayParts(t0);
     let y = p0.y, mo = p0.m, bk = { dy: null, sp: null }, chars0 = 0, q = { text: '', term: '', t0: 0, ids: new Set(), res: null, tm: null, deb: null }, reveal = {}, revT = {}, armed = null, buf = '', armT = null, bmsg = '', form = null, editing = null, delAsk = null, open = {}, mk = null, alive = true, imp = { text: '', busy: false, confirm: false };
     const visible = id => ui.on === null ? true : ui.on.indexOf(id) >= 0;
@@ -3040,7 +3041,8 @@ window.LifeDiaryCss += `
       const e = x.e, c = diaryColor(dr), ed = editing && editing.id === e.id, id = esc(dr && dr.id), hid = hidden(e);
       if (ed) { if (!x.first) return ''; return `<div class="dy-e"><span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span><textarea class="dy-ta" data-f="edit" data-dd="${id}" style="color:${c}">${esc(editing.tx)}</textarea>${editing.err ? `<div class="dy-warn">${esc(editing.err)}</div>` : ''}<div class="dy-row"><button class="dy-btn primary" data-act="edit-save">Сохранить</button><button class="dy-btn" data-act="edit-cancel">Отмена</button></div></div>`; }
       const btns = x.last && open[e.id] && !hid ? `<div class="dy-row"><button class="dy-btn sm" data-act="edit" data-id="${esc(e.id)}">Исправить</button><button class="dy-btn sm" data-act="del" data-id="${esc(e.id)}">${delAsk === e.id ? 'Точно удалить?' : 'Удалить'}</button>${e.is_protected ? `<button class="dy-btn sm" data-act="unprot" data-id="${esc(e.id)}">Снять защиту</button>` : ''}</div>` : '';
-      const tgb = x.first && !hid ? `<button class="dy-tgb ${e.tag ? 'on' : ''}" data-act="tgcyc" data-id="${esc(e.id)}" title="Клик: следующий тег по алфавиту">${e.tag ? esc(e.tag) : '+ Тег'}</button>` : '';
+      const etags = Array.isArray(e.tags) ? e.tags : [], free = S.tagList().filter(t => etags.indexOf(t) < 0);
+      const tgb = x.first && !hid ? etags.map(t => `<button class="dy-tgb on" data-act="tgrm" data-id="${esc(e.id)}" data-t="${esc(t)}" title="Клик: снять тег">${esc(t)}</button>`).join('') + (tagPick === e.id ? `<span class="dy-tgp">${free.length ? free.map(t => `<button class="dy-tgb" data-act="tgadd1" data-id="${esc(e.id)}" data-t="${esc(t)}">${esc(t)}</button>`).join('') : '<span class="dy-mut">нет свободных тегов</span>'}<button class="dy-tgb" data-act="tgpick" data-id="${esc(e.id)}" title="Закрыть">×</button></span>` : `<button class="dy-tgb" data-act="tgpick" data-id="${esc(e.id)}" title="Добавить тег из облака">+ Тег</button>`) : '';
       const lock = x.first ? `<button class="dy-lk ${e.is_protected ? 'on' : ''}" data-act="lock" data-id="${esc(e.id)}" title="${e.is_protected ? (hid ? 'Защищена: клик и ввод кода' : 'Защищена: скрыть снова') : 'Защитить запись'}" aria-label="Защита записи">${e.is_protected ? LK : UL}</button>` : '';
       const text = hid ? x.text.replace(/\S/g, 'о') : x.text;
       return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${tgb}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${btns}</div>`;
@@ -3138,8 +3140,9 @@ window.LifeDiaryCss += `
       if (a === 'tgmgr') { tagMgr = !tagMgr; render(); return; }
       if (a === 'tgadd') { const n = global.prompt('Новый тег:'); if (n !== null) { const r = S.addTag(n); if (!r.ok) say(r.msg); else render(); } return; }
       if (a === 'tgren') { const old = t.dataset.t, n = global.prompt('Новое название тега «' + old + '»:', old); if (n !== null) { const r = S.renameTag(old, n); if (!r.ok) say(r.msg); else { const k = ui.tags.indexOf(old); if (k >= 0 && !r.same) { ui.tags[k] = n.trim().replace(/\s+/g, ' '); saveUi(); } render(); } } return; }
-      if (a === 'tgdel') { const nm = t.dataset.t, cnt = D.entries.filter(e => e.tag === nm).length; if (global.confirm('Удалить тег «' + nm + '»?' + (cnt ? ' У записей (' + cnt + ') он будет снят.' : ''))) { S.deleteTag(nm); render(); } return; }
-      if (a === 'tgcyc') { ev.stopPropagation(); const r0 = S.cycleTag(id); if (!r0.ok) { say(r0.msg); return; } render(); return; }
+      if (a === 'tgdel') { const nm = t.dataset.t, cnt = D.entries.filter(e => (e.tags || []).includes(nm)).length; if (global.confirm('Удалить тег «' + nm + '»?' + (cnt ? ' У записей (' + cnt + ') он будет снят.' : ''))) { S.deleteTag(nm); render(); } return; }
+      if (a === 'tgpick') { ev.stopPropagation(); if (tagPick === id) tagPick = null; else if (!S.hasTag) { say('Теги записей заработают после SQL 0036 (миграция «Дневник: несколько тегов»).'); return; } else if (!D.tags.length) { say('Сначала создайте теги в облаке над календарём («+ Тег»).'); return; } else tagPick = id; render(); return; }
+      if (a === 'tgadd1' || a === 'tgrm') { ev.stopPropagation(); const r0 = S.toggleTag(id, t.dataset.t); if (!r0.ok) { say(r0.msg); return; } render(); return; }
       if (a === 'tab') { bk = { dy: id, sp: null }; editing = null; hideAll(); render(); return; }
       if (a === 'flip') { const pgs = M.pages(D.entries.filter(e => e.diary_id === bk.dy), chars0), nsp = Math.max(1, Math.ceil(pgs.length / 2)), cur = bk.sp == null ? nsp - 1 : bk.sp; bk.sp = Math.max(0, Math.min(nsp - 1, cur + (+t.dataset.d))); editing = null; hideAll(); render(); return; }
       if (a === 'qgo-search') { search(); return; }
