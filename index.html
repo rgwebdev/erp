@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D186_M48_S43";</script>
+<script>window.LIFE_BUILD = "D187_M48_S43";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -10488,6 +10488,7 @@ window.LifeOverviewCss = `
 .ov-cell.srch{z-index:5}.ov-cell.srch .ov-head{flex:1 1 auto;align-content:center}
 .ov-cell .ov-tile{display:flex;flex-direction:column;justify-content:center}
 .ov-cell>.ov-crw{overflow:hidden}.ov-rg{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--ui-line);padding-top:8px}.ov-rgr{display:flex;gap:4px;align-items:center}.ov-rgr input{min-width:0}.ov-rgr input[data-rg=name]{flex:1 1 90px}.ov-rgr input[type=number]{flex:0 0 62px;width:62px}
+.ov-cri{position:relative}.ov-cri>span{padding-right:22px}.ov-crx{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:rgba(255,255,255,.55);border-radius:50%;width:20px;height:20px;line-height:20px;padding:0;font-size:11px;color:#1f2a24;cursor:pointer;opacity:0;transition:opacity .15s}.ov-cri:hover .ov-crx{opacity:1}.ov-crx:hover{background:#fff;color:#c0392b}
 .ov-fl{color:#7fb2e0;font-weight:400}.ov-crp{font-style:normal;font-weight:300;opacity:.6;margin-left:9px;font-size:.9em}
 .ov-crw{position:relative}.ov-crw .d-snow{position:absolute;top:0;left:0;width:100%;pointer-events:none;z-index:1}.ov-crw .d-snow .s1{fill:#f6f9fc}.ov-crw .d-snow .s2{fill:#9db8d2}.ov-crw.snowy .ov-ch{padding-top:8px;position:relative;z-index:2}
 .ov-etop:empty{display:none}.ov-etop{display:flex;justify-content:flex-end}
@@ -10915,8 +10916,28 @@ window.LifeSettingsCss = `
         <div class="se-sub">Строка поиска</div><div class="se-row"><label>Показывать строку поиска и «Быструю запись»<small>всегда вверху страницы</small></label><div class="v"><input type="checkbox" data-show="overview.hidden" data-id="search" ${V('overview.hidden').includes('search') ? '' : 'checked'}></div></div>
         <div class="se-sub">Сферы жизни</div>${selRow('overview.spheresSort')}${rangeRow('overview.spheresOpen')}${rangeRow('overview.itemLimit')}${boolRow('overview.freeOnly')}
         <div class="se-sub">Карусель дел</div>${rangeRow('overview.crRows')}${selRow('overview.crSec')}${selRow('overview.crKind')}
+        <div class="se-sub">Исключённые из каруселей</div>${exclHtml()}
         <div class="se-sub">Треки</div>${row('overview.tracksDays', chips('overview.tracksDays', C('overview.tracksDays').opts))}${row('overview.tracksKind', chips('overview.tracksKind', C('overview.tracksKind').opts))}${selRow('overview.tracksSort')}
         ${resetBtn('overview.', 'Сбросить «Обзор»')}</section>`;
+    }
+    /* исключённые из каруселей «Обзора» (кнопка ✕ в карусели); данные — app_settings modules.overview.excluded + копия на устройстве */
+    const EXK = 'lifeerp-overview-excl', EXID = 'modules.overview.excluded', EXN = { cr: 'Можно сделать', sl: 'Спящие дела', by: 'Можно купить' }; let exData = null, exCreated = null, exBusy = false;
+    function exLoad() {
+      if (exBusy) return; exBusy = true;
+      const loc = core.store.get(EXK, null); if (loc && typeof loc === 'object') exData = loc;
+      core.select('app_settings', { filters: ['id=eq.' + EXID, 'deleted_at=is.null'] }).then(r => { if (r[0] && r[0].value) { exCreated = r[0].created_at; exData = r[0].value; } if (!exData) exData = {}; exBusy = false; if (alive && sec === 'overview') render(); }).catch(() => { if (!exData) exData = {}; exBusy = false; if (alive && sec === 'overview') render(); });
+    }
+    function exHtml() {
+      if (exData === null) { exLoad(); return '<div class="ui-mut">Загрузка…</div>'; }
+      const rows = []; ['cr', 'sl', 'by'].forEach(k => (Array.isArray(exData[k]) ? exData[k] : []).forEach(x => rows.push(`<div class="se-row"><label>${esc(x.title || x.id)}<small>${EXN[k]}</small></label><button type="button" class="ui-btn sm" data-exres="${k}:${esc(x.id)}">Вернуть в карусель</button></div>`)));
+      return rows.length ? rows.join('') : '<div class="ui-mut">Пусто. Кнопка ✕ на карточке карусели убирает дело сюда.</div>';
+    }
+    const exclHtml = exHtml;
+    function exRestore(key) {
+      const [k, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]; if (!exData || !Array.isArray(exData[k])) return;
+      exData[k] = exData[k].filter(x => x.id !== id); core.store.set(EXK, exData);
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: EXID, scope: 'modules', key: 'overview.excluded', value: exData, created_at: exCreated || new Date().toISOString(), deleted_at: null }] }], owner: core.me() }); exCreated = exCreated || new Date().toISOString(); } catch (e) { /* очередь повторит */ }
+      render();
     }
     function secWidgets() {
       return `<section class="ui-card se-sec"><h2>Виджеты быстрого просмотра</h2><div class="ui-mut">Маленькие карточки сверху «Обзора». Включайте нужные и расставляйте по порядку; когда включено больше пяти, они ложатся в два ряда. Новые виджеты и настройки каждого будут добавляться сюда.</div>
@@ -11036,6 +11057,7 @@ window.LifeSettingsCss = `
       const t = e.target.closest('button,label'); if (!t) return; msg = ''; ok = '';
       const d = t.dataset;
       if (d.reload !== undefined) { S.load(); return; }
+      if (d.exres) { exRestore(d.exres); return; }
       if (d.wlang) { wl.lang = d.wlang; wl.msg = ''; render(); return; }
       if (d.wmode) { wallPatch(wl.lang, { mode: d.wmode }); return; }
       if (d.wadd !== undefined) { const f = body.querySelector('[data-wfile]'); if (f) f.click(); return; }
@@ -11442,9 +11464,9 @@ window.LifePageStyleCss = `
     const CR = mkCar('cr'), SL = mkCar('sl'), BY = mkCar('by'), CARS = [CR, SL, BY]; CR.timer = 0; CR.sec = 0;
     const fontOf = c => Math.max(9, Math.min(30, +cfg(c === CR ? 'crFont' : c === SL ? 'slFont' : 'buyFont') || 14)), rhOf = c => Math.round(fontOf(c) * 2.4), rowOf = c => rhOf(c) + 4;
     function crSync(c) {
-      if (!SP.raw) return; const kind = c === CR ? cfg('crKind') : c === BY ? BYI + '|' + JSON.stringify(BUYR.list) + '|' + (SP.tg ? 1 : 0) : '';
+      if (!SP.raw) return; const kc = c === CR ? cfg('crKind') : '', kind = kc + '#' + EXCL[c.key].map(x => x.id).join(',') + (c === BY ? '#' + BYI + '|' + JSON.stringify(BUYR.list) + '|' + (SP.tg ? 1 : 0) : '');
       if (c.raw === SP.raw && c.kind === kind) return; c.raw = SP.raw; c.kind = kind;
-      const list = c === CR ? O.carousel(spModel(), kind, SM, Date.now()) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null) : O.sleeping(SM, spModel(), Date.now()), map = {}; list.forEach(x => { map[x.id] = x; });
+      const list = (c === CR ? O.carousel(spModel(), kc, SM, Date.now()) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null) : O.sleeping(SM, spModel(), Date.now())).filter(x => !isExcl(c, x.id)), map = {}; list.forEach(x => { map[x.id] = x; });
       const keep = c.ids.filter(id => map[id]), have = new Set(keep);
       list.forEach(x => { if (!have.has(x.id)) keep.splice(Math.floor(Math.random() * (keep.length + 1)), 0, x.id); });   /* новые дела — в случайное место: при загрузке получается случайный порядок */
       c.ids = keep; c.map = map; if (c.pos >= keep.length) c.pos = 0;
@@ -11452,7 +11474,7 @@ window.LifePageStyleCss = `
     const crRows = () => Math.max(3, Math.min(8, +cfg('crRows') || 5));
     function crRowHtml(c, id) {
       const x = c.map[id]; if (!x) return '';
-      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${c === BY ? esc(O.spc(x.cost)) + ' ₸ · 2 клика — открыть в «Вещицах»' : esc(x.sphere) + ' · 2 клика — запустить таймер, 1 клик — открыть дело'}"><span>${esc(x.title)}${x.parent ? `<em class="ov-crp">${esc(x.parent)}</em>` : ''}</span></div>`;
+      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${c === BY ? esc(O.spc(x.cost)) + ' ₸ · 2 клика — открыть в «Вещицах»' : esc(x.sphere) + ' · 2 клика — запустить таймер, 1 клик — открыть дело'}"><button type="button" class="ov-crx" data-act="crx" data-car="${c.key}" data-id="${esc(id)}" title="Убрать из карусели (вернуть можно в «Настройки → Обзор»)">✕</button><span>${esc(x.title)}${x.parent ? `<em class="ov-crp">${esc(x.parent)}</em>` : ''}</span></div>`;
     }
     function crWindow(c) { const n = c.ids.length, r = crRows(), cnt = n <= r ? n : r + 1; let h = ''; for (let i = 0; i < cnt; i++) h += crRowHtml(c, c.ids[(c.pos + i) % n]); return h; }
     function carouselCard(c, title, empty, extra) {
@@ -11486,6 +11508,14 @@ window.LifePageStyleCss = `
       crClk = { id, t: setTimeout(() => { crClk = null; core.store.set('lifeerp-focus', { id, ts: Date.now() }); go('spheres'); }, 280) };
     }
     el.addEventListener('mouseover', e => { const w = e.target.closest && e.target.closest('.ov-crw'); CARS.forEach(c => { c.paused = !!w && w.dataset.car === c.key; }); });
+    /* колесо мыши над каруселью крутит список (по одной карточке за щелчок) */
+    let wheelAt = 0;
+    el.addEventListener('wheel', e => {
+      if (LAY.edit) return; const w = e.target.closest && e.target.closest('.ov-crw'); if (!w) return; const c = CARS.find(x => x.key === w.dataset.car); if (!c || c.ids.length <= crRows()) return;
+      e.preventDefault(); const t = Date.now(); if (t - wheelAt < 70 || !e.deltaY) return; wheelAt = t;
+      const n = c.ids.length; c.pos = ((c.pos + (e.deltaY > 0 ? 1 : -1)) % n + n) % n; c.busy = false;
+      const node = w.querySelector('.ov-crs'); if (node) { node.style.transition = 'none'; node.style.transform = 'none'; node.innerHTML = crWindow(c); }
+    }, { passive: false });
     el.addEventListener('mouseleave', () => { CARS.forEach(c => { c.paused = false; }); });
     function tracksCard(today) {
       let h = `<section class="ui-card"><div class="ov-ch"><h2>Треки</h2><small>${K.state === 'ready' ? 'слоты: занято ' + K.D.tracks.filter(t => t.status === 'new' && t.kind === 'habit').length + ' из ' + K.cfg.cap : ''}</small><span class="sp"></span>
@@ -11577,6 +11607,14 @@ window.LifePageStyleCss = `
     const LM = global.LifeOverviewLayoutModel, SETM = global.LifeSettingsModel, LKEY = 'lifeerp-overview-layouts', LID = 'modules.overview.layouts';
     const TILE_IDS = SETM.OV_TILES.map(x => x[0]), TILE_NAMES = {}; SETM.OV_TILES.forEach(x => { TILE_NAMES[x[0]] = x[1]; });
     /* ценовые интервалы карусели «Можно купить»: [{name, from, to}], хранятся в app_settings одной строкой + копия на устройстве */
+    /* исключённые из каруселей дела/вещицы: {cr|sl|by: [{id, title}]}; возвращаются в «Настройки → Обзор» */
+    const EXCL = { cr: [], sl: [], by: [] }, EKEY = 'lifeerp-overview-excl', EID = 'modules.overview.excluded'; let exclCreated = null;
+    { const c = core.store.get(EKEY, null); if (c && typeof c === 'object') ['cr', 'sl', 'by'].forEach(k => { if (Array.isArray(c[k])) EXCL[k] = c[k]; }); }
+    const isExcl = (c, id) => EXCL[c.key].some(x => x.id === id);
+    function exclSave() {
+      core.store.set(EKEY, EXCL);
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: EID, scope: 'modules', key: 'overview.excluded', value: EXCL, created_at: exclCreated || new Date().toISOString(), deleted_at: null }] }], owner: core.me() }); exclCreated = exclCreated || new Date().toISOString(); } catch (e) { /* очередь повторит */ }
+    }
     const BUYR = { list: [], created: null }, BKEY = 'lifeerp-overview-buyranges', BID = 'modules.overview.buyRanges';
     { const c = core.store.get(BKEY, null); if (c && Array.isArray(c.list)) BUYR.list = c.list; }
     let BYI = Math.max(0, +ui.buyRange || 0); if (BYI > BUYR.list.length) BYI = 0;
@@ -11593,6 +11631,7 @@ window.LifePageStyleCss = `
     async function buyLoad() {
       try {
         const r = await core.select('app_settings', { filters: ['id=eq.' + BID, 'deleted_at=is.null'] }); if (r[0] && r[0].value && Array.isArray(r[0].value.list)) { BUYR.created = r[0].created_at; BUYR.list = r[0].value.list; core.store.set(BKEY, { list: BUYR.list }); if (BYI > BUYR.list.length) BYI = 0; }
+        const ex = await core.select('app_settings', { filters: ['id=eq.' + EID, 'deleted_at=is.null'] }); if (ex[0] && ex[0].value && typeof ex[0].value === 'object') { exclCreated = ex[0].created_at; ['cr', 'sl', 'by'].forEach(k => { EXCL[k] = Array.isArray(ex[0].value[k]) ? ex[0].value[k] : []; }); core.store.set(EKEY, EXCL); }
         const g = await core.select('thing_groups', { filters: ['deleted_at=is.null'] }); SP.tg = {}; g.forEach(x => { SP.tg[x.id] = x.name; });
       } catch (e) { /* нет связи — остаётся копия интервалов на устройстве, подписей групп не будет */ }
       sched();
@@ -11678,6 +11717,7 @@ window.LifePageStyleCss = `
     });
     function onClick(e) {
       const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
+      if (a === 'crx') { const c = t.dataset.car === 'sl' ? SL : t.dataset.car === 'by' ? BY : CR, x = c.map[t.dataset.id]; if (x && !isExcl(c, x.id)) { EXCL[c.key].push({ id: x.id, title: x.title }); exclSave(); c.ids = c.ids.filter(i => i !== x.id); c.raw = null; render(); } return; }
       if (a === 'byr') { BYI = (BYI + 1) % (BUYR.list.length + 1); ui.buyRange = BYI; saveUi(); BY.pos = 0; render(); return; }
       if (a === 'cr') return crClick(t.dataset.car === 'sl' ? SL : t.dataset.car === 'by' ? BY : CR, t.dataset.id);
       if (a === 'go') return go(t.dataset.tab);
