@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D185_M47_S43";</script>
+<script>window.LIFE_BUILD = "D186_M48_S43";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -9411,6 +9411,14 @@ window.LifeStateCss = `
         T.put('time_entries', timeRow({ id: r.id, kind: 'session', sec, start: st, end: now, at: st, comment: r.note || '', target: t }));
         T.log('create', 'time_entry', r.id, `Таймер остановлен: ${c ? c.name : ''}${t ? ' · ' + tname(t) : ''}; ${M.fmt(sec * 1000)}${r.note ? '; «' + r.note + '»' : ''}`);
       } else T.log('change', 'run', r.id, `Таймер остановлен без записи (меньше секунды): ${c ? c.name : ''}`);
+      /* Временный таймер «на деле из Сфер»: после остановки карточка исчезает сразу, а время остаётся на деле в «Сферах» (блок «Из Сфер и дел» журнала дня) */
+      if (c && c.archived_from === M.TEMP) {
+        const mine = D.entries.filter(e => e.meta && e.meta.card === c.id);
+        mine.forEach(e => { const m = Object.assign({}, e.meta); delete m.card; delete m.target; T.put('time_entries', Object.assign({}, e, { meta: m })); });
+        mine.forEach(e0 => { const i = D.entries.findIndex(x => x.id === e0.id); if (i >= 0) { D.sph.push(D.entries[i]); D.entries.splice(i, 1); } });
+        D.targets.filter(x => x.card_id === c.id && !x.deleted_at).forEach(x => T.del('timer_targets', x)); T.del('timer_cards', c);
+        T.log('change', 'card', c.id, 'Временный таймер из Сфер завершён и убран: ' + c.name);
+      }
       T.commit(); return true;
     };
     S.discard = function (runId) {
@@ -11462,7 +11470,7 @@ window.LifePageStyleCss = `
     function crTimer() { const sec = parseFloat(cfg('crSec')) || 1; if (CR.timer && CR.sec === sec) return; clearInterval(CR.timer); CR.sec = sec; CR.timer = setInterval(crTick, sec * 1000); }
     function crStart(c, id) {
       const x = c.map[id]; if (!x) return; let r;
-      try { r = T.state === 'ready' || T.D ? T.startItem(id, x.title, x.type, true) : { ok: false, msg: 'Таймеры ещё загружаются.' }; } catch (e) { r = { ok: false, msg: 'Не удалось запустить таймер: ' + (e && e.message) }; }
+      try { r = T.state === 'ready' || T.D ? T.startItem(id, x.title, x.type, false) : { ok: false, msg: 'Таймеры ещё загружаются.' }; } catch (e) { r = { ok: false, msg: 'Не удалось запустить таймер: ' + (e && e.message) }; }
       c.msg = r.ok ? 'Таймер запущен: ' + (r.name || x.title) + (r.created ? ' (карточка создана)' : '') : (r.msg || 'Не удалось запустить таймер.'); c.msgUntil = Date.now() + 5000;
       const m = body.querySelector('.ov-crw[data-car="' + c.key + '"] .ov-crm'); if (m) m.textContent = c.msg; setTimeout(() => { const m2 = body.querySelector('.ov-crw[data-car="' + c.key + '"] .ov-crm'); if (m2 && Date.now() >= c.msgUntil) m2.textContent = ''; }, 5100);
     }

@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D182_M46_S41";</script>
+<script>window.LIFE_BUILD = "D186_M48_S43";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -1095,6 +1095,14 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
         T.put('time_entries', timeRow({ id: r.id, kind: 'session', sec, start: st, end: now, at: st, comment: r.note || '', target: t }));
         T.log('create', 'time_entry', r.id, `Таймер остановлен: ${c ? c.name : ''}${t ? ' · ' + tname(t) : ''}; ${M.fmt(sec * 1000)}${r.note ? '; «' + r.note + '»' : ''}`);
       } else T.log('change', 'run', r.id, `Таймер остановлен без записи (меньше секунды): ${c ? c.name : ''}`);
+      /* Временный таймер «на деле из Сфер»: после остановки карточка исчезает сразу, а время остаётся на деле в «Сферах» (блок «Из Сфер и дел» журнала дня) */
+      if (c && c.archived_from === M.TEMP) {
+        const mine = D.entries.filter(e => e.meta && e.meta.card === c.id);
+        mine.forEach(e => { const m = Object.assign({}, e.meta); delete m.card; delete m.target; T.put('time_entries', Object.assign({}, e, { meta: m })); });
+        mine.forEach(e0 => { const i = D.entries.findIndex(x => x.id === e0.id); if (i >= 0) { D.sph.push(D.entries[i]); D.entries.splice(i, 1); } });
+        D.targets.filter(x => x.card_id === c.id && !x.deleted_at).forEach(x => T.del('timer_targets', x)); T.del('timer_cards', c);
+        T.log('change', 'card', c.id, 'Временный таймер из Сфер завершён и убран: ' + c.name);
+      }
       T.commit(); return true;
     };
     S.discard = function (runId) {
@@ -2324,19 +2332,22 @@ window.LifeShopCss = `
       T.put('shop_items', Object.assign({}, it, { status: 'bought', checked: false, hot: false, due_on: null }));
       if (t && !t.have) { const prev = thRow(t); t.have = true; T.ext('things', thRow(t), prev); }
       T.log('change', 'item', id, 'Покупки4: куплено «' + it.name + '»' + (receipt ? ', ' + M.money(M.round2(price * q)) : ', без цены (чек не создан)') + (t ? '; в «Вещицах» статус «есть»' : '')); T.commit();
-      if (t) goldSyncTasks(t);
+      if (t) goldSyncTasks(t, receipt ? M.round2(price * q) : 0);
       return { tx: T, name: it.name, text: it.name + (+it.qty > 1 ? ' × ' + M.fmtNum(+it.qty) : ''), linked: !!t, receipt };
     };
-    /* вещица стала «есть» — связанные задачи из «Сфер и дел» отмечаются выполненными (как при отметке в «Вещицах»). Деньги задаче не пишем: покупка уже в чеке, иначе расход задвоится */
-    async function goldSyncTasks(t) {
+    /* вещица стала «есть» — связанные задачи из «Сфер и дел» отмечаются выполненными, а сумма покупки записывается им расходом-фактом (как при отметке в «Вещицах»).
+       Задвоения нет: «Сферы» читают только свои money_entries (subject_module=spheres), «Расходы» — чеки Покупок */
+    async function goldSyncTasks(t, amount) {
+      const sum = amount > 0 ? amount : (+t.cost || 0);
       try {
-        const links = await core.select('entity_links', { filters: ['relation=eq.linked_thing', 'to_module=eq.things', 'to_id=eq.' + t.id, 'from_module=eq.spheres', 'deleted_at=is.null'] }), rows = [], jrn = [], st = core.now();
+        const links = await core.select('entity_links', { filters: ['relation=eq.linked_thing', 'to_module=eq.things', 'to_id=eq.' + t.id, 'from_module=eq.spheres', 'deleted_at=is.null'] }), rows = [], mrows = [], jrn = [], st = core.now();
         for (const l of links) {
           const r = ((await core.select('sphere_items', { filters: ['id=eq.' + l.from_id, 'deleted_at=is.null'] })) || [])[0]; if (!r || r.done || r.kind !== 'task') continue;
           const row = Object.assign({}, r, { done: true, updated_at: st }); delete row.user_id; delete row.updated_by; rows.push(row);
           jrn.push({ op: 'change', module: 'spheres', entity_kind: 'item', entity_id: r.id, summary: 'Отмечено выполненным: ' + r.title + '; куплено в Покупках4, вещица «' + t.name + '» стала «есть»' });
+          if (sum > 0) { const at = Date.now(); mrows.push({ id: core.uuid(), subject_module: 'spheres', subject_kind: 'item', subject_id: r.id, direction: 'out', kind: 'fact', amount: M.round2(sum), currency: 'KZT', fx_rate: null, occurred_on: core.localDate ? core.localDate() : TM.dayKey(at, TZ), tz: TZ, category: '', comment: 'Вещица: ' + t.name, meta: {}, source_device: device(), created_at: new Date(at).toISOString(), updated_at: st, deleted_at: null }); jrn.push({ op: 'create', module: 'spheres', entity_kind: 'money_entry', entity_id: r.id, summary: 'Расход добавлен: ' + r.title + '; ' + M.money(M.round2(sum)) + '; «Вещица: ' + t.name + '»' }); }
         }
-        if (rows.length) core.commit({ writes: [{ table: 'sphere_items', rows }], journal: jrn });
+        if (rows.length) core.commit({ writes: [{ table: 'sphere_items', rows }, { table: 'money_entries', rows: mrows }], journal: jrn });
       } catch (e) { /* не критично: задачу можно отметить в «Сферах» вручную */ }
     }
     /* вернуть купленное в список вручную: вещица снова «купить» */
