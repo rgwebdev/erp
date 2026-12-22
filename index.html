@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D188_M48_S44";</script>
+<script>window.LIFE_BUILD = "D189_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -3914,6 +3914,14 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
 .tk-g th[data-wx="snow"]{background-image:linear-gradient(color-mix(in srgb,#8ecbff 40%,transparent),color-mix(in srgb,#8ecbff 40%,transparent))}
 .tk-g th[data-wx="sun"]{background-image:linear-gradient(color-mix(in srgb,#ffd24a 45%,transparent),color-mix(in srgb,#ffd24a 45%,transparent))}
 .tk-g th[data-wx="rain"]{background-image:linear-gradient(color-mix(in srgb,#6f8fb8 45%,transparent),color-mix(in srgb,#6f8fb8 45%,transparent))}
+.tk-g th[data-wx="snow2"]{background-image:linear-gradient(color-mix(in srgb,#8ecbff 55%,transparent),color-mix(in srgb,#8ecbff 55%,transparent))}
+.tk-g th[data-wx="snow2"]::before{color:#0a5cff;opacity:.85}
+.tk-g th[data-wx="sun2"]{background-image:linear-gradient(color-mix(in srgb,#ffd24a 55%,transparent),color-mix(in srgb,#ffd24a 55%,transparent))}
+.tk-g th[data-wx="sun2"]::before{color:#e01010;opacity:.85}
+.tk-g th[data-wx="rain2"]{background-image:linear-gradient(color-mix(in srgb,#6f8fb8 60%,transparent),color-mix(in srgb,#6f8fb8 60%,transparent))}
+.tk-g th[data-wx="rain2"]::before{color:#000;opacity:.8}
+.tk-g th[data-wx="cloud"]{background-image:linear-gradient(color-mix(in srgb,#b8bec6 45%,transparent),color-mix(in srgb,#b8bec6 45%,transparent))}
+.tk-g th[data-wx="cloud"]::before{color:#7c828a;opacity:.6}
 `;
 
 </script>
@@ -3947,7 +3955,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
     const noteOf = (id, day) => D.notes.find(n => n.track_id === id && n.day === day) || null; S.noteOf = noteOf;
 
     /* «Погода» дня в шапке таблицы (двойной клик по дате): ''/snow/sun/rain. Хранится в app_settings (modules.tracks.weather), общая для устройств; в каталог настроек не входит. */
-    const WX = ['', 'snow', 'sun', 'rain', ''], WX_ID = 'modules.tracks.weather';
+    const WX = ['', 'snow', 'snow2', 'sun', 'sun2', 'rain', 'rain2', 'cloud', ''], WX_ID = 'modules.tracks.weather';
     S.wx = {}; let wxCreated = null;
     S.wxNext = day => { const i = WX.indexOf(S.wx[day] || ''); return WX[i + 1]; };
     S.setWx = function (day, mark) {
@@ -4427,6 +4435,8 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
    (сумма, среднее и др. на выбор для каждой строки); клетка: число задаёт сумму дня, «+число» прибавляет, пусто удаляет; у клетки есть комментарий. */
 (function (global) {
   'use strict';
+  /* виды дня на заголовке даты: [значок, подпись] */
+  const WXI = { snow: ['❄', 'СНЕГ'], snow2: ['❄', 'СИЛЬНЫЙ СНЕГ'], sun: ['☀', 'ЖАРКО'], sun2: ['☀', 'ОЧЕНЬ ЖАРКО'], rain: ['🌧', 'ДОЖДЬ'], rain2: ['☁💧', 'СИЛЬНЫЙ ДОЖДЬ'], cloud: ['☁', 'ПАСМУРНО'] };
   const M = global.LifeTracksModel;
   global.LifeModules = global.LifeModules || {};
   const UI_KEY = 'lifeerp-tracks-ui';
@@ -4489,7 +4499,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
           `<button class="tk-btn sm ${V.n === 14 ? 'on' : ''}" data-act="span" data-n="14">14 дн.</button><button class="tk-btn sm ${V.n === 28 ? 'on' : ''}" data-act="span" data-n="28">28 дн.</button><button class="tk-btn primary sm" data-act="add-open">+ Добавить</button><button class="tk-btn sm tk-console" disabled title="Консоль управления данными (удаление треков из базы): будет позже">Консоль</button></div>`;
         if (V.hidOpen && hid.length) h += `<div class="tk-hid"><span class="tk-mut">Скрыты в таблице, нажмите, чтобы вернуть:</span>${hid.map(t => `<button class="tk-btn sm" data-act="unhide" data-t="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>`;
         h += global.LifeTracksCard.addForm(ctx);
-        h += `<div class="tk-gw"><table class="tk-g"><tr><th class="nmc"></th>${days.map((d, j) => `<th class="${offs[j] === 0 ? 'td' : ''}" data-d="${d}"${S.wx[d] ? ` data-wx="${S.wx[d]}" data-ic="${{ snow: '❄', sun: '☀', rain: '🌧' }[S.wx[d]]}"` : ''} title="Двойной щелчок: вид дня (обычный → снег → солнце → дождь)">${d.slice(8)}<br><span class="tk-mut" style="${offs[j] === 0 ? 'color:#fff;opacity:.85' : ''}">${M.weekday(d)}</span></th>`).join('')}<th>Итог</th></tr>`;
+        h += `<div class="tk-gw"><table class="tk-g"><tr><th class="nmc"></th>${days.map((d, j) => `<th class="${offs[j] === 0 ? 'td' : ''}" data-d="${d}"${S.wx[d] && WXI[S.wx[d]] ? ` data-wx="${S.wx[d]}" data-ic="${WXI[S.wx[d]][0]}" title="${WXI[S.wx[d]][1]}"` : ` title="Двойной щелчок: вид дня (снег → сильный снег → жарко → очень жарко → дождь → сильный дождь → пасмурно → обычный)"`}>${d.slice(8)}<br><span class="tk-mut" style="${offs[j] === 0 ? 'color:#fff;opacity:.85' : ''}">${M.weekday(d)}</span></th>`).join('')}<th>Итог</th></tr>`;
         if (E && SM && (E.D.marks.length || rows.length)) {
           const mk = E.D.marks, av = days.map(d => SM.dayAvg(mk, d)), cn = days.map(d => SM.dayCount(mk, d));
           h += `<tr class="ro"><td class="nmc"><span class="tk-mut" title="Среднее по отметкам «Состояния» за день">Интенсивность</span></td>${av.map(v => (v == null ? '<td></td>' : `<td style="background:${SM.vCol(v)}">${M.fmt(SM.r1(v))}</td>`)).join('')}<td></td></tr>`;
