@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D192_M48_S44";</script>
+<script>window.LIFE_BUILD = "D193_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -12207,7 +12207,7 @@ window.LifePageStyleCss = `
     function render() {
       if (!alive) return; if (LAY.busy) { LAY.pend = true; return; } const now = Date.now(), today = TM.dayKey(now, TZ);
       if (head.parentNode !== mainEl) mainEl.insertBefore(head, body);
-      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', CMI || CTI ? 'Нет дел с такими деньгами и временем.' : 'Нет невыполненных дел.', '<span class="sp"></span><button class="ui-btn sm" data-act="crm" title="Фильтр по плановым деньгам дела">Деньги: ' + esc(CMI === 0 ? 'Все' : CMI === 1 ? 'Бесплатные' : RG.money[CMI - 2].name) + '</button><button class="ui-btn sm" data-act="crt" title="Фильтр по плановому времени дела">Время: ' + esc(CTI === 0 ? 'Любое время' : CTI === 1 ? 'Без времени' : RG.time[CTI - 2].name) + '</button>'), buy: () => carouselCard(BY, 'Можно купить', 'Нет вещиц «купить» в этом интервале.', '<span class="sp"></span><button class="ui-btn sm" data-act="byr" title="Следующий ценовой интервал">' + esc(BYI > 0 && BUYR.list[BYI - 1] ? BUYR.list[BYI - 1].name : 'ВСЕ') + '</button>'), sleeping: () => carouselCard(SL, '<span class="ov-fl">❄</span> Спящие дела <span class="ov-fl">❄</span>', 'Спящих дел нет.') };
+      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', CMI || CTI ? 'Нет дел с такими деньгами и временем.' : 'Нет невыполненных дел.', '<span class="sp"></span><button class="ui-btn sm" data-act="crm" title="Деньги: фильтр по плановой сумме дела">' + esc(CMI === 0 ? 'Все' : CMI === 1 ? 'Бесплатные' : RG.money[CMI - 2].name) + '</button><button class="ui-btn sm" data-act="crt" title="Время: фильтр по плановым минутам дела">' + esc(CTI === 0 ? 'Любое время' : CTI === 1 ? 'Без времени' : RG.time[CTI - 2].name) + '</button>'), buy: () => carouselCard(BY, 'Можно купить', 'Нет вещиц «купить» в этом интервале.', '<span class="sp"></span><button class="ui-btn sm" data-act="byr" title="Следующий ценовой интервал">' + esc(BYI > 0 && BUYR.list[BYI - 1] ? BUYR.list[BYI - 1].name : 'ВСЕ') + '</button>'), sleeping: () => carouselCard(SL, '<span class="ov-fl">❄</span> Спящие дела <span class="ov-fl">❄</span>', 'Спящих дел нет.') };
       const items = layItems(), order = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x);
       body.innerHTML = order.map(id => {
         const r = items[id], inner = id === 'search' ? '' : /^t_/.test(id) ? tiles(now, today, [id.slice(2)]) : mk[id] ? mk[id]() : '';
