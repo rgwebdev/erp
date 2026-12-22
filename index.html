@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D189_M48_S44";</script>
+<script>window.LIFE_BUILD = "D190_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -1051,6 +1051,7 @@
 .d-btns{display:flex;gap:3px;flex-wrap:wrap;margin-top:6px}
 .d-sm{border:1px solid var(--ui-line);background:color-mix(in srgb,var(--ui-card) 70%,transparent);border-radius:4px;padding:2px 6px;font-size:10px;line-height:1.3;min-height:18px;opacity:.75}.d-sm:hover{background:var(--ui-card)}
 .d-sm.tm-on{background:#5cb872;border-color:#5cb872;color:#fff;opacity:1;cursor:default}
+.d-done{margin:6px 0 4px}.d-dtog{border:0;background:none;color:var(--ui-muted,#888);font:inherit;font-size:12px;cursor:pointer;padding:2px 4px}.d-dtog:hover{text-decoration:underline}.d-done .d-card{margin-bottom:6px;opacity:.85}
 .d-kids{margin-top:7px;padding-left:8px;border-left:2px dashed var(--ui-line)}.d-kids .d-card{margin-bottom:6px}
 .d-back{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:1200;padding:12px}
 .d-modal{background:var(--ui-card);border-radius:10px;width:100%;max-width:640px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);color:var(--text)}
@@ -1839,7 +1840,7 @@
     ctxIn = ctxIn || {};
     const core = ctxIn.core || global.LifeCore, store = core.store;
     let raw = null, S = { spheres: [], groups: [], items: [], things: [] }, usdRate = DEF_USD;
-    let ui = Object.assign({ showProj: true, showTask: true, zeroOnly: false, showDone: false, usd: false, imp: [true, true, true], col: {}, box: {} }, store.get(UI_KEY, {}) || {});
+    let ui = Object.assign({ showProj: true, showTask: true, zeroOnly: false, showDn: true, dopen: {}, usd: false, imp: [true, true, true], col: {}, box: {} }, store.get(UI_KEY, {}) || {});
     if (!Array.isArray(ui.imp) || ui.imp.length !== 3) ui.imp = [true, true, true];
     if (!ui.col || typeof ui.col !== 'object') ui.col = {}; if (!ui.box || typeof ui.box !== 'object') ui.box = {};   /* box — свёрнутые в «кубик» сферы (на этом устройстве) */
     let state = 'loading', note = '', errText = '', alive = true, loadedAt = 0, detailsId = null, ctx = null, noComments = false;
@@ -1892,9 +1893,16 @@
     }
 
     /* ---------- отрисовка ---------- */
-    const vis = i => (i.type === 'task' ? (ui.showTask && (ui.showDone || !i.done) && (!ui.zeroOnly || !i.planMoney)) : ui.showProj) && ui.imp[i.imp || 0];
+    const vis = i => (i.type === 'task' ? (ui.showTask && (ui.showDn || !i.done) && (!ui.zeroOnly || !i.planMoney)) : ui.showProj) && ui.imp[i.imp || 0];
     function flat(list, c) { const out = []; (list || []).forEach(i => { if (vis(i)) out.push(i); else out.push(...flat(c.kids[i.id], c)); }); return out; }
     const isCol = id => !!ui.col[id];
+    /* список карточек: невыполненные как есть, выполненные задачи — внизу под закрывашкой «Сделано (N)» (свёрнута, пока не раскрыта) */
+    function listHtml(list, c, sp, key) {
+      const all = flat(list, c), isDn = i => i.type === 'task' && i.done, act = all.filter(i => !isDn(i)), dn = all.filter(isDn);
+      let h = act.map(k => cardHtml(k, c, sp)).join('');
+      if (dn.length) { const o = !!(ui.dopen || {})[key]; h += `<div class="d-done"><button class="d-dtog" data-act="done-fold" data-id="${esc(key)}" title="Выполненные задачи">${o ? '−' : '+'} Сделано (${dn.length})</button>${o ? dn.map(k => cardHtml(k, c, sp)).join('') : ''}</div>`; }
+      return h;
+    }
 
     function cardHtml(it, c, sp) {
       const t = c.calc(it.id), st = c.status(it), kids = c.kids[it.id] || [];
@@ -1927,7 +1935,7 @@
     ${it.note ? `<div class="d-note">${esc(it.note)}</div>` : ''}
     ${isProj ? `<div class="d-btns">${timer}<button class="d-sm" data-act="details" data-id="${eid}" title="Записи времени и расходы">≡</button><button class="d-sm" data-act="addp" data-id="${eid}">+проект</button><button class="d-sm" data-act="addt" data-id="${eid}">+задача</button>${menuBtn('d-more')}</div>` : ''}
     ${actLine}
-    ${kids.length && !isCol(it.id) ? `<div class="d-kids">${flat(kids, c).map(k => cardHtml(k, c, sp)).join('')}</div>` : ''}
+    ${kids.length && !isCol(it.id) ? `<div class="d-kids">${listHtml(kids, c, sp, it.id)}</div>` : ''}
   </div>`;
     }
     function sphereTotals(c, spId) {
@@ -1945,7 +1953,7 @@
       <button class="d-tog" data-act="gr-toggle" data-id="${gid}" title="Свернуть/развернуть">${isCol(g.id) ? '+' : '−'}</button><span class="d-gname">${esc(g.name)}</span>
       <button class="d-sm" data-act="addroot" data-id="${esc(sp.id)}" data-gid="${gid}" data-type="project">+проект</button><button class="d-sm" data-act="addroot" data-id="${esc(sp.id)}" data-gid="${gid}" data-type="task">+задача</button>
       <button class="d-sm d-more" data-act="menu" data-kind="group" data-id="${gid}" title="Переименовать, удалить">···</button></div>
-    ${isCol(g.id) ? `<div class="d-gsum" style="margin:0 0 6px 14px">${fmtDur(sec)} · ${fmtMoney(money)} · дел: ${list.length}</div>` : flat(list, c).map(r => cardHtml(r, c, sp)).join('')}</div>`;
+    ${isCol(g.id) ? `<div class="d-gsum" style="margin:0 0 6px 14px">${fmtDur(sec)} · ${fmtMoney(money)} · дел: ${list.length}</div>` : listHtml(list, c, sp, g.id)}</div>`;
     }
     /* сколько дней в сфере нет работы (по последней записи времени и таймеру; без записей — по созданию дел); null — дел нет */
     function idleDays(c, spId) {
@@ -1966,7 +1974,7 @@
         <button class="d-ib" data-act="sp-box" data-id="${esc(sp.id)}" title="Свернуть сферу в небольшой кубик с названием">−</button><button class="d-ib" data-act="menu" data-kind="sphere" data-id="${esc(sp.id)}" title="Изменить, удалить">···</button></div>
       <div class="d-cols"><span data-live="stime" data-sid="${esc(sp.id)}">${fmtDur(t.sec)}</span> / ${fmtMin(t.planMin)} · ${fmtMoney(t.money)} / ${fmtPlanMoney(t.planMoney)}</div>
     </header>
-    <div class="d-colb">${grs.map(g => groupHtml(g, c, sp)).join('')}${flat(c.roots[sp.id], c).map(r => cardHtml(r, c, sp)).join('')}
+    <div class="d-colb">${grs.map(g => groupHtml(g, c, sp)).join('')}${listHtml(c.roots[sp.id], c, sp, 'sp:' + sp.id)}
       <div class="d-addrow"><button data-act="gr-add" data-id="${esc(sp.id)}">+группа</button><button data-act="addroot" data-id="${esc(sp.id)}" data-type="project">+проект</button><button data-act="addroot" data-id="${esc(sp.id)}" data-type="task">+задача</button></div></div></section>`;
     }
     function entryRows(it) {
@@ -2013,7 +2021,7 @@
       if (!alive) return;
       const head = `<div class="d-top"><h1>СФЕРЫ И ДЕЛА</h1><span class="d-muted">`
         + `<button class="d-flt ${ui.showProj ? '' : 'off'}" data-act="f-proj" title="Показать/скрыть проекты">проекты</button> · <button class="d-flt ${ui.showTask ? '' : 'off'}" data-act="f-task" title="Показать/скрыть задачи">задачи</button>`
-        + (ui.showTask ? ` · <button class="d-flt ${ui.zeroOnly ? '' : 'off'}" data-act="f-zero" title="Только задачи без планируемой суммы">показывать только бесплатные</button> · <button class="d-flt ${ui.showDone ? '' : 'off'}" data-act="f-done" title="Показывать выполненные задачи">выполненные</button>` : '')
+        + (ui.showTask ? ` · <button class="d-flt ${ui.zeroOnly ? '' : 'off'}" data-act="f-zero" title="Только задачи без планируемой суммы">показывать только бесплатные</button> · <button class="d-flt ${ui.showDn ? '' : 'off'}" data-act="f-done" title="Показывать выполненные задачи">выполненные</button>` : '')
         + ` · <button class="d-flt i1 ${ui.imp[1] ? '' : 'off'}" data-act="f-imp" data-v="1">Важно</button> · <button class="d-flt i2 ${ui.imp[2] ? '' : 'off'}" data-act="f-imp" data-v="2">Особо</button> · <button class="d-flt i0 ${ui.imp[0] ? '' : 'off'}" data-act="f-imp" data-v="0">без метки</button>`
         + (S.spheres.length > 1 ? ` · <button class="d-flt" data-act="f-boxall" title="Свернуть все сферы в кубики или вернуть их">${S.spheres.some(x => !ui.box[x.id]) ? 'свернуть все сферы' : 'развернуть все сферы'}</button>` : '')
         + ` · <button class="d-flt" data-act="f-expand" title="Раскрыть все свёрнутые списки (проекты и группы)">раскрыть все списки</button>`
@@ -2072,7 +2080,8 @@
         case 'f-proj': ui.showProj = !ui.showProj; uiSave(); render(); break;
         case 'f-task': ui.showTask = !ui.showTask; uiSave(); render(); break;
         case 'f-zero': ui.zeroOnly = !ui.zeroOnly; uiSave(); render(); break;
-        case 'f-done': ui.showDone = !ui.showDone; uiSave(); render(); break;
+        case 'done-fold': ui.dopen = ui.dopen || {}; ui.dopen[id] = !ui.dopen[id]; uiSave(); render(); break;
+        case 'f-done': ui.showDn = !ui.showDn; uiSave(); render(); break;
         case 'f-imp': ui.imp[+b.dataset.v] = !ui.imp[+b.dataset.v]; uiSave(); render(); break;
         case 'f-cur': ui.usd = !ui.usd; uiSave(); render(); break;
         case 'details': Cm.collapse(); detailsId = id; render(); break;
