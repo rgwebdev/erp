@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D187_M48_S43";</script>
+<script>window.LIFE_BUILD = "D188_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -479,6 +479,10 @@
         <span class="th-sum"></span><span class="th-sync"></span></div>
       <div class="th-note" hidden></div><div class="th-list"></div></section></div>`;
     const root = el.firstElementChild, $ = s => root.querySelector(s);
+    /* Альбом (SQL 0037): картинки, прикреплённые к вещице; без SQL просто ничего не показываем */
+    const AU = global.LifeAlbumUi, AL = global.LifeAlbumStore ? global.LifeAlbumStore.create(core) : null; let alSec = null;
+    if (AL) { AL.onChange = () => { if (alive && state === 'ready') render(); }; offs.push(AU.install(root, AL, { tz: core.TZ, what: (m, r) => { const t = things.find(x => x.id === r); return 'Вещица «' + (t ? t.name : '?') + '»'; }, onChange: () => { render(); fillAlSec(); } })); }
+    function fillAlSec() { if (alSec && alSec.sec.isConnected) alSec.sec.innerHTML = AU.stripHtml(AL, 'things', alSec.id, { edit: true, tz: core.TZ }) || '<span class="al-mut">Альбом заработает после SQL 0037</span>'; }
     const uiSave = () => store.set(UI_KEY, ui);
 
     /* ---------- справочники и деньги ---------- */
@@ -524,7 +528,7 @@
     function thingHtml(t) {
       return `<div class="th-t ${t.review ? 'rv' : ''}" data-row="${esc(t.id)}" title="Двойной клик: Разобраться">
         <button class="th-fl ${t.have ? 'have' : 'buy'}" data-act="t-flag" data-id="${esc(t.id)}" title="Клик: есть / купить">${t.have ? 'есть' : 'купить'}</button>
-        <div class="th-tm"><span class="th-tn" data-act="t-name" data-id="${esc(t.id)}" title="Клик: изменить">${esc(t.name)}</span>${t.review ? '<span class="th-rvl">Разобраться</span>' : ''}${t.description ? `<div class="th-td">${esc(t.description)}</div>` : ''}</div>
+        <div class="th-tm"><span class="th-tn" data-act="t-name" data-id="${esc(t.id)}" title="Клик: изменить">${esc(t.name)}</span>${t.review ? '<span class="th-rvl">Разобраться</span>' : ''}${t.description ? `<div class="th-td">${esc(t.description)}</div>` : ''}${AL ? AU.stripHtml(AL, 'things', t.id, { tz: core.TZ }) : ''}</div>
         <span class="th-tc">${costText(t)}</span>
         <button class="th-sm" data-act="menu" data-kind="t" data-id="${esc(t.id)}" title="Изменить, удалить">···</button></div>`;
     }
@@ -714,7 +718,7 @@
       const t = things.find(x => x.id === id); if (!t) return;
       const st = core.now(), where = pathOf(t), money = [], e = t.cost_entry_id ? entries.get(t.cost_entry_id) : null;
       if (e) { const row = Object.assign({}, e, { updated_at: st, deleted_at: st }); delete row.user_id; delete row.updated_by; money.push(row); entries.delete(e.id); }
-      const row = tRow(t, { updated_at: st, deleted_at: st }); things = things.filter(x => x !== t);
+      const row = tRow(t, { updated_at: st, deleted_at: st }); things = things.filter(x => x !== t); if (AL) AL.detachAll('things', id);
       done({ things: [row], money }, [jr('delete', 'thing', id, `Удалена вещица: ${where}; стоимость ${costText(t)}; ${t.have ? 'есть' : 'купить'}`)]);
     }
     function deleteGroup(id) {
@@ -748,18 +752,20 @@
       const t = id ? things.find(x => x.id === id) : null, g = t ? ownerOf(t) : (gid || null);
       const cur = (t && t.cost_currency) || baseCode(), codes = currencies.filter(c => !c.deleted_at).map(c => c.code);
       if (!codes.includes(cur)) codes.push(cur); if (!codes.length) codes.push('KZT');
-      modal(t ? 'Изменить вещицу' : 'Новая вещица',
+      const fm = modal(t ? 'Изменить вещицу' : 'Новая вещица',
         field('Название', `<input name="name" maxlength="200" required value="${esc(t ? t.name : '')}">`) +
         field('Группа', `<select name="grp"><option value="">без группы</option>${groupOpts(g)}</select>`) +
         field('Описание', `<textarea name="desc">${esc(t ? t.description : '')}</textarea>`) +
         `<div class="th-r2">${field('Стоимость', `<input name="cost" inputmode="decimal" value="${t && t.cost ? esc(String(t.cost).replace('.', ',')) : ''}">`)}${field('Валюта', `<select name="cur">${codes.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`)}</div>` +
-        field('Статус', `<select name="have"><option value="0" ${t && t.have ? '' : 'selected'}>купить</option><option value="1" ${t && t.have ? 'selected' : ''}>есть</option></select>`),
+        field('Статус', `<select name="have"><option value="0" ${t && t.have ? '' : 'selected'}>купить</option><option value="1" ${t && t.have ? 'selected' : ''}>есть</option></select>`) +
+        (AL ? field('Картинки из Альбома', t ? '<div data-alsec></div>' : '<span class="al-mut">Сначала сохраните вещицу, потом откройте её снова и прикрепите картинки.</span>') : ''),
         f => {
           const name = f.elements.name.value.trim(); if (!name) { f.elements.name.focus(); return false; }
           const raw = f.elements.cost.value.trim(), cost = raw ? parseMoney(raw) : 0;
           if (cost == null || cost < 0 || cost > 999999999999) { alert('Не удалось разобрать стоимость'); f.elements.cost.focus(); return false; }
           saveThing(t, { name, group_id: f.elements.grp.value || null, description: f.elements.desc.value.trim(), cost: Math.round(cost * 100) / 100, currency: f.elements.cur.value, have: f.elements.have.value === '1' });
         });
+      if (AL && t) { alSec = { id: t.id, sec: fm.querySelector('[data-alsec]') }; fillAlSec(); }
     }
     function groupForm(id, parentId) {
       const g = id ? groups.find(x => x.id === id) : null, excl = new Set(g ? [g.id].concat(descendants(g.id).map(x => x.id)) : []);
@@ -831,7 +837,7 @@
     const onVis = () => { if (document.visibilityState === 'visible' && state === 'ready' && Date.now() - loadedAt > 120000 && !core.status().pending) load(); };
     document.addEventListener('visibilitychange', onVis);
 
-    load();
+    load(); if (AL) AL.load();
     return {
       reload: load,
       unmount() { alive = false; offs.forEach(f => f()); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); clearTimeout(clickTimer); el.innerHTML = ''; }
@@ -2164,6 +2170,7 @@
     { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf' },
     { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat' },
     { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot' },
+    { id: 'album', title: 'Альбом', rail: 'Альбом', icon: 'photo' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
   const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['carousel', 'Можно сделать (карусель дел)'], ['sleeping', 'Спящие дела (карусель)'], ['buy', 'Можно купить (карусель вещиц)'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
@@ -3045,7 +3052,8 @@ window.LifeDiaryCss += `
       const tgb = x.first && !hid ? etags.map(t => `<button class="dy-tgb on" data-act="tgrm" data-id="${esc(e.id)}" data-t="${esc(t)}" title="Клик: снять тег">${esc(t)}</button>`).join('') + (tagPick === e.id ? `<span class="dy-tgp">${free.length ? free.map(t => `<button class="dy-tgb" data-act="tgadd1" data-id="${esc(e.id)}" data-t="${esc(t)}">${esc(t)}</button>`).join('') : '<span class="dy-mut">нет свободных тегов</span>'}<button class="dy-tgb" data-act="tgpick" data-id="${esc(e.id)}" title="Закрыть">×</button></span>` : `<button class="dy-tgb" data-act="tgpick" data-id="${esc(e.id)}" title="Добавить тег из облака">+ Тег</button>`) : '';
       const lock = x.first ? `<button class="dy-lk ${e.is_protected ? 'on' : ''}" data-act="lock" data-id="${esc(e.id)}" title="${e.is_protected ? (hid ? 'Защищена: клик и ввод кода' : 'Защищена: скрыть снова') : 'Защитить запись'}" aria-label="Защита записи">${e.is_protected ? LK : UL}</button>` : '';
       const text = hid ? x.text.replace(/\S/g, 'о') : x.text;
-      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${tgb}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${btns}</div>`;
+      const pics = AL && x.last && !hid ? AU.stripHtml(AL, 'diary', e.id, { edit: !!open[e.id], tz: TZ }) : '';
+      return `<div class="dy-e ${x.first ? '' : 'cont'} ${hid ? 'locked' : ''} ${armed === e.id ? 'armed' : ''} ${q.ids.has(e.id) ? 'found' : ''}" ${q.ids.has(e.id) ? `style="--dly:-${(((Date.now() - q.t0) / 1000) % 1).toFixed(2)}s"` : ''} data-act="tog" data-id="${esc(e.id)}">${x.first ? `<span class="dy-stamp">${esc(M.fmtDM(Date.parse(e.ts), TZ))}</span>${e.edited_at ? `<span class="dy-badge" title="Запись исправлена">Редакция · ${esc(M.fmtShort(Date.parse(e.edited_at), TZ))}</span>` : ''}${lock}${tgb}${armed === e.id ? '<span class="dy-hint">введите код с клавиатуры</span>' : ''}` : ''}<div class="dy-x ${hid ? 'dy-blur' : ''}" data-dd="${id}" style="color:${c}">${q.ids.has(e.id) && q.term && !hid ? hlText(text) : esc(text)}</div>${pics}${btns}</div>`;
     }
     /* «Тетрадка»: вкладки видимых дневников, разворот из двух страниц, листание стрелками в нижних углах */
     function book(vis) {
@@ -3118,6 +3126,9 @@ window.LifeDiaryCss += `
     }
 
     S.onChange = () => { if (alive) { render(); panelSubs.slice().forEach(f => f()); } };
+    /* Альбом (SQL 0037): картинки у записи; у защищённой скрытой записи не показываем */
+    const AU = global.LifeAlbumUi, AL = global.LifeAlbumStore ? global.LifeAlbumStore.create(core) : null;
+    if (AL) { AL.onChange = () => { if (alive) render(); }; var offAl = AU.install(root, AL, { tz: TZ, what: (m, r) => { const e = D.entries.find(x => x.id === r), dr = e && D.diaries.find(d => d.id === e.diary_id); return 'Дневник «' + (dr ? dr.name : '?') + '», запись ' + (e ? e.day : '?'); }, onChange: () => render() }); }
     const setUi = v => { ui.on = v; saveUi(); };
     const allIds = () => D.diaries.map(d => d.id);
     const field = n => root.querySelector('[data-f="' + n + '"]');
@@ -3132,6 +3143,7 @@ window.LifeDiaryCss += `
       else if (f === 'impfile') { const file = ev.target.files && ev.target.files[0]; if (!file) return; const r = new FileReader(); r.onload = () => { imp.text = String(r.result || ''); imp.confirm = false; imp.info = 'Файл прочитан (' + Math.round(imp.text.length / 1024) + ' КБ). Нажмите «Перенести».'; render(); const d = root.querySelector('.dy-det'); if (d) d.open = true; }; r.readAsText(file); }
     });
     root.addEventListener('click', async ev => {
+      if (ev.target.closest && ev.target.closest('[data-al]')) return;
       if (armed) { const en = ev.target.closest('.dy-e'); if (!en || en.dataset.id !== armed) { disarm(); render(); } }
       const t = ev.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act, id = t.dataset.id;
       if (a === 'show') { ev.stopPropagation(); const pgs = M.pages(D.entries.filter(e => e.diary_id === id), chars0); bk = { dy: id, sp: Math.floor(M.pageOfDay(pgs, t.dataset.day) / 2) }; render(); const b = root.querySelector('.dy-book'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
@@ -3172,7 +3184,7 @@ window.LifeDiaryCss += `
       if (a === 'edit') { const e = D.entries.find(x => x.id === id); if (e) { editing = { id, tx: e.body, err: '' }; delAsk = null; render(); } return; }
       if (a === 'edit-cancel') { editing = null; render(); return; }
       if (a === 'edit-save') { const r = S.editEntry(editing.id, editing.tx); if (!r.ok) { editing.err = r.msg; render(); return; } editing = null; render(); return; }
-      if (a === 'del') { if (delAsk !== id) { delAsk = id; render(); return; } S.deleteEntry(id); delAsk = null; delete open[id]; render(); return; }
+      if (a === 'del') { if (delAsk !== id) { delAsk = id; render(); return; } S.deleteEntry(id); if (AL) AL.detachAll('diary', id); delAsk = null; delete open[id]; render(); return; }
       if (a === 'imp-go') {
         let obj = null; try { obj = JSON.parse(imp.text.trim()); } catch (e) { /* ниже скажем */ }
         const info = field('impinfo');
@@ -3185,11 +3197,11 @@ window.LifeDiaryCss += `
       }
     });
     const onAuth = setInterval(() => { if (S.authLost && ctxIn.onAuthLost) { S.authLost = false; ctxIn.onAuthLost(); } }, 800);
-    render(); S.load();
+    render(); S.load(); if (AL) AL.load();
     const panel = global.LifeDiaryPanel.create({ S, SS, current: () => (form && form.dy) || '', color: diaryColor, onDiaries: f => { panelSubs.push(f); return () => { const i = panelSubs.indexOf(f); if (i >= 0) panelSubs.splice(i, 1); }; } });
     root.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.f === 'q') { ev.preventDefault(); clearTimeout(q.deb); search(); } });
     const onRs = () => { if (alive) fitBook(); }; window.addEventListener('resize', onRs);
-    return { reload: () => S.load(), panel, unmount() { alive = false; clearTimeout(q.tm); clearTimeout(q.deb); document.removeEventListener('keydown', onKey); hideAll(); window.removeEventListener('resize', onRs); offSS(); clearInterval(onAuth); S.onChange = null; el.innerHTML = ''; } };
+    return { reload: () => S.load(), panel, unmount() { alive = false; if (offAl) offAl(); clearTimeout(q.tm); clearTimeout(q.deb); document.removeEventListener('keydown', onKey); hideAll(); window.removeEventListener('resize', onRs); offSS(); clearInterval(onAuth); S.onChange = null; el.innerHTML = ''; } };
   }
   global.LifeModules.diary = { mount };
 })(window);
@@ -8880,6 +8892,409 @@ window.LifeKitchenCss = `
 
 </script>
 <script>
+/* ---- modules/album-model.js ---- */
+/* «Альбом»: чистые расчёты (без базы и экрана). window.LifeAlbumModel. Размеры картинок, теги, фильтр, форматирование даты удаления. */
+(function (global) {
+  'use strict';
+  const FULL_SIDE = 1400, THUMB_SIDE = 240, MAX_CHARS = 600000, MAX_FILE = 25 * 1048576;
+  const normTag = s => String(s == null ? '' : s).trim().replace(/\s+/g, ' ').slice(0, 30);
+  const byRu = (a, b) => String(a).localeCompare(String(b), 'ru');
+  /* id привязки: один и тот же тройной ключ даёт одну строку (повторное прикрепление просто «оживляет» её) */
+  const linkId = (module, ref, img) => module + ':' + ref + ':' + img;
+  /* фильтр списка: все выбранные теги должны быть у картинки (И); поиск — по имени */
+  function filter(images, tags, text) {
+    const t = String(text || '').trim().toLowerCase();
+    return images.filter(im => (!tags || !tags.length || tags.every(x => (im.tags || []).includes(x))) && (!t || String(im.name || '').toLowerCase().includes(t)));
+  }
+  /* список тегов облака: сохранённый список + теги, найденные у картинок */
+  function allTags(cloud, images) {
+    const s = new Set((cloud || []).map(normTag).filter(Boolean));
+    (images || []).forEach(im => (im.tags || []).forEach(x => s.add(x)));
+    return Array.from(s).sort(byRu);
+  }
+  function fmtDT(iso, tz) {
+    const d = new Date(iso); if (isNaN(d)) return '';
+    const p = new Intl.DateTimeFormat('ru-RU', { timeZone: tz || 'UTC', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).reduce((a, x) => (a[x.type] = x.value, a), {});
+    return p.day + '.' + p.month + '.' + p.year + ' ' + p.hour + ':' + p.minute;
+  }
+  const delText = (iso, tz) => 'Картинка удалена ' + fmtDT(iso, tz);
+  const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ');
+  /* размер вписывания: длинная сторона не больше side, увеличивать нельзя */
+  function fit(w, h, side) { const k = Math.min(1, side / Math.max(w, h, 1)); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }; }
+  global.LifeAlbumModel = { FULL_SIDE, THUMB_SIDE, MAX_CHARS, MAX_FILE, normTag, byRu, linkId, filter, allTags, fmtDT, delText, kb, fit };
+})(window);
+
+</script>
+<script>
+/* ---- modules/album-css.js ---- */
+/* «Альбом»: стили (и общие для Вещиц/Дневника: полоска, окно выбора, просмотр). window.LifeAlbumCss */
+window.LifeAlbumCss = `
+.al-app{--line:var(--ui-line,#d6d6d6);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ui-text,#404040);padding:14px}
+.al-app *,.al-ov *{box-sizing:border-box}
+.al-mut{font-size:12px;opacity:.7}.al-sp{flex:1}.al-warn{color:var(--ui-bad,#b3261e);font-size:13px;margin:6px 0}
+.al-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.al-btn{display:inline-block;border:1px solid var(--line,#d6d6d6);background:var(--ui-card,#fff);color:inherit;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+.al-btn:hover{background:var(--ui-soft,#efefef)}.al-btn.primary{background:var(--ui-main,#404040);border-color:var(--ui-main,#404040);color:var(--ui-on-main,#fff)}.al-btn:disabled{opacity:.45;cursor:default}.al-btn.sm{font-size:12px;padding:3px 8px}
+.al-in{border:1px solid var(--line,#d6d6d6);border-radius:6px;padding:5px 8px;font:inherit;background:var(--ui-card,#fff);color:inherit;min-width:0}
+.al-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.al-tg{border:1px solid var(--line,#d6d6d6);background:var(--ui-card,#fff);color:inherit;border-radius:999px;padding:2px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.al-tg.on{background:#1da1f2;border-color:#1da1f2;color:#fff}.al-vw .al-tg{cursor:default}
+.al-gr{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:10px}
+.al-cd{display:flex;flex-direction:column;gap:4px;text-align:left;border:2px solid transparent;border-radius:10px;background:var(--ui-card,#fff);padding:6px;font:inherit;color:inherit;cursor:pointer;outline:1px solid var(--line,#d6d6d6)}
+.al-cd.sel{border-color:#1da1f2}.al-cd img{width:100%;height:130px;object-fit:cover;border-radius:6px;background:#eee}.al-cd span{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-card{border:1px solid var(--line,#d6d6d6);border-radius:10px;background:var(--ui-card,#fff);padding:6px;display:flex;flex-direction:column;gap:5px}
+.al-card .al-pic{border:0;padding:0;background:none;cursor:zoom-in}.al-card .al-pic img{width:100%;height:130px;object-fit:cover;border-radius:6px;background:#eee;display:block}
+.al-card .al-nm{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}
+.al-card .al-ct{display:flex;gap:4px;flex-wrap:wrap;min-height:22px;align-items:center}
+.al-card .al-ac{display:flex;gap:4px;flex-wrap:wrap}
+.al-tp{display:flex;gap:4px;flex-wrap:wrap;padding:4px;border:1px dashed var(--line,#d6d6d6);border-radius:8px}
+.al-st{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
+.al-it{position:relative;display:inline-block}.al-th{border:1px solid var(--line,#d6d6d6);padding:0;border-radius:6px;background:#eee;cursor:zoom-in;overflow:hidden;display:block}
+.al-th img{height:44px;width:auto;max-width:90px;object-fit:cover;display:block}
+.al-x{border:0;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:16px;height:16px;line-height:14px;font-size:10px;padding:0;cursor:pointer}
+.al-it .al-x{position:absolute;top:-5px;right:-5px}
+.al-gone{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:#8a8a8a;border:1px dashed #b5b5b5;border-radius:6px;padding:4px 8px;font-style:italic}
+.al-add{border:1px dashed var(--line,#999);background:none;color:inherit;border-radius:6px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer;opacity:.85}.al-add:hover{opacity:1;background:var(--ui-soft,#efefef)}
+.al-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.72);display:flex;flex-direction:column;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ui-text,#404040)}
+.al-vw{color:#fff}.al-vh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px}
+.al-vw .al-btn{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff}
+.al-vb{flex:1;min-height:0;display:flex;align-items:center;gap:6px;padding:0 8px 14px}
+.al-vi{flex:1;height:100%;display:flex;align-items:center;justify-content:center;position:relative;min-width:0}
+.al-vi img{max-width:100%;max-height:100%;object-fit:contain}.al-vi img.al-blur{position:absolute;filter:blur(6px);opacity:.5;max-width:100%;max-height:100%}
+.al-vi .al-wait{position:absolute;color:#fff;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:6px}
+.al-nv{border:0;background:rgba(255,255,255,.18);color:#fff;font-size:34px;width:46px;height:90px;border-radius:10px;cursor:pointer}.al-nv[hidden]{display:none}
+.al-pk{align-items:center;justify-content:center}
+.al-pm{background:var(--ui-bg,#f7f7f7);border-radius:14px;width:min(920px,94vw);max-height:90vh;overflow:auto;padding:6px 14px 14px}
+.al-ft{display:flex;justify-content:flex-end;margin-top:12px;position:sticky;bottom:0}
+`;
+
+</script>
+<script>
+/* ---- modules/album-store.js ---- */
+/* «Альбом»: данные (SQL 0037). LifeAlbumStore.create(core) → S. Список картинок читается БЕЗ полного изображения (только мини), полное — по клику (S.full).
+   Удалённые картинки читаются отдельно и только «паспортом» (id, имя, когда удалена) — для пометок в Вещицах и Дневнике. Общий для модулей Альбом, Вещицы, Дневник. */
+(function (global) {
+  'use strict';
+  const M = global.LifeAlbumModel, MOD = 'album', TAGS_ID = 'modules.album.tags', COLS = 'id,name,mime,thumb,w,h,bytes,tags,created_at,updated_at';
+  function create(core) {
+    const S = { images: [], dead: [], links: [], cloud: [], state: 'idle', note: '', hasTable: true, onChange: null, cloudCreated: null };
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const iso = () => core.now();
+    const newId = () => 'im_' + core.uuid().replace(/-/g, '').slice(0, 14);
+    const put = (table, rows, jr) => core.commit({ writes: [{ table, rows }], owner: core.me(), journal: jr ? [Object.assign({ module: MOD }, jr)] : [] });
+    const imgRow = (im, over) => Object.assign({ id: im.id, name: im.name || '', mime: im.mime || 'image/jpeg', data: im.data || '', thumb: im.thumb || '', w: im.w || 0, h: im.h || 0, bytes: im.bytes || 0, tags: im.tags || [], created_at: im.created_at, updated_at: iso(), deleted_at: null }, over || {});
+    S.load = async function () {
+      if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const [im, dd, lk, st] = await Promise.all([
+          core.select('album_images', { filters: ['deleted_at=is.null'], columns: COLS }),
+          core.select('album_images', { filters: ['deleted_at=not.is.null'], columns: 'id,name,deleted_at' }),
+          core.select('album_links', { filters: ['deleted_at=is.null'] }),
+          core.select('app_settings', { filters: ['id=eq.' + TAGS_ID, 'deleted_at=is.null'] }).catch(() => [])]);
+        S.images = im.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))); S.dead = dd; S.links = lk;
+        S.cloud = st[0] && st[0].value && Array.isArray(st[0].value.list) ? st[0].value.list : []; S.cloudCreated = st[0] ? st[0].created_at : null;
+        S.hasTable = true; S.state = 'ready'; S.note = '';
+      } catch (e) {
+        if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
+        else if (e.status === 404 || /album_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Альбом заработает после SQL 0037_album.sql (папка lifeerp-start-pack/db/migrations): выполните его в Supabase и обновите страницу.'; }
+        else { S.state = 'error'; S.note = e.net ? 'Нет связи с базой.' : (e.message || 'Ошибка чтения'); }
+      }
+      changed();
+    };
+    S.byId = id => S.images.find(x => x.id === id) || null;
+    S.tagList = () => M.allTags(S.cloud, S.images);
+    /* полное изображение: читаем из базы по требованию, держим в памяти несколько штук */
+    const fullCache = new Map();
+    S.full = async function (id) {
+      if (fullCache.has(id)) return fullCache.get(id);
+      const r = await core.select('album_images', { filters: ['id=eq.' + id, 'deleted_at=is.null'], columns: 'id,data' });
+      const d = r[0] ? r[0].data : ''; if (d) { fullCache.set(id, d); if (fullCache.size > 12) fullCache.delete(fullCache.keys().next().value); } return d;
+    };
+    /* добавить уже подготовленную картинку {name,mime,data,thumb,w,h} */
+    S.add = function (p) {
+      const now = iso(), row = imgRow({ id: newId(), name: String(p.name || '').slice(0, 80), mime: p.mime, data: p.data, thumb: p.thumb, w: p.w, h: p.h, bytes: p.data.length, tags: (p.tags || []).slice(), created_at: now });
+      put('album_images', [row], { op: 'create', entity_kind: 'image', entity_id: row.id, summary: 'Альбом: добавлена картинка «' + row.name + '»' });
+      S.images.unshift({ id: row.id, name: row.name, mime: row.mime, thumb: row.thumb, w: row.w, h: row.h, bytes: row.bytes, tags: row.tags, created_at: now, updated_at: now });
+      fullCache.set(row.id, row.data); changed(); return row.id;
+    };
+    /* правка имени/тегов: полную картинку для записи берём из базы (строка пишется целиком) */
+    async function rewrite(im, patch, jr) {
+      const data = await S.full(im.id); if (!data) throw new Error('Не удалось прочитать картинку из базы');
+      put('album_images', [imgRow(Object.assign({}, im, { data }), patch)], jr);
+    }
+    S.setTags = async function (id, tags) {
+      const im = S.byId(id); if (!im) return; const next = Array.from(new Set(tags.map(M.normTag).filter(Boolean))).sort(M.byRu), old = im.tags;
+      im.tags = next; changed();
+      try { await rewrite(im, { tags: next }, { op: 'change', entity_kind: 'image', entity_id: id, summary: 'Альбом: теги картинки «' + im.name + '»: ' + (next.join(', ') || 'нет') }); }
+      catch (e) { im.tags = old; S.note = e.message || 'Не сохранилось'; changed(); }
+    };
+    S.rename = async function (id, name) {
+      const im = S.byId(id); name = String(name || '').trim().slice(0, 80); if (!im || !name || name === im.name) return; const old = im.name; im.name = name; changed();
+      try { await rewrite(im, { name }, { op: 'change', entity_kind: 'image', entity_id: id, summary: 'Альбом: картинка «' + old + '» → «' + name + '»' }); } catch (e) { im.name = old; S.note = e.message || 'Не сохранилось'; changed(); }
+    };
+    S.useCount = id => S.links.filter(l => l.image_id === id).length;
+    /* удаление: картинка очищается (data/thumb), deleted_at — время для пометки в Вещицах и Дневнике; привязки остаются */
+    S.del = function (id) {
+      const i = S.images.findIndex(x => x.id === id); if (i < 0) return; const im = S.images[i], now = iso(); S.images.splice(i, 1); fullCache.delete(id);
+      S.dead.push({ id, name: im.name, deleted_at: now });
+      put('album_images', [{ id, name: im.name || '', mime: im.mime || 'image/jpeg', data: '', thumb: '', w: im.w || 0, h: im.h || 0, bytes: 0, tags: im.tags || [], created_at: im.created_at, updated_at: now, deleted_at: now }],
+        { op: 'delete', entity_kind: 'image', entity_id: id, summary: 'Альбом: удалена картинка «' + im.name + '»; была прикреплена в ' + S.useCount(id) + ' местах' });
+      changed();
+    };
+    /* ---------- теги: облако в app_settings ---------- */
+    function saveCloud() {
+      const now = iso(); S.cloudCreated = S.cloudCreated || now;
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: TAGS_ID, scope: 'modules', key: 'album.tags', value: { list: S.cloud }, created_at: S.cloudCreated, deleted_at: null }] }], owner: core.me() }); } catch (e) { S.note = 'Не сохранился список тегов'; }
+    }
+    S.addTag = function (name) {
+      name = M.normTag(name); if (!name) return { ok: false, msg: 'Введите название тега' };
+      if (S.tagList().some(t => t.toLowerCase() === name.toLowerCase())) return { ok: false, msg: 'Такой тег уже есть' };
+      S.cloud = S.cloud.concat(name); saveCloud(); changed(); return { ok: true, name };
+    };
+    S.renameTag = async function (old, name) {
+      name = M.normTag(name); if (!name) return { ok: false, msg: 'Введите название тега' }; if (name === old) return { ok: true, same: true };
+      if (S.tagList().some(t => t !== old && t.toLowerCase() === name.toLowerCase())) return { ok: false, msg: 'Такой тег уже есть' };
+      S.cloud = S.cloud.filter(t => t !== old).concat(name); saveCloud();
+      for (const im of S.images.filter(x => x.tags.includes(old))) await S.setTags(im.id, im.tags.map(t => (t === old ? name : t)));
+      changed(); return { ok: true };
+    };
+    S.deleteTag = async function (name) {
+      const n = S.images.filter(x => x.tags.includes(name)); S.cloud = S.cloud.filter(t => t !== name); saveCloud();
+      for (const im of n) await S.setTags(im.id, im.tags.filter(t => t !== name));
+      changed(); return { ok: true, n: n.length };
+    };
+    /* ---------- привязки ---------- */
+    S.linksOf = (module, ref) => S.links.filter(l => l.module === module && l.ref_id === ref).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    /* что показать у записи: [{id, thumb, name, deleted_at|null}] */
+    S.imagesOf = function (module, ref) {
+      return S.linksOf(module, ref).map(l => {
+        const im = S.byId(l.image_id); if (im) return { id: im.id, thumb: im.thumb, name: im.name, deleted_at: null, mime: im.mime };
+        const d = S.dead.find(x => x.id === l.image_id); return { id: l.image_id, thumb: '', name: d ? d.name : '', deleted_at: d ? d.deleted_at : 'unknown' };
+      });
+    };
+    const linkRow = (l, over) => Object.assign({ id: l.id, image_id: l.image_id, module: l.module, ref_id: l.ref_id, created_at: l.created_at, updated_at: iso(), deleted_at: null }, over || {});
+    S.attach = function (module, ref, ids, what) {
+      const now = iso(), rows = [];
+      ids.forEach(img => { if (!S.byId(img) || S.linksOf(module, ref).some(l => l.image_id === img)) return; const l = { id: M.linkId(module, ref, img), image_id: img, module, ref_id: ref, created_at: now }; S.links.push(l); rows.push(linkRow(l)); });
+      if (!rows.length) return 0;
+      put('album_links', rows, { op: 'create', entity_kind: 'link', entity_id: rows[0].id, summary: (what || module) + ': прикреплено картинок из Альбома: ' + rows.length }); changed(); return rows.length;
+    };
+    S.detach = function (module, ref, img, what) {
+      const i = S.links.findIndex(l => l.module === module && l.ref_id === ref && l.image_id === img); if (i < 0) return; const l = S.links[i]; S.links.splice(i, 1);
+      put('album_links', [linkRow(l, { deleted_at: iso() })], { op: 'delete', entity_kind: 'link', entity_id: l.id, summary: (what || module) + ': откреплена картинка' }); changed();
+    };
+    /* удалена запись-владелец (вещица, запись дневника) — привязки гасим */
+    S.detachAll = function (module, ref) { S.linksOf(module, ref).forEach(l => S.detach(module, ref, l.image_id)); };
+    return S;
+  }
+  global.LifeAlbumStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/album-ui.js ---- */
+/* «Альбом»: общие кусочки экрана для Альбома, Вещиц и Дневника. window.LifeAlbumUi.
+   prepare(file) — JPG/PNG → сжатая копия + мини; stripHtml — полоска мини-картинок у записи; install — обработчик кликов по ней;
+   picker — окно выбора картинок из Альбома (с фильтром по тегам и загрузкой новых); viewer — просмотр во весь экран. Все элементы имеют атрибут data-al. */
+(function (global) {
+  'use strict';
+  const M = global.LifeAlbumModel;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function ensureCss() { if (!document.getElementById('al-css')) { const s = document.createElement('style'); s.id = 'al-css'; s.textContent = global.LifeAlbumCss; document.head.appendChild(s); } }
+
+  /* ---------- подготовка файла ---------- */
+  function draw(im, side, mime, q) {
+    const f = M.fit(im.naturalWidth || im.width, im.naturalHeight || im.height, side), c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+    const g = c.getContext('2d'); if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, f.w, f.h); } g.drawImage(im, 0, 0, f.w, f.h);
+    return { data: c.toDataURL(mime, q), w: f.w, h: f.h };
+  }
+  function load(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Не удалось прочитать «' + file.name + '»')); };
+      im.src = u;
+    });
+  }
+  async function prepare(file) {
+    const mime = file.type === 'image/png' ? 'image/png' : (file.type === 'image/jpeg' ? 'image/jpeg' : '');
+    if (!mime) throw new Error('«' + file.name + '»: только JPG и PNG');
+    if (file.size > M.MAX_FILE) throw new Error('«' + file.name + '» больше 25 МБ');
+    const im = await load(file); let big = null;
+    for (const side of [M.FULL_SIDE, 1100, 800, 600]) { big = draw(im, side, mime, 0.82); if (big.data.length <= M.MAX_CHARS) break; if (mime === 'image/jpeg') { big = draw(im, side, mime, 0.65); if (big.data.length <= M.MAX_CHARS) break; } }
+    if (big.data.length > M.MAX_CHARS * 1.5) throw new Error('«' + file.name + '» слишком тяжёлая даже после сжатия');
+    const th = draw(im, M.THUMB_SIDE, mime, 0.7);
+    return { name: file.name.replace(/\.[^.]+$/, '').slice(0, 80), mime, data: big.data, thumb: th.data, w: big.w, h: big.h };
+  }
+
+  /* ---------- полоска у записи ---------- */
+  function stripHtml(S, module, ref, opt) {
+    opt = opt || {}; if (!S || !S.hasTable) return '';
+    const list = S.imagesOf(module, ref), a = 'data-m="' + esc(module) + '" data-r="' + esc(ref) + '"';
+    if (!list.length && !opt.edit) return '';
+    const items = list.map(x => x.deleted_at
+      ? `<span class="al-gone" title="${esc(x.name)}">${esc(M.delText(x.deleted_at === 'unknown' ? '' : x.deleted_at, opt.tz) || 'Картинка удалена')}${opt.edit ? `<button type="button" class="al-x" data-al="rm" ${a} data-id="${esc(x.id)}" title="Убрать пометку">✕</button>` : ''}</span>`
+      : `<span class="al-it"><button type="button" class="al-th" data-al="view" ${a} data-id="${esc(x.id)}" title="${esc(x.name)}"><img ${'src'}="${x.thumb}" alt="${esc(x.name)}"></button>${opt.edit ? `<button type="button" class="al-x" data-al="rm" ${a} data-id="${esc(x.id)}" title="Открепить (в Альбоме останется)">✕</button>` : ''}</span>`).join('');
+    return `<div class="al-st" data-al="strip">${items}${opt.edit ? `<button type="button" class="al-add" data-al="pick" ${a}>+ Из альбома</button>` : ''}</div>`;
+  }
+  function install(root, S, o) {
+    o = o || {};
+    const h = ev => {
+      const t = ev.target.closest ? ev.target.closest('[data-al]') : null; if (!t || !root.contains(t)) return;
+      const a = t.dataset.al, m = t.dataset.m, r = t.dataset.r, id = t.dataset.id; if (a === 'strip') return;
+      ev.stopPropagation();
+      const what = o.what ? o.what(m, r) : m, tz = o.tz;
+      if (a === 'view') { const live = S.imagesOf(m, r).filter(x => !x.deleted_at); viewer(S, live.map(x => x.id), Math.max(0, live.findIndex(x => x.id === id)), tz); }
+      else if (a === 'rm') { S.detach(m, r, id, what); if (o.onChange) o.onChange(m, r); }
+      else if (a === 'pick') picker(S, m, r, { tz, what, onDone: () => { if (o.onChange) o.onChange(m, r); } });
+    };
+    root.addEventListener('click', h); return () => root.removeEventListener('click', h);
+  }
+
+  /* ---------- окна ---------- */
+  function overlay(cls) {
+    ensureCss(); const o = document.createElement('div'); o.className = 'al-ov ' + (cls || ''); o.setAttribute('data-al', 'ov'); document.body.appendChild(o);
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    function close() { document.removeEventListener('keydown', onKey, true); o.remove(); }
+    document.addEventListener('keydown', onKey, true); return { o, close };
+  }
+  /* просмотр: ids — id картинок, idx — с какой начать */
+  function viewer(S, ids, idx, tz) {
+    if (!ids.length) return; const { o, close } = overlay('al-vw'); let i = idx || 0, tok = 0;
+    async function show() {
+      const id = ids[i], im = S.byId(id), my = ++tok; if (!im) { close(); return; }
+      o.innerHTML = `<div class="al-vh"><b>${esc(im.name)}</b><span class="al-mut">${esc(M.fmtDT(im.created_at, tz))} · ${im.w}×${im.h} · ${M.kb(im.bytes || 0)} · ${i + 1} / ${ids.length}</span>${(im.tags || []).map(t => `<span class="al-tg on">${esc(t)}</span>`).join('')}<span class="al-sp"></span><button class="al-btn" data-al="vclose">Закрыть</button></div>
+        <div class="al-vb"><button class="al-nv" data-al="vprev" ${ids.length < 2 ? 'hidden' : ''}>‹</button><div class="al-vi"><img class="al-blur" ${'src'}="${im.thumb}" alt=""><span class="al-wait">загрузка…</span></div><button class="al-nv" data-al="vnext" ${ids.length < 2 ? 'hidden' : ''}>›</button></div>`;
+      try { const d = await S.full(id); if (my !== tok) return; const box = o.querySelector('.al-vi'); if (box) box.innerHTML = d ? `<img ${'src'}="${d}" alt="${esc(im.name)}">` : '<span class="al-wait">картинка не найдена в базе</span>'; }
+      catch (e) { if (my === tok) { const w = o.querySelector('.al-wait'); if (w) w.textContent = 'не удалось загрузить'; } }
+    }
+    o.addEventListener('click', e => {
+      const t = e.target.closest('[data-al]'), a = t && t.dataset.al;
+      if (e.target === o || a === 'vclose') close(); else if (a === 'vprev') { i = (i + ids.length - 1) % ids.length; show(); } else if (a === 'vnext') { i = (i + 1) % ids.length; show(); }
+    });
+    document.addEventListener('keydown', function k(e) { if (!document.body.contains(o)) { document.removeEventListener('keydown', k); return; } if (e.key === 'ArrowLeft' && ids.length > 1) { i = (i + ids.length - 1) % ids.length; show(); } else if (e.key === 'ArrowRight' && ids.length > 1) { i = (i + 1) % ids.length; show(); } });
+    show();
+  }
+  /* выбор из Альбома: отмечаем картинки (можно несколько), уже прикреплённые не показываем */
+  function picker(S, module, ref, o) {
+    o = o || {}; const { o: ov, close } = overlay('al-pk'); const sel = new Set(); let tags = [], text = '', msg = '', busy = false;
+    const have = () => new Set(S.linksOf(module, ref).map(l => l.image_id));
+    function render() {
+      const hv = have(), list = M.filter(S.images, tags, text).filter(im => !hv.has(im.id)), all = S.tagList();
+      ov.innerHTML = `<div class="al-pm"><div class="al-vh"><b>Картинки из Альбома</b><input class="al-in" data-f="q" placeholder="Поиск по имени" value="${esc(text)}"><span class="al-sp"></span>
+        <label class="al-btn">+ Загрузить новые<input type="file" data-f="up" accept="image/jpeg,image/png" multiple hidden></label><button class="al-btn" data-al="pclose">Закрыть</button></div>
+        ${all.length ? `<div class="al-tags"><span class="al-mut">Теги (нужны все выбранные):</span>${all.map(t => `<button class="al-tg ${tags.includes(t) ? 'on' : ''}" data-al="ptag" data-t="${esc(t)}">${esc(t)}</button>`).join('')}${tags.length ? '<button class="al-tg" data-al="pnone">сбросить</button>' : ''}</div>` : ''}
+        ${msg ? `<div class="al-warn">${esc(msg)}</div>` : ''}
+        <div class="al-gr">${busy ? '<div class="al-mut">Загрузка…</div>' : ''}${list.map(im => `<button class="al-cd ${sel.has(im.id) ? 'sel' : ''}" data-al="ppick" data-id="${esc(im.id)}" title="${esc(im.name)}"><img ${'src'}="${im.thumb}" alt=""><span>${esc(im.name)}</span></button>`).join('') || (busy ? '' : `<div class="al-mut">${S.images.length ? 'Нет подходящих картинок (или все уже прикреплены).' : 'В Альбоме пока нет картинок: загрузите.'}</div>`)}</div>
+        <div class="al-ft"><button class="al-btn primary" data-al="pok" ${sel.size ? '' : 'disabled'}>Прикрепить${sel.size ? ' (' + sel.size + ')' : ''}</button></div></div>`;
+      const q = ov.querySelector('[data-f="q"]'); if (q && document.activeElement === document.body) { /* фокус не отбираем */ }
+    }
+    ov.addEventListener('click', e => {
+      const t = e.target.closest('[data-al]'), a = t && t.dataset.al;
+      if (e.target === ov || a === 'pclose') { close(); return; }
+      if (a === 'ptag') { const x = t.dataset.t, k = tags.indexOf(x); if (k >= 0) tags.splice(k, 1); else tags.push(x); render(); }
+      else if (a === 'pnone') { tags = []; render(); }
+      else if (a === 'ppick') { const id = t.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id); render(); }
+      else if (a === 'pok') { const n = S.attach(module, ref, Array.from(sel), o.what); close(); if (o.onDone) o.onDone(n); }
+    });
+    ov.addEventListener('input', e => { if (e.target.dataset.f === 'q') { text = e.target.value; const pos = e.target.selectionStart; render(); const q = ov.querySelector('[data-f="q"]'); q.focus(); q.setSelectionRange(pos, pos); } });
+    ov.addEventListener('change', async e => {
+      if (e.target.dataset.f !== 'up') return; const files = Array.from(e.target.files || []); if (!files.length) return; busy = true; msg = ''; render();
+      for (const f of files) { try { sel.add(S.add(await prepare(f))); } catch (er) { msg = er.message || String(er); } }
+      busy = false; render();
+    });
+    render();
+  }
+  global.LifeAlbumUi = { esc, ensureCss, prepare, stripHtml, install, viewer, picker };
+})(window);
+
+</script>
+<script>
+/* ---- modules/album.js ---- */
+/* «Альбом» (компьютер): картинки JPG/PNG в базе, мини для списка, несколько тегов у картинки, фильтр по тегам.
+   Данные — LifeAlbumStore (SQL 0037), общие кусочки — LifeAlbumUi. Точка входа: LifeModules.album.mount(el, {core, onAuthLost}) → {unmount, reload}.
+   Картинки из Альбома прикрепляются в Вещицах и Дневнике; удаление здесь оставляет там пометку «удалено дата время». */
+(function (global) {
+  'use strict';
+  const M = global.LifeAlbumModel, U = global.LifeAlbumUi, UIK = 'album-ui', esc = U.esc;
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {};
+    const core = ctxIn.core || global.LifeCore, S = global.LifeAlbumStore.create(core), TZ = core.TZ;
+    U.ensureCss();
+    const root = document.createElement('div'); root.className = 'al-app'; el.appendChild(root);
+    const u0 = core.store.get(UIK, null) || {}, ui = { tags: Array.isArray(u0.tags) ? u0.tags : [], text: '' };
+    let alive = true, msg = '', busy = '', tagFor = null, delAsk = null, mgr = false;
+    const saveUi = () => core.store.set(UIK, { tags: ui.tags });
+    const cur = () => M.filter(S.images, ui.tags, ui.text);
+
+    function render() {
+      if (!alive) return;
+      const keepQ = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.f === 'q';
+      ui.tags = ui.tags.filter(t => S.tagList().includes(t) || !S.images.length);
+      const all = S.tagList(), list = cur();
+      let h = `<div class="al-row"><h2 style="margin:0">Альбом</h2><span class="al-mut">${S.images.length ? 'Картинок: ' + S.images.length + (list.length !== S.images.length ? ', показано ' + list.length : '') : ''}</span><span class="al-sp"></span>
+        <input class="al-in" data-f="q" type="search" placeholder="Поиск по имени" value="${esc(ui.text)}">
+        <label class="al-btn primary" ${S.hasTable ? '' : 'style="opacity:.5;pointer-events:none"'}>+ Добавить картинки<input type="file" data-f="up" accept="image/jpeg,image/png" multiple hidden></label></div>`;
+      if (S.note) h += `<div class="al-warn">${esc(S.note)}</div>`;
+      if (msg) h += `<div class="al-warn">${esc(msg)}</div>`;
+      if (busy) h += `<div class="al-mut">${esc(busy)}</div>`;
+      if (S.state === 'loading') h += '<div class="al-mut">Загрузка…</div>';
+      if (S.hasTable) {
+        h += `<div class="al-tags"><span class="al-mut">Теги:</span>${all.map(t => `<button class="al-tg ${ui.tags.includes(t) ? 'on' : ''}" data-a="tgf" data-t="${esc(t)}" title="Фильтр: показать картинки с этим тегом (с несколькими — только с каждым из них)">${esc(t)}</button>${mgr ? `<button class="al-btn sm" data-a="tgren" data-t="${esc(t)}" title="Переименовать">✎</button><button class="al-btn sm" data-a="tgdel" data-t="${esc(t)}" title="Удалить тег">✕</button>` : ''}`).join('')}
+          <button class="al-tg" data-a="tgadd">+ Тег</button>${ui.tags.length ? '<button class="al-tg" data-a="tgclear">сбросить</button>' : ''}${all.length ? `<button class="al-btn sm" data-a="tgmgr">${mgr ? 'Готово' : 'Править теги'}</button>` : ''}</div>`;
+        h += '<div class="al-gr">' + list.map(im => {
+          const n = S.useCount(im.id), tg = tagFor === im.id;
+          return `<div class="al-card" data-id="${esc(im.id)}"><button class="al-pic" data-a="view" data-id="${esc(im.id)}" title="Открыть"><img ${'src'}="${im.thumb}" alt="${esc(im.name)}"></button>
+            <div class="al-nm" data-a="rename" data-id="${esc(im.id)}" title="Клик: переименовать">${esc(im.name || 'без имени')}</div>
+            <div class="al-mut">${esc(M.fmtDT(im.created_at, TZ))} · ${im.w}×${im.h} · ${M.kb(im.bytes || 0)}${n ? ' · прикреплена: ' + n : ''}</div>
+            <div class="al-ct">${(im.tags || []).map(t => `<button class="al-tg on" data-a="tgrm" data-id="${esc(im.id)}" data-t="${esc(t)}" title="Клик: снять тег">${esc(t)}</button>`).join('')}<button class="al-tg" data-a="tgpick" data-id="${esc(im.id)}">${tg ? '×' : '+ Тег'}</button></div>
+            ${tg ? `<div class="al-tp">${all.filter(t => !(im.tags || []).includes(t)).map(t => `<button class="al-tg" data-a="tgadd1" data-id="${esc(im.id)}" data-t="${esc(t)}">${esc(t)}</button>`).join('') || '<span class="al-mut">нет свободных тегов: создайте «+ Тег» выше</span>'}</div>` : ''}
+            <div class="al-ac"><button class="al-btn sm" data-a="del" data-id="${esc(im.id)}">${delAsk === im.id ? 'Точно удалить?' : 'Удалить'}</button></div></div>`;
+        }).join('') + '</div>';
+        if (S.state === 'ready' && !S.images.length) h += '<div class="al-mut" style="margin-top:14px">Пока пусто. Нажмите «+ Добавить картинки» (JPG или PNG): в базе хранится сжатая копия до 1400 px и мини-копия для списка.</div>';
+        else if (S.images.length && !list.length) h += '<div class="al-mut" style="margin-top:14px">Нет картинок с такими тегами или именем.</div>';
+      }
+      root.innerHTML = h;
+      if (keepQ) { const q = root.querySelector('[data-f="q"]'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+    }
+    S.onChange = render;
+
+    root.addEventListener('click', async ev => {
+      const t = ev.target.closest('[data-a]'); if (!t) { if (tagFor) { tagFor = null; render(); } return; }
+      const a = t.dataset.a, id = t.dataset.id; msg = '';
+      if (a === 'view') { const ids = cur().map(x => x.id); U.viewer(S, ids, Math.max(0, ids.indexOf(id)), TZ); return; }
+      if (a === 'tgf') { const k = ui.tags.indexOf(t.dataset.t); if (k >= 0) ui.tags.splice(k, 1); else ui.tags.push(t.dataset.t); saveUi(); render(); return; }
+      if (a === 'tgclear') { ui.tags = []; saveUi(); render(); return; }
+      if (a === 'tgmgr') { mgr = !mgr; render(); return; }
+      if (a === 'tgadd') { const n = global.prompt('Новый тег:'); if (n !== null) { const r = S.addTag(n); if (!r.ok) msg = r.msg; render(); } return; }
+      if (a === 'tgren') { const old = t.dataset.t, n = global.prompt('Новое название тега «' + old + '»:', old); if (n !== null) { const r = await S.renameTag(old, n); if (!r.ok) msg = r.msg; else { const k = ui.tags.indexOf(old); if (k >= 0) { ui.tags[k] = M.normTag(n); saveUi(); } } render(); } return; }
+      if (a === 'tgdel') { const nm = t.dataset.t, c = S.images.filter(x => x.tags.includes(nm)).length; if (global.confirm('Удалить тег «' + nm + '»?' + (c ? ' У картинок (' + c + ') он будет снят.' : ''))) { await S.deleteTag(nm); ui.tags = ui.tags.filter(x => x !== nm); saveUi(); render(); } return; }
+      if (a === 'tgpick') { tagFor = tagFor === id ? null : id; ev.stopPropagation(); render(); return; }
+      if (a === 'tgadd1' || a === 'tgrm') { const im = S.byId(id); if (!im) return; const n = a === 'tgrm' ? im.tags.filter(x => x !== t.dataset.t) : im.tags.concat(t.dataset.t); await S.setTags(id, n); render(); return; }
+      if (a === 'rename') { const im = S.byId(id); if (!im) return; const n = global.prompt('Название картинки:', im.name); if (n !== null) await S.rename(id, n); render(); return; }
+      if (a === 'del') {
+        if (delAsk !== id) { delAsk = id; render(); setTimeout(() => { if (delAsk === id) { delAsk = null; if (alive) render(); } }, 4000); return; }
+        delAsk = null; const n = S.useCount(id); if (n && !global.confirm('Картинка прикреплена в ' + n + ' местах (Вещицы, Дневник). Там останется пометка «удалено» с датой и временем. Удалить?')) { render(); return; }
+        S.del(id); render();
+      }
+    });
+    root.addEventListener('input', ev => { if (ev.target.dataset.f === 'q') { ui.text = ev.target.value; render(); } });
+    root.addEventListener('change', async ev => {
+      if (ev.target.dataset.f !== 'up') return; const files = Array.from(ev.target.files || []); ev.target.value = ''; if (!files.length) return; msg = '';
+      const errs = []; let n = 0;
+      for (const f of files) { busy = 'Обработка ' + (n + errs.length + 1) + ' из ' + files.length + '…'; render(); try { S.add(await U.prepare(f)); n++; } catch (e) { errs.push(e.message || String(e)); } }
+      busy = ''; msg = errs.join('; '); render();
+    });
+    S.load();
+    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; el.innerHTML = ''; } };
+  }
+  global.LifeModules = global.LifeModules || {};
+  global.LifeModules.album = { id: 'album', title: 'Альбом', mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/state-model.js ---- */
 /* «Состояние» (компьютер): чистые расчёты без экрана и без базы. window.LifeStateModel.
    Данные те же, что у телефонной вкладки «Эмоции»: отметка (mood_marks) = момент, сила −5…5, комментарий, чувства (mood_tags).
@@ -12321,6 +12736,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     chat: svg('<path d="M4 5.500h10a1.500 1.500 0 011.500 1.500v5a1.500 1.500 0 01-1.500 1.500H8.500L5.500 16v-2.500H4A1.500 1.500 0 012.500 12V7A1.500 1.500 0 014 5.500z"/><path d="M18 9.500h1.500A1.500 1.500 0 0121 11v5a1.500 1.500 0 01-1.500 1.500H18.500V20l-3-2.500H11"/>'),
     shelf: svg('<path d="M5 20V6.5a1.500 1.500 0 011.500-1.500H9v15"/><path d="M9 20V5h3.500v15"/><path d="M15.200 20.200l-1-15 3.300-.4 2 15z"/><path d="M4 20h17"/>'),
     book: svg('<path d="M5 4.5h11a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'),
+    photo: svg('<rect x="3.500" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.700"/><path d="M4 17l5-4.500 3.500 3 3-2.500 4.500 4"/>'),
     pot: svg('<path d="M5 10h14v6a4 4 0 01-4 4H9a4 4 0 01-4-4z"/><path d="M3.500 10h17"/><path d="M9 7c0-1.500 1.500-1.500 1.500-3M14 7c0-1.500 1.500-1.500 1.500-3"/>'),
     heart: svg('<path d="M12 20s-7.5-4.500-7.5-10A4.3 4.3 0 0112 7.5 4.3 4.3 0 0119.500 10c0 5.5-7.5 10-7.5 10z"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500V21M3 12h2.5M18.500 12H21M5.600 5.600l1.8 1.8M16.600 16.600l1.8 1.8M5.600 18.400l1.8-1.8M16.600 7.400l1.8-1.8"/>')
@@ -12403,6 +12819,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       { id: 'library', title: 'Библиотека', rail: 'Библиотека', icon: 'shelf', mount: (box, ctx) => global.LifeModules.library.mount(box, ctx) },
       { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat', mount: (box, ctx) => global.LifeModules.lang.mount(box, ctx) },
       { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot', mount: (box, ctx) => global.LifeModules.kitchen.mount(box, ctx) },
+      { id: 'album', title: 'Альбом', rail: 'Альбом', icon: 'photo', mount: (box, ctx) => global.LifeModules.album.mount(box, ctx) },
       { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart', mount: (box, ctx) => global.LifeModules.state.mount(box, ctx) },
       { id: 'settings', title: 'Настройки', menu: true, mount: (box, ctx) => global.LifeModules.settings.mount(box, ctx) },
       { id: 'data', title: 'Данные', menu: true, mount: (box, ctx) => global.LifeModules.data.mount(box, ctx) },
