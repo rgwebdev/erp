@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D190_M48_S44";</script>
+<script>window.LIFE_BUILD = "D191_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -475,7 +475,7 @@
       <div class="th-bar">
         <button class="th-btn primary" data-act="g-new">+ Группа</button><button class="th-btn primary" data-act="t-new">+ Вещица</button>
         <button class="th-btn" data-act="f-status"></button><button class="th-btn" data-act="f-review"></button>
-        <button class="th-btn" data-act="expand"></button><button class="th-btn" data-act="cur" title="Показывать суммы в тенге или в долларах"></button>
+        <button class="th-btn" data-act="expand"></button><button class="th-btn" data-act="cur" title="Показывать суммы в тенге или в долларах"></button><button class="th-btn" data-act="rate" title="Курс доллара: сколько тенге в одном $"></button>
         <span class="th-sum"></span><span class="th-sync"></span></div>
       <div class="th-note" hidden></div><div class="th-list"></div></section></div>`;
     const root = el.firstElementChild, $ = s => root.querySelector(s);
@@ -559,6 +559,7 @@
       $('[data-act="f-review"]').textContent = REVIEW[ui.thr];
       $('[data-act="expand"]').textContent = groups.some(g => !isCol(g)) ? 'Свернуть всё' : 'Развернуть всё';
       $('[data-act="cur"]').textContent = ui.usd ? '$' : sym(baseCode());
+      { const r = usdRate(); $('[data-act="rate"]').textContent = 'Курс $' + (r ? ': ' + (+r).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : ' не задан'); }
       const n = $('.th-note'); n.hidden = !note; n.textContent = note;
       syncBadge(); if (state === 'ready') applyFocus();
     }
@@ -767,6 +768,18 @@
         });
       if (AL && t) { alSec = { id: t.id, sec: fm.querySelector('[data-alsec]') }; fillAlSec(); }
     }
+    /* курс доллара: новая запись курса на сегодня (старые остаются историей; берётся самая свежая по дате) */
+    function rateForm() {
+      let last = null; fx.forEach(r => { if (r.currency === 'USD' && !r.deleted_at && (!last || r.on_date > last.on_date)) last = r; });
+      modal('Курс доллара', `<p style="margin:0 0 8px;opacity:.75;font-size:13px">Сколько ${esc(sym(baseCode()))} в одном $. ${last ? 'Сейчас: ' + esc(num(+last.rate)) + ' (с ' + esc(last.on_date) + ').' : 'Пока не задан.'}</p>` + field('Курс', `<input name="rate" inputmode="decimal" value="${last ? esc(String(+last.rate)) : ''}" placeholder="например 520">`),
+        f => {
+          const r = parseMoney(f.elements.rate.value.trim()); if (!(r > 0) || r > 100000000) { alert('Введите курс: число больше нуля.'); return false; }
+          const day = core.localDate(), now = new Date().toISOString(), row = { currency: 'USD', on_date: day, rate: r, created_at: now, updated_at: now, deleted_at: null };
+          try { core.commit({ writes: [{ table: 'fx_rates', rows: [row] }], journal: [{ op: 'change', module: 'things', entity_kind: 'fx_rate', entity_id: 'USD:' + day, summary: 'Курс доллара: ' + r }], owner: core.me() }); }
+          catch (e) { alert(e.message || 'Не удалось сохранить курс'); return false; }
+          fx = fx.filter(x => !(x.currency === 'USD' && x.on_date === day)).concat(row); cacheSave(); note = ''; render();
+        });
+    }
     function groupForm(id, parentId) {
       const g = id ? groups.find(x => x.id === id) : null, excl = new Set(g ? [g.id].concat(descendants(g.id).map(x => x.id)) : []);
       const pid = g ? parentOf(g) : (parentId || null);
@@ -821,6 +834,7 @@
         case 'f-status': ui.ths = (ui.ths + 1) % 3; uiSave(); render(); break;
         case 'f-review': ui.thr = (ui.thr + 1) % 3; uiSave(); render(); break;
         case 'expand': { const open = groups.some(g => !isCol(g)); groups.forEach(g => { ui.col[g.id] = open; }); uiSave(); render(); break; }
+        case 'rate': rateForm(); break;
         case 'cur': if (!ui.usd && !usdRate()) { note = 'Курс доллара не задан (таблица fx_rates).'; render(); break; } ui.usd = !ui.usd; uiSave(); render(); break;
         case 'reload': load(); break;
       }
@@ -2256,7 +2270,9 @@
     'overview.buyFont': { type: 'int', def: 14, min: 9, max: 30, step: 1, unit: 'px', label: 'Карусель «Можно купить»: шрифт' },
     'overview.crFont': { type: 'int', def: 14, min: 9, max: 30, step: 1, unit: 'px', label: 'Карусель «Можно сделать»: шрифт' },
     'overview.slFont': { type: 'int', def: 14, min: 9, max: 30, step: 1, unit: 'px', label: 'Карусель «Спящие дела»: шрифт' },
-    'overview.crSec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель: интервал смены' },
+    'overview.crSec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель «Можно сделать»: интервал смены' },
+    'overview.slSec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель «Спящие дела»: интервал смены' },
+    'overview.buySec': { type: 'enum', def: '1', opts: [['0.5', '0,5 с'], ['1', '1 с'], ['1.5', '1,5 с'], ['2', '2 с'], ['3', '3 с'], ['5', '5 с']], label: 'Карусель «Можно купить»: интервал смены' },
     'overview.crKind': { type: 'enum', def: 'tasks', opts: [['tasks', 'Только задачи'], ['all', 'Задачи и проекты']], label: 'Карусель: что показывать' },
     'overview.freeOnly': { type: 'bool', def: false, label: 'Только бесплатные дела' },
     'overview.tracksDays': { type: 'enum', def: '14', opts: [['14', '14 дней'], ['28', '28 дней']], label: 'Треки: период' },
@@ -9200,13 +9216,13 @@ window.LifeAlbumCss = `
     o = o || {}; const { o: ov, close } = overlay('al-pk'); const sel = new Set(); let tags = [], text = '', msg = '', busy = false;
     const have = () => new Set(S.linksOf(module, ref).map(l => l.image_id));
     function render() {
-      const hv = have(), list = M.filter(S.images, tags, text).filter(im => !hv.has(im.id)), all = S.tagList();
-      ov.innerHTML = `<div class="al-pm"><div class="al-vh"><b>Картинки из Альбома</b><input class="al-in" data-f="q" placeholder="Поиск по имени" value="${esc(text)}"><span class="al-sp"></span>
+      const hv = o.single ? new Set() : have(), list = M.filter(S.images, tags, text).filter(im => !hv.has(im.id)), all = S.tagList();
+      ov.innerHTML = `<div class="al-pm"><div class="al-vh"><b>${o.single ? 'Выберите картинку' : 'Картинки из Альбома'}</b><input class="al-in" data-f="q" placeholder="Поиск по имени" value="${esc(text)}"><span class="al-sp"></span>
         <label class="al-btn">+ Загрузить новые<input type="file" data-f="up" accept="image/jpeg,image/png" multiple hidden></label><button class="al-btn" data-al="pclose">Закрыть</button></div>
         ${all.length ? `<div class="al-tags"><span class="al-mut">Теги (нужны все выбранные):</span>${all.map(t => `<button class="al-tg ${tags.includes(t) ? 'on' : ''}" data-al="ptag" data-t="${esc(t)}">${esc(t)}</button>`).join('')}${tags.length ? '<button class="al-tg" data-al="pnone">сбросить</button>' : ''}</div>` : ''}
         ${msg ? `<div class="al-warn">${esc(msg)}</div>` : ''}
         <div class="al-gr">${busy ? '<div class="al-mut">Загрузка…</div>' : ''}${list.map(im => `<button class="al-cd ${sel.has(im.id) ? 'sel' : ''}" data-al="ppick" data-id="${esc(im.id)}" title="${esc(im.name)}"><img ${'src'}="${im.thumb}" alt=""><span>${esc(im.name)}</span></button>`).join('') || (busy ? '' : `<div class="al-mut">${S.images.length ? 'Нет подходящих картинок (или все уже прикреплены).' : 'В Альбоме пока нет картинок: загрузите.'}</div>`)}</div>
-        <div class="al-ft"><button class="al-btn primary" data-al="pok" ${sel.size ? '' : 'disabled'}>Прикрепить${sel.size ? ' (' + sel.size + ')' : ''}</button></div></div>`;
+        <div class="al-ft"><button class="al-btn primary" data-al="pok" ${sel.size ? '' : 'disabled'}>${o.single ? 'Выбрать' : 'Прикрепить' + (sel.size ? ' (' + sel.size + ')' : '')}</button></div></div>`;
       const q = ov.querySelector('[data-f="q"]'); if (q && document.activeElement === document.body) { /* фокус не отбираем */ }
     }
     ov.addEventListener('click', e => {
@@ -9214,7 +9230,8 @@ window.LifeAlbumCss = `
       if (e.target === ov || a === 'pclose') { close(); return; }
       if (a === 'ptag') { const x = t.dataset.t, k = tags.indexOf(x); if (k >= 0) tags.splice(k, 1); else tags.push(x); render(); }
       else if (a === 'pnone') { tags = []; render(); }
-      else if (a === 'ppick') { const id = t.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id); render(); }
+      else if (a === 'ppick') { const id = t.dataset.id; if (sel.has(id)) sel.delete(id); else { if (o.single) sel.clear(); sel.add(id); } render(); }
+      else if (a === 'pok' && o.single) { const id = Array.from(sel)[0]; close(); if (o.onPick && id) o.onPick(id); }
       else if (a === 'pok') { const n = S.attach(module, ref, Array.from(sel), o.what); close(); if (o.onDone) o.onDone(n); }
     });
     ov.addEventListener('input', e => { if (e.target.dataset.f === 'q') { text = e.target.value; const pos = e.target.selectionStart; render(); const q = ov.querySelector('[data-f="q"]'); q.focus(); q.setSelectionRange(pos, pos); } });
@@ -10808,7 +10825,16 @@ window.LifeStateCss = `
   /* дела для карусели: невыполненные задачи (kind='tasks') или задачи и проекты ('all'), цвет — цвет сферы */
   function carousel(model, kind, SM, now) {
     if (!model) return []; const cx = SM ? SM.buildCtx(model, now || Date.now()) : null; const col = {}, nm = {}; model.spheres.forEach(x => { col[x.id] = x.color; nm[x.id] = x.name; });
-    const idx = indexOf(model); return model.items.filter(i => !i.done && (kind === 'all' || i.type === 'task') && col[i.sphereId] && !(cx && cx.status(i).k === 'blocked')).map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId], parent: parentName(model, idx, i) }));
+    const idx = indexOf(model); return model.items.filter(i => !i.done && (kind === 'all' || i.type === 'task') && col[i.sphereId] && !(cx && cx.status(i).k === 'blocked')).map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId], parent: parentName(model, idx, i), money: planOf(cx, i).money, min: planOf(cx, i).min }));
+  }
+  /* плановые деньги и минуты дела (у проекта — вместе с вложенными) */
+  function planOf(cx, i) { const c = cx && cx.calc ? cx.calc(i.id) : i; return { money: +c.planMoney || 0, min: +c.planMin || 0 }; }
+  const inR = (v, r) => (r.from === '' || r.from == null || v >= +r.from) && (r.to === '' || r.to == null || v <= +r.to);
+  /* фильтр «Можно сделать»: mf/tf — null (все), 'zero' (ноль) или диапазон {from,to}; дело проходит, если и деньги, и время подходят */
+  function mtFilter(list, mf, tf) {
+    if (!mf && !tf) return list;
+    const ok = (v, f) => !f || (f === 'zero' ? v < 0.005 : inR(v, f));
+    return list.filter(x => ok(x.money || 0, mf) && ok(x.min || 0, tf));
   }
   /* спящие дела (статус «серый» — без движения): невыполненные дела сфер с цветом сферы */
   function sleeping(SM, model, now) {
@@ -10821,7 +10847,7 @@ window.LifeStateCss = `
     return (things || []).filter(t => !t.have && !t.deleted_at && (+t.cost || 0) >= lo && (+t.cost || 0) <= hi)
       .map(t => ({ id: t.id, title: t.name, type: 'thing', color: '#c9a227', sphere: '', cost: +t.cost || 0, parent: (t.group_id && groupNames && groupNames[t.group_id]) || '' }));
   }
-  global.LifeOverviewModel = { buyList, sleeping, carousel, pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
+  global.LifeOverviewModel = { mtFilter, buyList, sleeping, carousel, pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
 })(window);
 
 </script>
@@ -10914,6 +10940,7 @@ window.LifeOverviewCss = `
 .ov-cri{height:var(--rh,34px);margin-bottom:4px;display:flex;align-items:center;padding:0 14px;border-radius:9px;cursor:pointer;background:color-mix(in srgb,var(--c) 42%,#fff);border-left:6px solid var(--c);color:#1f2a24;font-weight:600;font-size:var(--fs,14px);overflow:hidden}
 .ov-cri span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ov-cri:hover{filter:brightness(.96)}.ov-crm{min-height:18px;font-size:12px;color:var(--ui-mut);margin-top:4px}
 @media(max-width:1280px){.ov{flex-direction:column}.ov-side{width:100%;flex-direction:row;flex-wrap:wrap}.ov-side>*{flex:1 1 280px}}
+.ov-cell.hasbg{background-image:var(--bgo),var(--bgi);background-size:cover;background-position:center;border-radius:var(--ui-radius,12px)}.ov-cell.hasbg>*:not(.ov-eh):not(.ov-er){background:transparent}
 @media(max-width:980px){.ov-tiles{grid-template-columns:repeat(2,1fr)}.ov-two,.ov-plan{grid-template-columns:1fr}}
 /* сетка раскладки (12 колонок, строка 24px); положение ячейки задают --x --y --w --h */
 .ov-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:24px;gap:var(--ui-gap);position:relative}
@@ -10944,11 +10971,10 @@ window.LifeOverviewCss = `
 .ov-eht{flex:1 1 auto;cursor:grab;touch-action:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px}
 .ov-ehb{font:inherit;border:0;background:transparent;cursor:pointer;color:var(--ui-text);padding:2px 6px;border-radius:6px}.ov-ehb:hover{background:var(--ui-line)}
 .ov-er{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;z-index:6;background:linear-gradient(135deg,transparent 55%,var(--ui-mut) 55%,var(--ui-mut) 62%,transparent 62%,transparent 74%,var(--ui-mut) 74%,var(--ui-mut) 81%,transparent 81%)}
-.ov-pop2{position:fixed;z-index:200;width:260px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.ov-pop2{max-height:82vh;overflow:auto;position:fixed;z-index:200;width:260px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .ov-pop2 h3{margin:0;font-size:14px}.ov-pop2 label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ui-mut)}.ov-pop2 label.ck{flex-direction:row;align-items:center;gap:6px}
 @media(max-width:980px){.ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto}.ov-cell,.ov-cell.big{grid-column:auto;grid-row:auto}.ov-cell.big,.ov-cell.srch{grid-column:1 / -1}.ov-cell>.ui-card,.ov-cell>.ov-tile{overflow:visible}.ov-etop{display:none}}
 `;
-
 </script>
 <script>
 /* ---- modules/overview-layout-model.js ---- */
@@ -10960,9 +10986,9 @@ window.LifeOverviewCss = `
   /* min — наименьший размер; w,h — размер при добавлении из палитры; gear — настройки виджета (ключи 'overview.<ключ>') */
   const BLOCKS = {
     search: { title: 'Поиск и быстрая запись', w: 12, h: 2, minW: 3, minH: 2 },
-    carousel: { title: 'Можно сделать:', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'crSec', 'crKind'], font: 'crFont' },
-    buy: { title: 'Можно купить', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'crSec'], font: 'buyFont', ranges: true },
-    sleeping: { title: 'Спящие дела', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'crSec'], font: 'slFont' },
+    carousel: { title: 'Можно сделать:', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'crSec', 'crKind'], font: 'crFont', rsets: ['money', 'time'] },
+    buy: { title: 'Можно купить', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'buySec'], font: 'buyFont', rsets: ['buy'] },
+    sleeping: { title: 'Спящие дела', w: 12, h: 7, minW: 3, minH: 3, gear: ['crRows', 'slSec'], font: 'slFont' },
     spheres: { title: 'Сферы жизни', w: 12, h: 12, minW: 4, minH: 4, gear: ['spheresSort', 'spheresOpen', 'itemLimit', 'freeOnly'] },
     tracks: { title: 'Треки', w: 6, h: 10, minW: 3, minH: 3, gear: ['tracksDays', 'tracksKind', 'tracksSort'] },
     diary: { title: 'Дневник', w: 6, h: 10, minW: 3, minH: 4 },
@@ -11079,7 +11105,7 @@ window.LifeOverviewCss = `
       g.querySelectorAll('.ov-cell').forEach(c => {
         if (c.querySelector(':scope > .ov-eh')) return; const id = c.dataset.w, m = LM.meta(id, api.tileNames()) || {};
         const eh = document.createElement('div'); eh.className = 'ov-eh';
-        eh.innerHTML = `<span class="ov-eht" data-ed="grab">⠿ ${esc(api.titleOf(id))}</span>${m.font ? '<button class="ov-ehb" data-ed="fm" title="Шрифт меньше">A−</button><button class="ov-ehb" data-ed="fp" title="Шрифт больше">A+</button>' : ''}${m.gear ? '<button class="ov-ehb" data-ed="gear" title="Настройки виджета">⚙</button>' : ''}<button class="ov-ehb" data-ed="del" title="Убрать с экрана">✕</button>`;
+        eh.innerHTML = `<span class="ov-eht" data-ed="grab">⠿ ${esc(api.titleOf(id))}</span>${m.font ? '<button class="ov-ehb" data-ed="fm" title="Шрифт меньше">A−</button><button class="ov-ehb" data-ed="fp" title="Шрифт больше">A+</button>' : ''}${m.title && id !== 'search' || m.gear ? '<button class="ov-ehb" data-ed="gear" title="Настройки виджета и фон">⚙</button>' : ''}<button class="ov-ehb" data-ed="del" title="Убрать с экрана">✕</button>`;
         c.appendChild(eh); const r = document.createElement('i'); r.className = 'ov-er'; r.dataset.ed = 'size'; r.title = 'Растянуть'; c.appendChild(r);
       });
       buildBar();
@@ -11090,24 +11116,28 @@ window.LifeOverviewCss = `
     /* шестерёнка: параметры виджета из общего каталога настроек */
     function closePop() { if (pop) { pop.remove(); pop = null; } }
     let popFor = null;
-    const rangesHtml = () => '<div class="ov-rg"><b>Ценовые интервалы</b><span class="ov-ets">кнопка в карусели переключает «ВСЕ» → интервалы по кругу; пусто — без границы</span>'
-      + api.buyRanges.get().map((r, i) => `<div class="ov-rgr" data-i="${i}"><input class="ui-in" data-rg="name" placeholder="Название" value="${esc(r.name)}"><input class="ui-in" data-rg="from" type="number" min="0" placeholder="от" value="${esc(r.from)}"><input class="ui-in" data-rg="to" type="number" min="0" placeholder="до" value="${esc(r.to)}"><button class="ov-ehb" data-ed="rgdel" data-i="${i}" title="Удалить интервал">✕</button></div>`).join('')
-      + '<button class="ui-btn sm" data-ed="rgadd">+ Интервал</button></div>';
+    const RTXT = { buy: ['Ценовые интервалы', 'кнопка в карусели переключает «ВСЕ» → интервалы по кругу; пусто — без границы', 'от', 'до'], money: ['Диапазоны денег («Деньги»)', 'кнопка «Деньги» в карусели: Все → Бесплатные → ваши диапазоны; сумма — плановые расходы дела, ₸', 'от, ₸', 'до, ₸'], time: ['Диапазоны времени («Время»)', 'кнопка «Время» в карусели: Любое время → Без времени → ваши диапазоны; время — плановые минуты дела', 'от, мин', 'до, мин'] };
+    const rangesHtml = k => { const T = RTXT[k]; return `<div class="ov-rg" data-rk="${k}"><b>${T[0]}</b><span class="ov-ets">${T[1]}</span>`
+      + api.rangeSets[k].get().map((r, i) => `<div class="ov-rgr" data-rk="${k}" data-i="${i}"><input class="ui-in" data-rg="name" placeholder="Название" value="${esc(r.name)}"><input class="ui-in" data-rg="from" type="number" min="0" placeholder="${T[2]}" value="${esc(r.from)}"><input class="ui-in" data-rg="to" type="number" min="0" placeholder="${T[3]}" value="${esc(r.to)}"><button class="ui-btn sm" data-ed="rgdel" data-rk="${k}" data-i="${i}" title="Удалить">✕</button></div>`).join('')
+      + `<button class="ui-btn sm" data-ed="rgadd" data-rk="${k}">+ Диапазон</button></div>`; };
+    /* фон виджета: картинка из Альбома и её яркость в процентах */
+    const bgHtml = id => { const b = api.bg.get(id); return `<div class="ov-rg"><b>Фон виджета</b><span class="ov-ets">картинка из «Альбома»; яркость 100% — без изменений</span><div class="ov-rgr"><button class="ui-btn sm" data-ed="bgpick">${b ? 'Другая картинка…' : 'Выбрать из Альбома…'}</button>${b ? '<button class="ui-btn sm" data-ed="bgdel">Убрать</button>' : ''}</div>${b ? `<label>Яркость, %<input class="ui-in" type="number" data-bgp="1" min="10" max="150" step="5" value="${esc(b.pct)}"></label>` : ''}</div>`; };
     function gear(btn, id) {
-      closePop(); const m = LM.meta(id, api.tileNames()); if (!m || !m.gear) return;
+      closePop(); const m = LM.meta(id, api.tileNames()); if (!m) return;
       pop = document.createElement('div'); pop.className = 'ov-pop2 ui-card';
-      pop.innerHTML = `<h3>${esc(api.titleOf(id))}</h3>` + m.gear.map(k => {
+      pop.innerHTML = `<h3>${esc(api.titleOf(id))}</h3>` + (m.gear || []).map(k => {
         const d = api.catalog['overview.' + k]; if (!d) return ''; const v = api.cfgGet(k);
         if (d.type === 'enum') return `<label>${esc(d.label)}<select class="ui-in" data-k="${k}">${d.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
         if (d.type === 'int') return `<label>${esc(d.label)}<input class="ui-in" type="number" data-k="${k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(v)}"></label>`;
         if (d.type === 'bool') return `<label class="ck"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${esc(d.label)}</label>`;
         return '';
-      }).join('') + (m.ranges ? rangesHtml() : '') + '<button class="ui-btn sm" data-ed="gclose">Закрыть</button>';
+      }).join('') + (m.rsets || []).map(rangesHtml).join('') + (id === 'search' ? '' : bgHtml(id)) + '<button class="ui-btn sm" data-ed="gclose">Закрыть</button>';
       popFor = { btn, id };
       host.appendChild(pop); const b = btn.getBoundingClientRect(), pw = 260;
-      pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, b.right - pw)) + 'px'; pop.style.top = Math.min(window.innerHeight - 40, b.bottom + 6) + 'px';
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, b.right - pw)) + 'px'; pop.style.top = Math.max(8, Math.min(b.bottom + 6, window.innerHeight - pop.offsetHeight - 8)) + 'px';
       pop.addEventListener('change', e => {
-        const t = e.target; if (t.dataset && t.dataset.rg) { const rows = [...pop.querySelectorAll('.ov-rgr')].map(r => ({ name: r.querySelector('[data-rg=name]').value, from: r.querySelector('[data-rg=from]').value, to: r.querySelector('[data-rg=to]').value })); api.buyRanges.set(rows); return; }
+        const t = e.target; if (t.dataset && t.dataset.rg) { const rk = t.closest('.ov-rgr').dataset.rk, rows = [...pop.querySelectorAll('.ov-rgr[data-rk="' + rk + '"]')].map(r => ({ name: r.querySelector('[data-rg=name]').value, from: r.querySelector('[data-rg=from]').value, to: r.querySelector('[data-rg=to]').value })); api.rangeSets[rk].set(rows); return; }
+        if (t.dataset && t.dataset.bgp) { api.bg.setPct(popFor.id, t.value); return; }
         const k = t.dataset && t.dataset.k; if (!k) return; const d = api.catalog['overview.' + k];
         let v = t.type === 'checkbox' ? t.checked : d.type === 'int' ? Math.max(d.min, Math.min(d.max, Math.round(+t.value) || d.def)) : t.value; api.cfgSet(k, v);
       });
@@ -11137,8 +11167,10 @@ window.LifeOverviewCss = `
       if (a === 'del' && cell) { closePop(); api.save(LM.remove(api.getItems(), cell.dataset.w)); }
       else if (a === 'gear' && cell) gear(t, cell.dataset.w);
       else if ((a === 'fm' || a === 'fp') && cell) { const m = LM.meta(cell.dataset.w, api.tileNames()), d = api.catalog['overview.' + m.font]; api.cfgSet(m.font, Math.max(d.min, Math.min(d.max, (+api.cfgGet(m.font) || d.def) + (a === 'fp' ? 1 : -1)))); }
-      else if (a === 'rgadd' && popFor) { const l = api.buyRanges.get(); l.push({ name: 'Интервал ' + (l.length + 1), from: 0, to: '' }); api.buyRanges.set(l); const pf = popFor; gear(pf.btn, pf.id); }
-      else if (a === 'rgdel' && popFor) { const l = api.buyRanges.get(); l.splice(+t.dataset.i, 1); api.buyRanges.set(l); const pf = popFor; gear(pf.btn, pf.id); }
+      else if (a === 'rgadd' && popFor) { const R = api.rangeSets[t.dataset.rk], l = R.get(); l.push({ name: 'Диапазон ' + (l.length + 1), from: 0, to: '' }); R.set(l); const pf = popFor; gear(pf.btn, pf.id); }
+      else if (a === 'rgdel' && popFor) { const R = api.rangeSets[t.dataset.rk], l = R.get(); l.splice(+t.dataset.i, 1); R.set(l); const pf = popFor; gear(pf.btn, pf.id); }
+      else if (a === 'bgpick' && popFor) { const pf = popFor; api.bg.pick(pf.id, () => gear(pf.btn, pf.id)); }
+      else if (a === 'bgdel' && popFor) { api.bg.clear(popFor.id); const pf = popFor; gear(pf.btn, pf.id); }
       else if (a === 'gclose') closePop();
       else if (a === 'add') api.save(LM.add(api.getItems(), t.dataset.id, api.tileNames()));
       else if (a === 'compact') api.save(LM.compact(LM.copy(api.getItems())));
@@ -11202,7 +11234,7 @@ window.LifeSettingsCss = `
   const M = global.LifeSettingsModel;
   global.LifeModules = global.LifeModules || {};
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const SECS0 = [['profile', 'Профиль'], ['theme', 'Оформление'], ['modules', 'Модули'], ['widgets', 'Виджеты'], ['overview', 'Обзор'], ['timers', 'Таймеры'], ['presets', 'Наборы и сброс']];
+  const SECS0 = [['profile', 'Профиль'], ['theme', 'Оформление'], ['modules', 'Модули'], ['widgets', 'Виджеты'], ['overview', 'Обзор'], ['things', 'Вещицы'], ['timers', 'Таймеры'], ['presets', 'Наборы и сброс']];
   const SEC_INV = ['invites', 'Приглашения'];
   const SEC_KEY = 'lifeerp-settings-sec';
   const START = { bg: '#f1efea', card: '#ffffff', text: '#1f2a24' };
@@ -11349,7 +11381,7 @@ window.LifeSettingsCss = `
         <div class="se-sub">Правая колонка</div>${orderList('overview.side', 'overview.sideHidden', M.OV_SIDE)}
         <div class="se-sub">Строка поиска</div><div class="se-row"><label>Показывать строку поиска и «Быструю запись»<small>всегда вверху страницы</small></label><div class="v"><input type="checkbox" data-show="overview.hidden" data-id="search" ${V('overview.hidden').includes('search') ? '' : 'checked'}></div></div>
         <div class="se-sub">Сферы жизни</div>${selRow('overview.spheresSort')}${rangeRow('overview.spheresOpen')}${rangeRow('overview.itemLimit')}${boolRow('overview.freeOnly')}
-        <div class="se-sub">Карусель дел</div>${rangeRow('overview.crRows')}${selRow('overview.crSec')}${selRow('overview.crKind')}
+        <div class="se-sub">Карусель дел</div>${rangeRow('overview.crRows')}${selRow('overview.crSec')}${selRow('overview.slSec')}${selRow('overview.buySec')}${selRow('overview.crKind')}
         <div class="se-sub">Исключённые из каруселей</div>${exclHtml()}
         <div class="se-sub">Треки</div>${row('overview.tracksDays', chips('overview.tracksDays', C('overview.tracksDays').opts))}${row('overview.tracksKind', chips('overview.tracksKind', C('overview.tracksKind').opts))}${selRow('overview.tracksSort')}
         ${resetBtn('overview.', 'Сбросить «Обзор»')}</section>`;
@@ -11424,6 +11456,20 @@ window.LifeSettingsCss = `
       return `<section class="ui-card se-sec"><h2>Таймеры</h2><div class="ui-mut">Включите таймер у модуля из левого меню: он запускается, когда вы открываете модуль, и считает время, пока вы в нём. Заход длиннее заданного порога попадает в «Время» (в начало списка таймеров, голубым цветом) и, если выбран трек, прибавляется к значению дня. Смена модуля и (если выбрано «Да») потеря фокуса завершают заход. На телефоне эти таймеры не показываются.</div>
         ${M.MODULES.map(one).join('')}${resetBtn('modules.timers.', 'Выключить все таймеры')}</section>`;
     }
+    /* Вещицы: курс доллара (таблица fx_rates; вводится вручную, берётся самый свежий по дате) */
+    const fxs = { state: 'idle', rate: null, date: '', msg: '' };
+    async function loadFx() {
+      fxs.state = 'loading'; render();
+      try { const r = await core.select('fx_rates', { filters: ['currency=eq.USD', 'deleted_at=is.null'] }); let last = null; r.forEach(x => { if (!last || x.on_date > last.on_date) last = x; }); fxs.rate = last ? +last.rate : null; fxs.date = last ? last.on_date : ''; fxs.state = 'ready'; }
+      catch (e) { fxs.state = 'error'; fxs.msg = e.net ? 'Нет связи с базой.' : (e.message || 'Не удалось прочитать курс'); }
+      render();
+    }
+    function secThings() {
+      if (fxs.state === 'idle') loadFx();
+      return `<section class="ui-card se-sec"><h2>Вещицы</h2><div class="se-sub">Курс доллара</div><div class="ui-mut">Сколько тенге в одном $. Нужен для кнопки «$» в Вещицах; то же поле есть и в самих Вещицах (кнопка «Курс $»).</div>
+        ${fxs.state === 'loading' ? '<div class="ui-mut">Загрузка…</div>' : ''}<div class="se-msg ${fxs.good ? 'se-ok' : ''}" role="status">${esc(fxs.msg)}</div>
+        <div class="se-row"><label>Курс $ в тенге<small>${fxs.rate ? 'Сейчас: ' + esc(String(fxs.rate)) + (fxs.date ? ' (с ' + esc(fxs.date) + ')' : '') : 'не задан'}</small></label><div class="v"><input class="ui-in" data-fxin inputmode="decimal" value="${fxs.rate ? esc(String(fxs.rate)) : ''}" placeholder="например 520"> <button type="button" class="ui-btn sm" data-a="fxsave">Сохранить курс</button></div></div></section>`;
+    }
     function secPresets() {
       const sw = d => `<span class="se-sw"><i style="background:${esc(d['theme.accent'] || '#1f5c45')}"></i><i style="background:${esc(d['theme.income'] || '#2f7d7a')}"></i><i style="background:${esc(d['theme.expense'] || '#b7791f')}"></i></span>`;
       const mine = kind => S.presets(kind).map(p => `<div class="se-li"><span class="n">${kind === 'theme' ? sw(p.data || {}) : ''}${esc(p.name)}</span><button type="button" class="ui-btn sm" data-preset="${esc(p.id)}" data-kind="${kind}">Применить</button><button type="button" class="ui-btn sm" data-delpreset="${esc(p.id)}" aria-label="Удалить набор ${esc(p.name)}">Удалить</button></div>`).join('') || '<div class="ui-mut" style="font-size:13px;margin-bottom:8px">Пока нет своих наборов.</div>';
@@ -11434,7 +11480,7 @@ window.LifeSettingsCss = `
         <section class="ui-card se-sec"><h2>Сброс</h2><div class="ui-mut">Вернуть все настройки (кроме имени и картинки) к значениям по умолчанию.</div><div class="se-foot"><button type="button" class="ui-btn" data-resetall>Сбросить всё</button></div><div class="se-msg ${ok ? 'se-ok' : ''}" role="status">${esc(msg || ok)}</div></section>`;
     }
     const secInvites = () => '<section class="ui-card se-sec" data-invites></section>';
-    const SECF = { invites: secInvites, profile: secProfile, theme: secTheme, modules: secModules, widgets: secWidgets, overview: secOverview, timers: secTimers, presets: secPresets };
+    const SECF = { invites: secInvites, profile: secProfile, theme: secTheme, modules: secModules, widgets: secWidgets, overview: secOverview, things: secThings, timers: secTimers, presets: secPresets };
 
     function paintAv() {
       const av = body.querySelector('[data-av]'); if (!av) return; const img = V('profile.avatar'), inp = body.querySelector('[data-f=name]'), nm = (inp ? inp.value : prof.name()) || core.email() || '?';
@@ -11503,6 +11549,14 @@ window.LifeSettingsCss = `
       if (d.reset) { S.reset([d.reset]); return; }
       if (d.resetsec) { S.reset(d.resetsec); return; }
       if (d.mv) { const arr = V(d.mv).slice(), i = arr.indexOf(d.id), j = i + +d.d; if (i < 0 || j < 0 || j >= arr.length) return; arr.splice(j, 0, arr.splice(i, 1)[0]); S.set(d.mv, arr); return; }
+      if (d.a === 'fxsave') {
+        const inp = body.querySelector('[data-fxin]'), v = parseFloat(String(inp ? inp.value : '').replace(/\s/g, '').replace(',', '.'));
+        if (!(v > 0) || v > 100000000) { fxs.msg = 'Введите курс: число больше нуля.'; fxs.good = false; render(); return; }
+        const day = core.localDate(), now = new Date().toISOString();
+        try { core.commit({ writes: [{ table: 'fx_rates', rows: [{ currency: 'USD', on_date: day, rate: v, created_at: now, updated_at: now, deleted_at: null }] }], journal: [{ op: 'change', module: 'things', entity_kind: 'fx_rate', entity_id: 'USD:' + day, summary: 'Курс доллара: ' + v }], owner: core.me() }); fxs.rate = v; fxs.date = day; fxs.msg = 'Курс сохранён.'; fxs.good = true; }
+        catch (ex) { fxs.msg = ex.message || 'Курс не сохранился.'; fxs.good = false; }
+        render(); return;
+      }
       if (d.a === 'fpick') { body.querySelector('[data-ffile]').click(); return; }
       if (d.a === 'fclear') { S.set('modules.shop.fireIcon', ''); return; }
       if (d.a === 'pick') { body.querySelector('input[type=file]').click(); return; }
@@ -11783,7 +11837,7 @@ window.LifePageStyleCss = `
     let SS = ctxIn.settings; if (!SS) { SS = global.LifeSettingsStore.create(core); SS.fromCache(); }
     const cfg = k => SS.get('overview.' + k);
     const u0 = core.store.get(UI_KEY, null) || {}, today0 = TM.dayKey(Date.now(), TZ);
-    const ui = { col: u0.col && typeof u0.col === 'object' ? u0.col : {}, diary: u0.diary || null, year: +u0.year >= 2000 ? +u0.year : +today0.slice(0, 4), blur: u0.blur && typeof u0.blur === 'object' ? u0.blur : {} };
+    const ui = { col: u0.col && typeof u0.col === 'object' ? u0.col : {}, diary: u0.diary || null, year: +u0.year >= 2000 ? +u0.year : +today0.slice(0, 4), blur: u0.blur && typeof u0.blur === 'object' ? u0.blur : {}, buyRange: +u0.buyRange || 0, crM: +u0.crM || 0, crT: +u0.crT || 0 };
     const saveUi = () => core.store.set(UI_KEY, ui);
     const offSS = SS.subscribe ? SS.subscribe(() => { if (alive) sched(); }) : null;
     const SP = { raw: null, state: 'loading', note: '' };
@@ -11895,12 +11949,12 @@ window.LifePageStyleCss = `
     }
     /* ---------- карусель дел: состояние живёт здесь, а не в разметке (обзор перерисовывается часто — порядок не должен сбрасываться) ---------- */
     const mkCar = key => ({ key, ids: [], map: {}, pos: 0, paused: false, raw: null, kind: '', msg: '', msgUntil: 0, busy: false });
-    const CR = mkCar('cr'), SL = mkCar('sl'), BY = mkCar('by'), CARS = [CR, SL, BY]; CR.timer = 0; CR.sec = 0;
+    const CR = mkCar('cr'), SL = mkCar('sl'), BY = mkCar('by'), CARS = [CR, SL, BY]; CARS.forEach(c => { c.timer = 0; c.sec = 0; });
     const fontOf = c => Math.max(9, Math.min(30, +cfg(c === CR ? 'crFont' : c === SL ? 'slFont' : 'buyFont') || 14)), rhOf = c => Math.round(fontOf(c) * 2.4), rowOf = c => rhOf(c) + 4;
     function crSync(c) {
-      if (!SP.raw) return; const kc = c === CR ? cfg('crKind') : '', kind = kc + '#' + EXCL[c.key].map(x => x.id).join(',') + (c === BY ? '#' + BYI + '|' + JSON.stringify(BUYR.list) + '|' + (SP.tg ? 1 : 0) : '');
+      if (!SP.raw) return; const kc = c === CR ? cfg('crKind') : '', kind = kc + '#' + EXCL[c.key].map(x => x.id).join(',') + (c === CR ? '#' + CMI + '|' + CTI + JSON.stringify(RG.money) + JSON.stringify(RG.time) : '') + (c === BY ? '#' + BYI + '|' + JSON.stringify(BUYR.list) + '|' + (SP.tg ? 1 : 0) : '');
       if (c.raw === SP.raw && c.kind === kind) return; c.raw = SP.raw; c.kind = kind;
-      const list = (c === CR ? O.carousel(spModel(), kc, SM, Date.now()) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null) : O.sleeping(SM, spModel(), Date.now())).filter(x => !isExcl(c, x.id)), map = {}; list.forEach(x => { map[x.id] = x; });
+      const list = (c === CR ? O.mtFilter(O.carousel(spModel(), kc, SM, Date.now()), CMI === 0 ? null : CMI === 1 ? 'zero' : RG.money[CMI - 2], CTI === 0 ? null : CTI === 1 ? 'zero' : RG.time[CTI - 2]) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null) : O.sleeping(SM, spModel(), Date.now())).filter(x => !isExcl(c, x.id)), map = {}; list.forEach(x => { map[x.id] = x; });
       const keep = c.ids.filter(id => map[id]), have = new Set(keep);
       list.forEach(x => { if (!have.has(x.id)) keep.splice(Math.floor(Math.random() * (keep.length + 1)), 0, x.id); });   /* новые дела — в случайное место: при загрузке получается случайный порядок */
       c.ids = keep; c.map = map; if (c.pos >= keep.length) c.pos = 0;
@@ -11919,11 +11973,12 @@ window.LifePageStyleCss = `
     }
     function crTick1(c) {
       const node = body.querySelector('.ov-crw[data-car="' + c.key + '"] .ov-crs'); if (!node || c.paused || c.busy || document.hidden || c.ids.length <= crRows()) return;
-      const ms = Math.round(Math.min(350, CR.sec * 700)); c.busy = true; node.style.transition = `transform ${ms}ms ease`; node.style.transform = `translateY(-${rowOf(c)}px)`;
+      const ms = Math.round(Math.min(350, c.sec * 700)); c.busy = true; node.style.transition = `transform ${ms}ms ease`; node.style.transform = `translateY(-${rowOf(c)}px)`;
       setTimeout(() => { c.busy = false; c.pos = (c.pos + 1) % c.ids.length; const n2 = body.querySelector('.ov-crw[data-car="' + c.key + '"] .ov-crs'); if (n2) { n2.style.transition = 'none'; n2.style.transform = 'none'; n2.innerHTML = crWindow(c); } }, ms + 20);
     }
-    const crTick = () => CARS.forEach(crTick1);
-    function crTimer() { const sec = parseFloat(cfg('crSec')) || 1; if (CR.timer && CR.sec === sec) return; clearInterval(CR.timer); CR.sec = sec; CR.timer = setInterval(crTick, sec * 1000); }
+    /* у каждой карусели свой интервал смены: crSec / slSec / buySec */
+    const secOf = c => parseFloat(cfg(c === CR ? 'crSec' : c === SL ? 'slSec' : 'buySec')) || 1;
+    function crTimer() { CARS.forEach(c => { const sec = secOf(c); if (c.timer && c.sec === sec) return; clearInterval(c.timer); c.sec = sec; c.timer = setInterval(() => crTick1(c), sec * 1000); }); }
     function crStart(c, id) {
       const x = c.map[id]; if (!x) return; let r;
       try { r = T.state === 'ready' || T.D ? T.startItem(id, x.title, x.type, false) : { ok: false, msg: 'Таймеры ещё загружаются.' }; } catch (e) { r = { ok: false, msg: 'Не удалось запустить таймер: ' + (e && e.message) }; }
@@ -12062,12 +12117,54 @@ window.LifePageStyleCss = `
         sched();
       }
     };
+    /* диапазоны денег и времени для «Можно сделать» + фоны виджетов: одна строка app_settings на каждое */
+    const RG = { money: [], time: [], created: null }, RKEY = 'lifeerp-overview-crranges', RID = 'modules.overview.crRanges';
+    { const c = core.store.get(RKEY, null); if (c) { if (Array.isArray(c.money)) RG.money = c.money; if (Array.isArray(c.time)) RG.time = c.time; } }
+    let CMI = Math.max(0, +ui.crM || 0), CTI = Math.max(0, +ui.crT || 0); if (CMI > RG.money.length + 1) CMI = 0; if (CTI > RG.time.length + 1) CTI = 0;
+    const normRg = list => list.filter(r => String(r.name || '').trim()).map(r => ({ name: String(r.name).trim().slice(0, 30), from: r.from === '' || r.from == null ? '' : +r.from, to: r.to === '' || r.to == null ? '' : +r.to }));
+    function rgSave() {
+      core.store.set(RKEY, { money: RG.money, time: RG.time });
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: RID, scope: 'modules', key: 'overview.crRanges', value: { money: RG.money, time: RG.time }, created_at: RG.created || new Date().toISOString(), deleted_at: null }] }], owner: core.me() }); RG.created = RG.created || new Date().toISOString(); } catch (e) { /* очередь повторит */ }
+    }
+    const mkRs = k => ({ get: () => RG[k].map(r => Object.assign({}, r)), set(list) { RG[k] = normRg(list); if (k === 'money' && CMI > RG.money.length + 1) { CMI = 0; ui.crM = 0; saveUi(); } if (k === 'time' && CTI > RG.time.length + 1) { CTI = 0; ui.crT = 0; saveUi(); } rgSave(); sched(); } });
+    const BGS = {}, BGD = {}, BKEY2 = 'lifeerp-overview-bg', BGID = 'modules.overview.bg'; let bgCreated = null, ALS = null;
+    { const c = core.store.get(BKEY2, null); if (c && typeof c === 'object') Object.keys(c).forEach(k => { if (c[k] && c[k].id) BGS[k] = { id: c[k].id, pct: +c[k].pct || 100 }; }); }
+    function bgSave() {
+      core.store.set(BKEY2, BGS);
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: BGID, scope: 'modules', key: 'overview.bg', value: { w: BGS }, created_at: bgCreated || new Date().toISOString(), deleted_at: null }] }], owner: core.me() }); bgCreated = bgCreated || new Date().toISOString(); } catch (e) { /* очередь повторит */ }
+    }
+    const alStore = () => (ALS = ALS || (global.LifeAlbumStore ? global.LifeAlbumStore.create(core) : null));
+    function bgFetch() {   /* полные картинки читаем из Альбома по требованию и держим в памяти */
+      const A = alStore(); if (!A) return;
+      new Set(Object.keys(BGS).map(k => BGS[k].id)).forEach(id => { if (BGD[id] !== undefined) return; BGD[id] = ''; A.full(id).then(d => { BGD[id] = d || ''; sched(); }).catch(() => { delete BGD[id]; }); });
+    }
+    const bgApi = {
+      get: id => (BGS[id] ? { pct: BGS[id].pct } : null),
+      setPct(id, v) { if (!BGS[id]) return; BGS[id].pct = Math.max(10, Math.min(150, Math.round(+v) || 100)); bgSave(); sched(); },
+      clear(id) { delete BGS[id]; bgSave(); sched(); },
+      pick(id, again) {
+        const A = alStore(); if (!A) return;
+        A.load().then(() => {
+          if (!A.hasTable) { global.alert('Альбом заработает после SQL 0037_album.sql.'); return; }
+          global.LifeAlbumUi.picker(A, 'overview', id, { single: true, tz: TZ, onPick: iid => { BGS[id] = { id: iid, pct: BGS[id] ? BGS[id].pct : 100 }; bgSave(); bgFetch(); sched(); if (again) again(); } });
+        });
+      }
+    };
+    /* стиль ячейки с фоном: затемнение (<100%) или осветление (>100%) поверх картинки */
+    function bgCell(id) {
+      const b = BGS[id], d = b && BGD[b.id]; if (!d) return ['', ''];
+      const p = b.pct, ov = p < 100 ? 'rgba(0,0,0,' + ((100 - p) / 100).toFixed(2) + ')' : 'rgba(255,255,255,' + ((p - 100) / 100).toFixed(2) + ')';
+      return [' hasbg', ';--bgi:url(' + d + ');--bgo:linear-gradient(' + ov + ',' + ov + ')'];
+    }
     async function buyLoad() {
       try {
         const r = await core.select('app_settings', { filters: ['id=eq.' + BID, 'deleted_at=is.null'] }); if (r[0] && r[0].value && Array.isArray(r[0].value.list)) { BUYR.created = r[0].created_at; BUYR.list = r[0].value.list; core.store.set(BKEY, { list: BUYR.list }); if (BYI > BUYR.list.length) BYI = 0; }
         const ex = await core.select('app_settings', { filters: ['id=eq.' + EID, 'deleted_at=is.null'] }); if (ex[0] && ex[0].value && typeof ex[0].value === 'object') { exclCreated = ex[0].created_at; ['cr', 'sl', 'by'].forEach(k => { EXCL[k] = Array.isArray(ex[0].value[k]) ? ex[0].value[k] : []; }); core.store.set(EKEY, EXCL); }
         const g = await core.select('thing_groups', { filters: ['deleted_at=is.null'] }); SP.tg = {}; g.forEach(x => { SP.tg[x.id] = x.name; });
+        const rr = await core.select('app_settings', { filters: ['id=eq.' + RID, 'deleted_at=is.null'] }); if (rr[0] && rr[0].value) { RG.created = rr[0].created_at; RG.money = Array.isArray(rr[0].value.money) ? rr[0].value.money : []; RG.time = Array.isArray(rr[0].value.time) ? rr[0].value.time : []; core.store.set(RKEY, { money: RG.money, time: RG.time }); if (CMI > RG.money.length + 1) CMI = 0; if (CTI > RG.time.length + 1) CTI = 0; }
+        const bb = await core.select('app_settings', { filters: ['id=eq.' + BGID, 'deleted_at=is.null'] }); if (bb[0] && bb[0].value && bb[0].value.w) { bgCreated = bb[0].created_at; Object.keys(BGS).forEach(k => delete BGS[k]); Object.keys(bb[0].value.w).forEach(k => { const v = bb[0].value.w[k]; if (v && v.id) BGS[k] = { id: v.id, pct: +v.pct || 100 }; }); core.store.set(BKEY2, BGS); }
       } catch (e) { /* нет связи — остаётся копия интервалов на устройстве, подписей групп не будет */ }
+      bgFetch();
       sched();
     }
     const LAY = { active: '', list: {}, created: null, edit: false, busy: false, pend: false };
@@ -12096,7 +12193,7 @@ window.LifePageStyleCss = `
     if (shTop && shTop.firstElementChild) shTop.firstElementChild.after(hdr); else el.querySelector('.ov-etop').appendChild(hdr);
     const ED = global.LifeOverviewEdit.create({
       host: el, grid: () => body, barHost: () => hdr, getItems: layItems, layouts: layApi, catalog: SETM.CATALOG, titleOf, tileNames: () => TILE_NAMES, tileIds: () => TILE_IDS,
-      cfgGet: cfg, cfgSet: (k, v) => SS.set('overview.' + k, v), buyRanges: buyApi,
+      cfgGet: cfg, cfgSet: (k, v) => SS.set('overview.' + k, v), rangeSets: { buy: buyApi, money: mkRs('money'), time: mkRs('time') }, bg: bgApi,
       busy(f) { LAY.busy = f; if (!f && LAY.pend) { LAY.pend = false; sched(); } },
       save(items) {
         if (!LAY.active) { let n = 'Основная', i = 2; while (LAY.list[n]) n = 'Основная ' + i++; LAY.active = n; }
@@ -12109,11 +12206,12 @@ window.LifePageStyleCss = `
     function render() {
       if (!alive) return; if (LAY.busy) { LAY.pend = true; return; } const now = Date.now(), today = TM.dayKey(now, TZ);
       if (head.parentNode !== mainEl) mainEl.insertBefore(head, body);
-      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', 'Нет невыполненных дел.'), buy: () => carouselCard(BY, 'Можно купить', 'Нет вещиц «купить» в этом интервале.', '<span class="sp"></span><button class="ui-btn sm" data-act="byr" title="Следующий ценовой интервал">' + esc(BYI > 0 && BUYR.list[BYI - 1] ? BUYR.list[BYI - 1].name : 'ВСЕ') + '</button>'), sleeping: () => carouselCard(SL, '<span class="ov-fl">❄</span> Спящие дела <span class="ov-fl">❄</span>', 'Спящих дел нет.') };
+      const mk = { spheres: () => spheresCard(now), tracks: () => tracksCard(today), diary: () => diaryCard(today), plan: () => planCard(today), carousel: () => carouselCard(CR, 'Можно сделать:', CMI || CTI ? 'Нет дел с такими деньгами и временем.' : 'Нет невыполненных дел.', '<span class="sp"></span><button class="ui-btn sm" data-act="crm" title="Фильтр по плановым деньгам дела">Деньги: ' + esc(CMI === 0 ? 'Все' : CMI === 1 ? 'Бесплатные' : RG.money[CMI - 2].name) + '</button><button class="ui-btn sm" data-act="crt" title="Фильтр по плановому времени дела">Время: ' + esc(CTI === 0 ? 'Любое время' : CTI === 1 ? 'Без времени' : RG.time[CTI - 2].name) + '</button>'), buy: () => carouselCard(BY, 'Можно купить', 'Нет вещиц «купить» в этом интервале.', '<span class="sp"></span><button class="ui-btn sm" data-act="byr" title="Следующий ценовой интервал">' + esc(BYI > 0 && BUYR.list[BYI - 1] ? BUYR.list[BYI - 1].name : 'ВСЕ') + '</button>'), sleeping: () => carouselCard(SL, '<span class="ov-fl">❄</span> Спящие дела <span class="ov-fl">❄</span>', 'Спящих дел нет.') };
       const items = layItems(), order = Object.keys(items).sort((a, b) => items[a].y - items[b].y || items[a].x - items[b].x);
       body.innerHTML = order.map(id => {
         const r = items[id], inner = id === 'search' ? '' : /^t_/.test(id) ? tiles(now, today, [id.slice(2)]) : mk[id] ? mk[id]() : '';
-        return `<div class="ov-cell${id === 'search' ? ' srch' : ''}${r.w >= 6 ? ' big' : ''}" data-w="${id}" style="--x:${r.x + 1};--y:${r.y + 1};--w:${r.w};--h:${r.h}">${inner}</div>`;
+        const bg = id === 'search' ? ['', ''] : bgCell(id);
+        return `<div class="ov-cell${id === 'search' ? ' srch' : ''}${r.w >= 6 ? ' big' : ''}${bg[0]}" data-w="${id}" style="--x:${r.x + 1};--y:${r.y + 1};--w:${r.w};--h:${r.h}${bg[1]}">${inner}</div>`;
       }).join('') || '<div class="ov-empty">На экране пусто. Нажмите «Настроить экран» и добавьте виджеты.</div>';
       const sc = body.querySelector('.ov-cell.srch'); if (sc) { sc.appendChild(head); head.hidden = false; } else head.hidden = true;
       side.hidden = !cfg('side').some(id => !cfg('sideHidden').includes(id));
@@ -12152,6 +12250,8 @@ window.LifePageStyleCss = `
     function onClick(e) {
       const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
       if (a === 'crx') { const c = t.dataset.car === 'sl' ? SL : t.dataset.car === 'by' ? BY : CR, x = c.map[t.dataset.id]; if (x && !isExcl(c, x.id)) { EXCL[c.key].push({ id: x.id, title: x.title }); exclSave(); c.ids = c.ids.filter(i => i !== x.id); c.raw = null; render(); } return; }
+      if (a === 'crm') { CMI = (CMI + 1) % (RG.money.length + 2); ui.crM = CMI; saveUi(); CR.pos = 0; render(); return; }
+      if (a === 'crt') { CTI = (CTI + 1) % (RG.time.length + 2); ui.crT = CTI; saveUi(); CR.pos = 0; render(); return; }
       if (a === 'byr') { BYI = (BYI + 1) % (BUYR.list.length + 1); ui.buyRange = BYI; saveUi(); BY.pos = 0; render(); return; }
       if (a === 'cr') return crClick(t.dataset.car === 'sl' ? SL : t.dataset.car === 'by' ? BY : CR, t.dataset.id);
       if (a === 'go') return go(t.dataset.tab);
@@ -12180,7 +12280,7 @@ window.LifePageStyleCss = `
     renderHead(); render();
     const loadAll = () => { stores.forEach(s => s.load()); loadSpheres(); layLoad(); buyLoad(); };
     loadAll();
-    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); clearInterval(CR.timer); if (crClk) clearTimeout(crClk.t); clearTimeout(rt); document.removeEventListener('click', docClick); ED.dispose(); hdr.remove(); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
+    return { panelSpec: [{ title: 'Что показывать' }, { key: 'overview.hidden', label: 'Блоки', hide: global.LifeSettingsModel.OV_BLOCKS.concat([['search', 'Строка поиска']]) }, { key: 'overview.tilesHidden', label: 'Плитки', hide: global.LifeSettingsModel.OV_TILES }, { key: 'overview.sideHidden', label: 'Правая колонка', hide: global.LifeSettingsModel.OV_SIDE }, { title: 'Сферы' }, { key: 'overview.spheresSort' }, { key: 'overview.spheresOpen' }, { key: 'overview.itemLimit' }, { key: 'overview.freeOnly' }, { title: 'Треки' }, { key: 'overview.tracksDays' }, { key: 'overview.tracksKind' }, { key: 'overview.tracksSort' }], reload: loadAll, unmount() { alive = false; clearInterval(tick); clearInterval(authPoll); CARS.forEach(c => clearInterval(c.timer)); if (crClk) clearTimeout(crClk.t); clearTimeout(rt); document.removeEventListener('click', docClick); ED.dispose(); hdr.remove(); stores.forEach(s => { s.onChange = null; }); el.removeEventListener('click', onClick); if (offSS) offSS(); el.innerHTML = ''; } };
   }
   global.LifeModules.overview = { mount };
 })(window);
