@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D193_M48_S44";</script>
+<script>window.LIFE_BUILD = "D194_M48_S44";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5552,13 +5552,13 @@ window.LifePlanCss = `
     const tname = t => (t.kind === 'item' ? ((D.items && D.items[t.item_id]) ? D.items[t.item_id].title : 'дело удалено') : (t.label || ''));
     /* системные таймеры модулей (Настройки → Таймеры): записи с meta.sys, своих карточек в базе нет; идут первыми, по порядку модулей */
     const sys = new Map(); entries.forEach(e => { if (e.sys && !sys.has(e.card)) sys.set(e.card, { name: e.title, ord: e.ord }); });
-    const sysCards = [...sys].map(([id, v]) => ({ id, name: v.name, color: SYS_BG, sys: true, ord: v.ord, tags: [{ id, name: v.name, show: false }] })).sort((a, b) => (a.ord - b.ord) || String(a.name).localeCompare(String(b.name), 'ru'));
+    const sysCards = [...sys].map(([id, v]) => ({ id, name: v.name, color: SYS_BG, sys: true, grp: 'sys', ord: v.ord, tags: [{ id, name: v.name, show: false }] })).sort((a, b) => (a.ord - b.ord) || String(a.name).localeCompare(String(b.name), 'ru'));
     return sysCards.concat(cards.map((c, i) => {
       const ts = D.targets.filter(t => t.card_id === c.id && !t.deleted_at).sort((a, b) => (a.sort - b.sort) || String(a.id).localeCompare(String(b.id)));
       const tags = ts.map(t => ({ id: t.id, name: tname(t) || c.name, show: ts.length > 1 || t.kind === 'item' || !!t.label }));
       const seen = new Set(tags.map(t => t.id));
       entries.forEach(e => { if (e.card === c.id && !seen.has(e.tag)) { seen.add(e.tag); const dead = D.targets.find(t => t.id === e.tag); tags.push({ id: e.tag, name: dead ? (tname(dead) || c.name) : c.name, show: !!dead && !dead.label ? false : !!dead, gone: true }); } });
-      return { id: c.id, name: c.name, color: color(i), tags };
+      return { id: c.id, name: c.name, color: color(i), tags, grp: ts.some(t => t.kind === 'item') ? 'sphere' : 'pocket' };   /* группа по умолчанию: есть дела из Сфер — «Таймеры Сфер», иначе «Карманные»; можно перенести двойным щелчком */
     }));
   }
   /* записи для отчёта: {id, card, tag, day, sec, start, end, comment, kind} */
@@ -5601,6 +5601,7 @@ window.LifePlanCss = `
 .tq-app{display:flex;flex-direction:column;gap:var(--ui-gap,14px);color:var(--ui-text)}
 .tq-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.tq-head h2{margin:0;font-size:18px;font-weight:650}.tq-head .sp{flex:1}.tq-head small{color:var(--ui-mut);font-size:12px}
 .tq-flt{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}
+.tq-grps{display:flex;flex-wrap:wrap;gap:10px 0}.tq-g{padding:0 16px;border-left:2px solid var(--ui-line)}.tq-g:first-child{padding-left:0;border-left:0}.tq-gt{font-size:11px;font-weight:650;color:var(--ui-mut);margin-bottom:5px;letter-spacing:.02em}.tq-gc{display:flex;flex-wrap:wrap;gap:6px}
 .tq-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.tq-row>small{color:var(--ui-mut);font-size:11px;min-width:70px}
 .tq-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ui-line);background:var(--ui-card);color:var(--ui-mut);border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}
 .tq-chip i{width:9px;height:9px;border-radius:50%;background:var(--c,#888);opacity:.45}
@@ -5921,18 +5922,21 @@ window.LifePlanCss = `
     const ui = {
       y: +today.slice(0, 4), m: +today.slice(5, 7), mode: ['day', 'week', 'period'].includes(u0.mode) ? u0.mode : 'week', day: today,
       from: T.shift(today, -29), to: today, pick: 0, tag: null,
-      off: new Set(u0.off || []), offTags: new Set(u0.offTags || [])
+      off: new Set(u0.off || []), offTags: new Set(u0.offTags || []), grp: u0.grp && typeof u0.grp === 'object' ? u0.grp : {}
     };
-    const save = () => core.store.set(UI_KEY, { mode: ui.mode, off: [...ui.off], offTags: [...ui.offTags] });
-    let alive = true, painted = false;
+    const save = () => core.store.set(UI_KEY, { mode: ui.mode, off: [...ui.off], offTags: [...ui.offTags], grp: ui.grp });
+    let alive = true, painted = false, lastCards = [], dbl = { id: '', t: 0 };
     el.innerHTML = '<div class="tq-app"></div><div class="tq-simwrap"></div>'; const root = el.firstChild, simBox = el.lastChild;
     let sim = null; try { if (global.LifeTReportSim) sim = global.LifeTReportSim.mount(simBox, { core }); } catch (e) { console.error(e); }
     const hm = global.LifeTimersModel.hm;
     const flt = () => ({ off: ui.off, offTags: ui.offTags });
     const range = () => ui.mode === 'day' ? [ui.day, ui.day] : ui.mode === 'week' ? [T.weekStart(ui.day), T.weekEnd(ui.day)] : (ui.from <= ui.to ? [ui.from, ui.to] : [ui.to, ui.from]);
 
+    const grpOf = c => c.sys ? 'sys' : (ui.grp[c.id] === 'pocket' || ui.grp[c.id] === 'sphere' ? ui.grp[c.id] : c.grp);
     function filters(cards) {
-      let h = '<div class="tq-flt"><div class="tq-row"><small>Таймеры</small>' + (cards.length ? cards.map(c => '<button type="button" class="tq-chip' + (c.sys ? ' sys' : '') + (ui.off.has(c.id) ? '' : ' on') + '" style="--c:' + c.color + '" data-a="card" data-id="' + esc(c.id) + '"><i></i>' + esc(c.name) + '</button>').join('') : '<span class="tq-empty">таймеров пока нет</span>') + '</div>';
+      const chip = c => '<button type="button" class="tq-chip' + (c.sys ? ' sys' : '') + (ui.off.has(c.id) ? '' : ' on') + '" style="--c:' + c.color + '" data-a="card" data-id="' + esc(c.id) + '"' + (c.sys ? '' : ' title="Двойной щелчок — перенести в другую группу (Карманные ⇄ Таймеры Сфер)"') + '><i></i>' + esc(c.name) + '</button>';
+      const GR = [['sys', 'Системные таймеры'], ['pocket', 'Карманные таймеры'], ['sphere', 'Таймеры Сфер']];
+      let h = '<div class="tq-flt"><div class="tq-grps">' + (cards.length ? GR.map(([k, t]) => { const l = cards.filter(c => grpOf(c) === k); return l.length ? '<div class="tq-g"><div class="tq-gt">' + t + '</div><div class="tq-gc">' + l.map(chip).join('') + '</div></div>' : ''; }).join('') : '<span class="tq-empty">таймеров пока нет</span>') + '</div>';
       cards.filter(c => !ui.off.has(c.id) && c.tags.some(t => t.show)).forEach(c => {
         h += '<div class="tq-row"><small>' + esc(c.name) + '</small>' + c.tags.filter(t => t.show).map(t => '<button type="button" class="tq-chip sm' + (ui.offTags.has(t.id) ? '' : ' on') + '" style="--c:' + c.color + '" data-a="tag" data-id="' + esc(t.id) + '"><i></i>' + esc(t.name) + '</button>').join('') + '</div>';
       });
@@ -6006,7 +6010,7 @@ window.LifePlanCss = `
     }
     function render() {
       painted = painted || S.state === 'ready';
-      const cards = T.build(S.D, S.E);
+      const cards = lastCards = T.build(S.D, S.E);
       root.innerHTML = '<div class="ui-card">' + calendar(cards) + '</div><div class="tq-sub' + (ui.tag ? '' : ' one') + '"><div class="tq-col">' + summary(cards) + details(cards) + '</div>' + (ui.tag ? chart(cards) : '') + '</div>';
     }
     S.onChange = () => { if (alive) render(); };
@@ -6015,7 +6019,13 @@ window.LifePlanCss = `
       if (a === 'prev' || a === 'next') { const d = new Date(Date.UTC(ui.y, ui.m - 1 + (a === 'next' ? 1 : -1), 1)); ui.y = d.getUTCFullYear(); ui.m = d.getUTCMonth() + 1; }
       else if (a === 'now') { ui.y = +today.slice(0, 4); ui.m = +today.slice(5, 7); ui.day = today; }
       else if (a === 'reload') { S.load().catch(e => { if (e && e.auth && ctxIn.onAuthLost) ctxIn.onAuthLost(); }); return; }
-      else if (a === 'card') { const id = b.dataset.id; if (ui.off.has(id)) ui.off.delete(id); else ui.off.add(id); save(); }
+      else if (a === 'card') {
+        const id = b.dataset.id; if (ui.off.has(id)) ui.off.delete(id); else ui.off.add(id);
+        /* два клика подряд по одной кнопке (после первого экран перерисовывается, поэтому настоящий dblclick не приходит) — переносим в другую группу; второй клик вернул включение как было */
+        const t = Date.now(), c = lastCards.find(x => x.id === id);
+        if (c && !c.sys && dbl.id === id && t - dbl.t < 450) { ui.grp[id] = grpOf(c) === 'pocket' ? 'sphere' : 'pocket'; dbl = { id: '', t: 0 }; } else dbl = { id, t };
+        save();
+      }
       else if (a === 'tag') { const id = b.dataset.id; if (ui.offTags.has(id)) ui.offTags.delete(id); else ui.offTags.add(id); save(); }
       else if (a === 'mode') { ui.mode = b.dataset.m; if (ui.mode === 'period') { ui.pick = 0; } save(); }
       else if (a === 'step') { const d = +b.dataset.d; ui.day = T.shift(ui.day, d * (ui.mode === 'week' ? 7 : 1)); }
