@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D196_M48_S46";</script>
+<script>window.LIFE_BUILD = "D197_M48_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -9673,6 +9673,20 @@ window.LifeHobbyCss = `
       const r = run(() => save([{ k: 'films', rows: [tomb(f)] }, { k: 'views', rows: ch('views').map(tomb) }, { k: 'scenes', rows: ch('scenes').map(tomb) }, { k: 'memos', rows: ch('memos').map(tomb) }, { k: 'ranks', rows: ch('ranks').map(tomb) }], { op: 'delete', entity_kind: 'film', entity_id: id, summary: 'Хобби: удалён фильм «' + f.title + '»' })); if (!r.ok) return r;
       drop('films', id); ['views', 'scenes', 'memos', 'ranks'].forEach(k => { S[k] = S[k].filter(x => x.film_id !== id); }); changed(); return { ok: true };
     };
+    /* импорт списка фильмов одной записью; дубли (тот же путь или то же название+год) пропускаются */
+    S.importFilms = function (list) {
+      const g = guard(); if (g) return g; const key = f => String(f.title || '').trim().toLowerCase() + '|' + (f.year || ''), have = new Set(S.films.map(key)), paths = new Set(S.films.filter(f => f.path).map(f => f.path.toLowerCase()));
+      const t = now(), rows = []; let skipped = 0, bad = 0;
+      list.forEach(x => {
+        const o = fixFilm(x); if (!o.title) { bad++; return; }
+        const row = Object.assign({ id: newId('hf_'), title: '', year: null, minutes: null, director: '', cover: '', path: '', details: '', created_at: t, updated_at: t, deleted_at: null }, o);
+        if ((row.path && paths.has(row.path.toLowerCase())) || have.has(key(row))) { skipped++; return; }
+        have.add(key(row)); if (row.path) paths.add(row.path.toLowerCase()); rows.push(row);
+      });
+      if (!rows.length) return { ok: true, added: 0, skipped, bad };
+      const r = run(() => save([{ k: 'films', rows }], { op: 'create', entity_kind: 'film', entity_id: rows[0].id, summary: 'Хобби: импорт CSV, фильмов: ' + rows.length })); if (!r.ok) return r;
+      rows.forEach(x => S.films.push(x)); changed(); return { ok: true, added: rows.length, skipped, bad };
+    };
     /* просмотры: счётчик = число строк */
     S.addView = function (filmId, day) {
       if (!film(filmId)) return { ok: false }; if (!/^\d{4}-\d\d-\d\d$/.test(day || '')) return { ok: false, msg: 'Укажите дату просмотра.' };
@@ -9789,7 +9803,7 @@ window.LifeHobbyCss = `
         const sel = S.ratings.find(r => r.id === ui.rating), vc = S.viewCounts(), q = ui.q.trim().toLowerCase();
         h += `<div class="hb-row"><button class="hb-btn primary" data-a="add">+ Фильм</button><select class="hb-in" data-f="sort" title="Как показывать">${SORTS.map(s => `<option value="${s[0]}" ${ui.sort === s[0] ? 'selected' : ''}>${s[1]}</option>`).join('')}</select>`;
         if (ui.sort === 'rating') h += `<select class="hb-in" data-f="rsel">${S.ratings.length ? '' : '<option value="">нет рейтингов</option>'}${S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code)).map(r => `<option value="${r.id}" ${sel && sel.id === r.id ? 'selected' : ''}>${esc(r.code)}${r.descr ? ' — ' + esc(r.descr.slice(0, 40)) : ''}</option>`).join('')}</select>`;
-        h += `<input class="hb-in" data-f="q" type="search" placeholder="Поиск: название, режиссёр" value="${esc(ui.q)}"><span style="flex:1"></span><button class="hb-btn" data-a="ratings">Рейтинги</button><button class="hb-btn" data-a="vlcset">Запуск VLC</button></div>`;
+        h += `<input class="hb-in" data-f="q" type="search" placeholder="Поиск: название, режиссёр" value="${esc(ui.q)}"><span style="flex:1"></span><label class="hb-btn" title="Колонки: title, year, director, minutes, path (также: название, год, режиссёр, минуты, путь)">Импорт CSV<input type="file" data-f="csv" accept=".csv,text/csv" hidden></label><button class="hb-btn" data-a="ratings">Рейтинги</button><button class="hb-btn" data-a="vlcset">Запуск VLC</button></div>`;
         let films = S.films.filter(f => !q || (f.title + ' ' + f.director).toLowerCase().includes(q));
         const rkMap = ui.sort === 'rating' && sel ? S.ranksMap(sel.id) : {};
         if (!S.films.length) h += `<div class="hb-empty">Фильмов пока нет. Нажмите «+ Фильм».</div>`;
@@ -9820,9 +9834,19 @@ window.LifeHobbyCss = `
     });
     root.addEventListener('input', ev => { if (ev.target.dataset.f === 'q') { ui.q = ev.target.value; render(); } });
     root.addEventListener('change', ev => {
-      const f = ev.target.dataset.f; if (f === 'sort') { ui.sort = ev.target.value; if (ui.sort === 'rating' && !ui.rating && S.ratings[0]) ui.rating = S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code))[0].id; saveUi(); render(); }
+      const f = ev.target.dataset.f; if (f === 'csv') { const fl = ev.target.files[0]; ev.target.value = ''; if (fl) csvImport(fl); return; }
+      if (f === 'sort') { ui.sort = ev.target.value; if (ui.sort === 'rating' && !ui.rating && S.ratings[0]) ui.rating = S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code))[0].id; saveUi(); render(); }
       else if (f === 'rsel') { ui.rating = ev.target.value; saveUi(); render(); }
     });
+    /* импорт CSV: колонки title/название, year/год, director/режиссёр, minutes/минуты, path/путь */
+    async function csvImport(file) {
+      let rows; try { rows = global.LifeLibModel.parseCsv(await file.text()); } catch (e) { say('Не удалось прочитать файл.'); return; }
+      if (!rows.length) { say('Файл пустой.'); return; }
+      const head = rows[0].map(x => String(x).trim().toLowerCase()), col = names => head.findIndex(h => names.includes(h)), c = { title: col(['title', 'название']), year: col(['year', 'год']), director: col(['director', 'режиссёр', 'режиссер']), minutes: col(['minutes', 'минуты', 'продолжительность']), path: col(['path', 'путь']) };
+      if (c.title < 0) { say('В первой строке нужна колонка title (или «название»).'); return; }
+      const g = (r, k) => (c[k] >= 0 ? r[c[k]] || '' : ''), list = rows.slice(1).filter(r => r.some(x => String(x).trim())).map(r => ({ title: g(r, 'title'), year: g(r, 'year'), director: g(r, 'director'), minutes: g(r, 'minutes'), path: g(r, 'path') }));
+      const x = S.importFilms(list); say(x.ok ? 'Импорт: добавлено ' + x.added + ', пропущено как дубли ' + x.skipped + (x.bad ? ', без названия ' + x.bad : '') + '.' : x.msg);
+    }
     function say(t) { msg = t; render(); }
     S.onChange = () => { render(); if (openDlg) openDlg(); };
 
