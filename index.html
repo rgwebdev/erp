@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D194_M48_S44";</script>
+<script>window.LIFE_BUILD = "D195_M48_S45";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -6652,7 +6652,40 @@ window.LifeBoardCss = `
   }
   async function openStored(gz64) { return parse(decodeXml(await gunzip(fromB64(gz64)))); }
 
-  global.LifeLibModel = { esc, toB64, fromB64, gzip, gunzip, unzipFirst, decodeXml, fb2Bytes, parse, render, percentAt, search, thumb, importFile, openStored, imgUrl };
+  /* ---------- книги-контейнеры: CSV и картинка ---------- */
+  /* CSV (запятая, кавычки "", переводы строк внутри кавычек) → массив строк-массивов */
+  function parseCsv(text) {
+    const rows = []; let row = [], f = '', q = false; text = String(text || '').replace(/^\uFEFF/, '');
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  /* строки CSV («Название, Автор, Мои мысли…, Подробности…») → [{title, author, state, memo, details}]; «(Прочитал)» в названии → state 'read' */
+  function csvBooks(rows) {
+    if (!rows.length) return []; const head = rows[0].map(x => String(x).trim().toLowerCase());
+    const col = (re, def) => { const i = head.findIndex(h => re.test(h)); return i < 0 ? def : i; }, ci = { t: col(/^название/, 0), a: col(/^автор/, 1), m: col(/мысл|заметк|записк/, 2), d: col(/подробн|детал/, 3) };
+    const one = x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
+    return rows.slice(1).map(r => {
+      let title = one(r[ci.t]), state = ''; const m = /\(\s*прочитал[аи]?\s*\)/i.exec(title); if (m) { state = 'read'; title = one(title.replace(m[0], '')); }
+      return { title, author: one(r[ci.a]), state, memo: String(r[ci.m] == null ? '' : r[ci.m]).trim(), details: String(r[ci.d] == null ? '' : r[ci.d]).trim() };
+    }).filter(b => b.title);
+  }
+  /* файл картинки (JPG/PNG/…) → превью JPEG до 160×240 (как обложка из FB2) */
+  async function coverFromFile(file) {
+    const u = URL.createObjectURL(file);
+    try {
+      const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('Не удалось прочитать картинку')); im.src = u; });
+      const k = Math.min(1, 160 / im.width, 240 / im.height), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.75);
+    } finally { URL.revokeObjectURL(u); }
+  }
+  global.LifeLibModel = { parseCsv, csvBooks, coverFromFile, esc, toB64, fromB64, gzip, gunzip, unzipFirst, decodeXml, fb2Bytes, parse, render, percentAt, search, thumb, importFile, openStored, imgUrl };
 })(window);
 
 </script>
@@ -6732,6 +6765,12 @@ window.LifeLibCss = `
 .lb-nlist .lb-gh{margin-top:14px}.lb-nrow{border-left:5px solid var(--ui-line);background:var(--ui-card);border-radius:0 8px 8px 0;padding:8px 12px;margin:4px 0;cursor:pointer;border-top:1px solid var(--ui-line);border-right:1px solid var(--ui-line);border-bottom:1px solid var(--ui-line)}.lb-nrow:hover{background:var(--ui-soft)}.lb-nrow.off{opacity:.55;cursor:default}
 .lb-nrow .lb-nq{font-size:14px;line-height:1.4}.lb-nrow .lb-ncm{font-size:13px;font-style:italic;margin-top:3px;color:var(--ui-mut)}.lb-nrow small{display:block;margin-top:4px;color:var(--ui-mut)}
 @media (max-width:760px){.lb-body{flex-direction:column;height:calc(100vh - 170px)}.lb-dr{width:auto;max-width:none;border-left:0;border-top:1px solid var(--ln);max-height:45%}}
+.lb-flt{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px}.lb-rdm{color:#15803d;border-color:#15803d}
+.lb-wide{width:min(92vw,620px);max-width:min(92vw,620px);max-height:88vh;overflow:auto}.lb-box h3 small{display:block;font-size:12px;font-weight:400;color:var(--ui-mut)}
+.lb-in{width:100%;box-sizing:border-box;border:1px solid var(--ui-line,#ccc);border-radius:6px;padding:6px 8px;font:inherit;background:var(--ui-card,#fff);color:inherit}
+.lb-fr{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}.lb-fcov{display:flex;flex-direction:column;gap:6px;align-items:center;width:120px}.lb-fcov img,.lb-fcov>span{width:100px;height:150px;object-fit:cover;border:1px solid var(--ui-line);border-radius:5px;background:var(--ui-soft);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--ui-mut)}
+.lb-ff{flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px}.lb-ff label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ui-mut)}.lb-ff label.lb-chk{flex-direction:row;color:var(--ui-text);font-size:14px}
+.lb-ml{display:flex;flex-direction:column;gap:10px}.lb-mi{border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}.lb-md{font-size:11px;color:var(--ui-mut)}.lb-mt{white-space:pre-wrap;overflow-wrap:anywhere}
 `;
 
 </script>
@@ -6743,9 +6782,9 @@ window.LifeLibCss = `
 (function (global) {
   'use strict';
   const CACHE = 'library', MOD = 'library';
-  const LIST_COLS = 'user_id,id,title,author,lang,annotation,cover,bytes,chars,chapters,created_at,updated_at';
+  const LIST_COLS = 'user_id,id,title,author,lang,annotation,cover,bytes,chars,chapters,created_at,updated_at', LIST_COLS2 = LIST_COLS + ',state';
   function create(core) {
-    const S = { books: [], shares: [], progress: {}, names: {}, me: null, isMaster: false, state: 'loading', note: '', hasTable: true, onChange: null };
+    const S = { books: [], shares: [], progress: {}, memos: [], hasState: true, hasMemos: true, names: {}, me: null, isMaster: false, state: 'loading', note: '', hasTable: true, onChange: null };
     const files = new Map(), timers = {}, pend = {};
     const changed = () => { if (S.onChange) S.onChange(); };
     const get = async p => { const r = await core.request('/rest/v1/' + p); return Array.isArray(r.data) ? r.data : []; };
@@ -6755,10 +6794,13 @@ window.LifeLibCss = `
       S.me = core.me(); if (S.state !== 'ready') S.state = 'loading'; changed();
       try { await core.flush(); } catch (e) { /* очередь повторит */ }
       try {
+        /* столбец state (SQL 0038) может быть ещё не создан — тогда читаем без него, и книги-контейнеры/«прочитана» не работают */
+        const bq = c => get('books?select=' + c + '&deleted_at=is.null&order=created_at.desc');
         const [books, shares, prog] = await Promise.all([
-          get('books?select=' + LIST_COLS + '&deleted_at=is.null&order=created_at.desc'),
+          bq(LIST_COLS2).then(r => { S.hasState = true; return r; }, e => { if (e && (e.auth || e.net)) throw e; S.hasState = false; return bq(LIST_COLS); }),
           get('book_shares?select=id,user_id,book_id,shared_with&deleted_at=is.null'),
           get('book_progress?select=id,ch,pi,percent,bookmarks,created_at,updated_at&user_id=eq.' + S.me + '&deleted_at=is.null')]);
+        try { S.memos = await get('book_memos?select=id,book_id,text,created_at,updated_at&user_id=eq.' + S.me + '&deleted_at=is.null&order=created_at.asc'); S.hasMemos = true; } catch (e) { if (e && (e.auth || e.net)) throw e; S.memos = []; S.hasMemos = false; }
         S.books = books.sort(byNew); S.shares = shares.filter(x => x.user_id === S.me); S.progress = {}; prog.forEach(p => { S.progress[p.id] = p; });
         try { const pr = await get('profiles?select=user_id,display_name,role'); S.names = {}; pr.forEach(p => { S.names[p.user_id] = p.display_name || 'без имени'; if (p.user_id === S.me) S.isMaster = p.role === 'master'; }); S.profiles = pr; } catch (e) { S.profiles = S.profiles || []; }
         S.hasTable = true; S.state = 'ready'; S.note = ''; try { core.cache.set(CACHE, { books: S.books, shares: S.shares, progress: S.progress }); } catch (e) { /* кеш необязателен */ }
@@ -6786,6 +6828,55 @@ window.LifeLibCss = `
       catch (e) { S.books.shift(); files.delete(id); changed(); return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
       changed(); return { ok: true, id };
     };
+    /* ---------- книги-контейнеры, правка, записки (SQL 0038) ---------- */
+    const bookRow = (b, over) => Object.assign({ id: b.id, title: b.title || '', author: b.author || '', lang: b.lang || '', annotation: b.annotation || '', cover: b.cover || '', bytes: b.bytes || 0, chars: b.chars || 0, chapters: b.chapters || 0, created_at: b.created_at, updated_at: core.now(), deleted_at: null }, S.hasState ? { state: b.state || '' } : {}, over || {});
+    const hasFile = b => (b.bytes || 0) > 0;
+    S.hasFile = hasFile;
+    /* контейнер: книга без файла (название, автор, картинка, подробности) */
+    S.addContainer = function (o) {
+      if (!S.hasTable) return { ok: false, msg: S.note }; if (!S.hasState) return { ok: false, msg: 'Контейнеры заработают после SQL 0038_book_memos.sql.' };
+      const now = core.now(), id = 'bk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const b = { id, title: String(o.title || '').trim().slice(0, 300), author: String(o.author || '').trim().slice(0, 300), lang: '', annotation: String(o.annotation || '').trim().slice(0, 4000), cover: o.cover || '', bytes: 0, chars: 0, chapters: 0, state: o.state === 'read' ? 'read' : '', created_at: o.created_at || now };
+      if (!b.title) return { ok: false, msg: 'Введите название книги.' };
+      try { core.commit({ writes: [{ table: 'books', rows: [bookRow(b)] }], journal: [{ op: 'create', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Книга-контейнер «' + b.title + '»' }] }); }
+      catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      S.books.unshift(Object.assign({ user_id: S.me, updated_at: now }, b)); changed(); return { ok: true, id };
+    };
+    /* правка своей книги: title, author, annotation, cover, state */
+    S.edit = function (id, patch) {
+      const b = S.books.find(x => x.id === id); if (!b || !mine(b)) return { ok: false, msg: 'Менять можно только свою книгу' };
+      const n = Object.assign({}, b, patch); if (!String(n.title || '').trim()) return { ok: false, msg: 'Введите название книги.' };
+      if (patch.state !== undefined && !S.hasState) return { ok: false, msg: 'Отметка «прочитана» заработает после SQL 0038_book_memos.sql.' };
+      try { core.commit({ writes: [{ table: 'books', rows: [bookRow(n)] }], journal: [{ op: 'change', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Книга «' + n.title + '»: правка' }] }); }
+      catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      Object.assign(b, patch, { updated_at: core.now() }); changed(); return { ok: true };
+    };
+    /* файл к контейнеру: описание из файла дополняет только пустые поля; название и автор, введённые вручную, остаются */
+    S.attachFile = function (id, o) {
+      const b = S.books.find(x => x.id === id); if (!b || !mine(b)) return { ok: false, msg: 'Файл добавляет владелец книги' };
+      const now = core.now(), r = o.row, n = Object.assign({}, b, { lang: b.lang || r.lang || '', annotation: b.annotation || r.annotation || '', cover: b.cover || r.cover || '', bytes: r.bytes, chars: r.chars, chapters: r.chapters });
+      try { core.commit({ writes: [{ table: 'books', rows: [bookRow(n)] }, { table: 'book_files', rows: [{ id, data: o.gz64, created_at: now, updated_at: now, deleted_at: null }] }], journal: [{ op: 'change', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Книга «' + n.title + '»: добавлен файл' }] }); }
+      catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      files.set(id, o.gz64); Object.assign(b, n, { updated_at: now }); changed(); return { ok: true };
+    };
+    S.memosOf = id => S.memos.filter(m => m.book_id === id);
+    const memoRow = (m, over) => Object.assign({ id: m.id, book_id: m.book_id, text: m.text, created_at: m.created_at, updated_at: core.now(), deleted_at: null }, over || {});
+    S.addMemo = function (bookId, text) {
+      text = String(text || '').trim(); if (!text) return { ok: false, msg: 'Пустую записку не сохраняю.' }; if (!S.hasMemos) return { ok: false, msg: 'Записки заработают после SQL 0038_book_memos.sql.' };
+      const now = core.now(), m = { id: 'mm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), book_id: bookId, text: text.slice(0, 20000), created_at: now, updated_at: now };
+      try { core.commit({ writes: [{ table: 'book_memos', rows: [memoRow(m)] }], journal: [{ op: 'create', module: MOD, entity_kind: 'book_memo', entity_id: m.id, summary: 'Записка к книге' }] }); } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      S.memos.push(m); changed(); return { ok: true, id: m.id };
+    };
+    S.editMemo = function (id, text) {
+      const m = S.memos.find(x => x.id === id); text = String(text || '').trim(); if (!m) return { ok: false, msg: 'Записка не найдена' }; if (!text) return { ok: false, msg: 'Пустую записку не сохраняю (удалите её кнопкой).' };
+      try { core.commit({ writes: [{ table: 'book_memos', rows: [memoRow(m, { text: text.slice(0, 20000) })] }], journal: [{ op: 'change', module: MOD, entity_kind: 'book_memo', entity_id: id, summary: 'Записка к книге: правка' }] }); } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      m.text = text.slice(0, 20000); m.updated_at = core.now(); changed(); return { ok: true };
+    };
+    S.delMemo = function (id) {
+      const m = S.memos.find(x => x.id === id); if (!m) return;
+      try { core.commit({ writes: [{ table: 'book_memos', rows: [memoRow(m, { deleted_at: core.now() })] }], journal: [{ op: 'delete', module: MOD, entity_kind: 'book_memo', entity_id: id, summary: 'Записка к книге удалена' }] }); } catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
+      S.memos = S.memos.filter(x => x.id !== id); changed();
+    };
     /* файл книги (base64 от gzip); чужой — если открыт мне */
     S.file = async function (id) {
       if (files.has(id)) return files.get(id);
@@ -6794,11 +6885,12 @@ window.LifeLibCss = `
     };
     S.remove = async function (id) {
       const b = S.books.find(x => x.id === id); if (!b || !mine(b)) return { ok: false, msg: 'Удалить можно только свою книгу' };
-      let data; try { data = await S.file(id); } catch (e) { return { ok: false, msg: 'Не удалось прочитать файл: ' + (e.message || e) }; }
-      const now = core.now(), row = { id, title: b.title, author: b.author, lang: b.lang || '', annotation: b.annotation || '', cover: b.cover || '', bytes: b.bytes, chars: b.chars, chapters: b.chapters, created_at: b.created_at, updated_at: now, deleted_at: now };
+      const noFile = !(b.bytes > 0); let data = ''; if (!noFile) { try { data = await S.file(id); } catch (e) { return { ok: false, msg: 'Не удалось прочитать файл: ' + (e.message || e) }; } }
+      const now = core.now(), row = { id, title: b.title, author: b.author, lang: b.lang || '', annotation: b.annotation || '', cover: b.cover || '', bytes: b.bytes, chars: b.chars, chapters: b.chapters, created_at: b.created_at, updated_at: now, deleted_at: now }; if (S.hasState) row.state = b.state || '';
+      const memoRows = S.memos.filter(m => m.book_id === id).map(m => ({ id: m.id, book_id: id, text: m.text, created_at: m.created_at, updated_at: now, deleted_at: now })); S.memos = S.memos.filter(m => m.book_id !== id);
       const sh = S.shares.filter(x => x.book_id === id).map(x => ({ id: x.id, book_id: id, shared_with: x.shared_with, created_at: now, updated_at: now, deleted_at: now }));
       S.books = S.books.filter(x => x.id !== id); S.shares = S.shares.filter(x => x.book_id !== id); files.delete(id);
-      try { core.commit({ writes: [{ table: 'books', rows: [row] }, { table: 'book_files', rows: [{ id, data, created_at: b.created_at, updated_at: now, deleted_at: now }] }].concat(sh.length ? [{ table: 'book_shares', rows: sh }] : []), journal: [{ op: 'delete', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Удалена книга «' + b.title + '»' }] }); }
+      try { core.commit({ writes: [{ table: 'books', rows: [row] }].concat(noFile ? [] : [{ table: 'book_files', rows: [{ id, data, created_at: b.created_at, updated_at: now, deleted_at: now }] }], memoRows.length ? [{ table: 'book_memos', rows: memoRows }] : []).concat(sh.length ? [{ table: 'book_shares', rows: sh }] : []), journal: [{ op: 'delete', module: MOD, entity_kind: 'book', entity_id: id, summary: 'Удалена книга «' + b.title + '»' }] }); }
       catch (e) { S.note = 'Не сохранено: ' + (e.message || e); }
       changed(); return { ok: true };
     };
@@ -6938,27 +7030,31 @@ window.LifeLibCss = `
     const core = ctxIn.core || global.LifeCore, S = global.LifeLibStore.create(core), NT = global.LifeLibNotes, N = NT.create(core);
     if (!document.getElementById('lb-css')) { const s = document.createElement('style'); s.id = 'lb-css'; s.textContent = global.LifeLibCss; document.head.appendChild(s); }
     const root = document.createElement('div'); el.appendChild(root);
-    let alive = true, touched = false, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, rd = null, pop = null, scrollT = 0, busy = false, backTo = 'shelf', nflt = { g: '*', q: '' };
-    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trkG: null, bk: {}, kNote: 'KeyN', kMark: 'KeyB' }, core.store.get(UIK, null) || {});
+    let alive = true, touched = false, view = 'shelf', msg = '', msgWarn = false, askDel = null, shareId = null, attachId = null, dlg = null, rd = null, pop = null, scrollT = 0, busy = false, backTo = 'shelf', nflt = { g: '*', q: '' };
+    let ui = Object.assign({ fs: 19, ff: 'serif', lh: 1.6, w: 720, theme: 'light', mode: 'page', trkG: null, bk: {}, flt: '*', kNote: 'KeyN', kMark: 'KeyB' }, core.store.get(UIK, null) || {});
     const say = (t, warn) => { msg = t || ''; msgWarn = !!warn; const n = root.querySelector('.lb-note'); if (n) { n.textContent = msg || S.note; n.classList.toggle('warn', msgWarn || (!msg && !S.hasTable)); } };
 
     /* ---------------- полка ---------------- */
     function cardHtml(b) {
-      const mine = S.mine(b), p = S.progressOf(b.id).percent || 0, nsh = mine ? S.sharedWith(b.id).length : 0;
+      const mine = S.mine(b), p = S.progressOf(b.id).percent || 0, nsh = mine ? S.sharedWith(b.id).length : 0, hf = S.hasFile(b), nm = S.memosOf(b.id).length, rd0 = b.state === 'read';
       const cov = b.cover ? '<img class="lb-cov" ' + `${'src'}="` + b.cover + '" alt="">' : '<div class="lb-cov">' + esc((b.title || '?').trim().charAt(0).toUpperCase()) + '</div>';
       return `<div class="lb-book" data-id="${esc(b.id)}">${cov}<div class="lb-bi">
-        <div class="lb-bt" data-act="open" data-id="${esc(b.id)}">${esc(b.title || 'Без названия')}</div><div class="lb-ba">${esc(b.author || '')}</div>
-        ${mine ? '' : `<span class="lb-own">от: ${esc(S.ownerName(b))}</span>`}
-        <div class="lb-pc">${p ? p + '% прочитано' : 'не начата'}</div><div class="lb-bar2"><i style="width:${p}%"></i></div>
-        <div class="lb-acts"><button type="button" class="lb-btn sm primary" data-act="open" data-id="${esc(b.id)}">${p > 0 && p < 100 ? 'Продолжить' : 'Читать'}</button>
-        ${mine ? `<button type="button" class="lb-btn sm" data-act="share" data-id="${esc(b.id)}">Доступ${nsh ? ' · ' + nsh : ''}</button><button type="button" class="lb-btn sm ${askDel === b.id ? 'warn' : ''}" data-act="del" data-id="${esc(b.id)}">${askDel === b.id ? 'Точно удалить?' : 'Удалить'}</button>` : ''}</div></div></div>`;
+        <div class="lb-bt" data-act="${hf ? 'open' : 'memos'}" data-id="${esc(b.id)}">${esc(b.title || 'Без названия')}</div><div class="lb-ba">${esc(b.author || '')}</div>
+        ${mine ? '' : `<span class="lb-own">от: ${esc(S.ownerName(b))}</span>`}${rd0 ? '<span class="lb-own lb-rdm">✓ прочитана</span>' : ''}
+        ${hf ? `<div class="lb-pc">${p ? p + '% прочитано' : 'не начата'}</div><div class="lb-bar2"><i style="width:${p}%"></i></div>` : '<div class="lb-pc">файла пока нет — контейнер</div>'}
+        <div class="lb-acts">${hf ? `<button type="button" class="lb-btn sm primary" data-act="open" data-id="${esc(b.id)}">${p > 0 && p < 100 ? 'Продолжить' : 'Читать'}</button>` : (mine ? `<button type="button" class="lb-btn sm primary" data-act="attach" data-id="${esc(b.id)}" title="Добавить файл FB2 к этой книге">Файл…</button>` : '')}
+        <button type="button" class="lb-btn sm ${hf ? '' : 'primary'}" data-act="memos" data-id="${esc(b.id)}" title="Мои мысли о книге">Записки${nm ? ' · ' + nm : ''}</button>
+        ${mine ? `<button type="button" class="lb-btn sm" data-act="edit" data-id="${esc(b.id)}">Изменить</button><button type="button" class="lb-btn sm" data-act="share" data-id="${esc(b.id)}">Поделиться${nsh ? ' · ' + nsh : ''}</button><button type="button" class="lb-btn sm ${askDel === b.id ? 'warn' : ''}" data-act="del" data-id="${esc(b.id)}">${askDel === b.id ? 'Точно удалить?' : 'Удалить'}</button>` : ''}</div></div></div>`;
     }
+    const FLT = [['*', 'Все'], ['nofile', 'Ждут файла'], ['unread', 'Не прочитаны'], ['read', 'Прочитаны']];
+    const fltOk = b => ui.flt === 'nofile' ? !S.hasFile(b) : ui.flt === 'read' ? b.state === 'read' : ui.flt === 'unread' ? b.state !== 'read' : true;
     function shelfHtml() {
-      const mine = S.books.filter(S.mine), others = S.books.filter(b => !S.mine(b)).sort((a, b) => S.ownerName(a).localeCompare(S.ownerName(b), 'ru'));
+      const mine = S.books.filter(S.mine).filter(fltOk), others = S.books.filter(b => !S.mine(b)).filter(fltOk).sort((a, b) => S.ownerName(a).localeCompare(S.ownerName(b), 'ru'));
       let h = `<div class="lb-keys">FB2 и FB2.ZIP · другим аккаунтам книга открывается только для чтения</div><div class="lb-card ui-card">
-        <div class="lb-bar"><button type="button" class="lb-btn primary" data-act="add" ${S.hasTable ? '' : 'disabled'}>+ Книга</button><input type="file" class="lb-file" accept=".fb2,.zip,.xml,application/zip" multiple hidden><span class="lb-note ${msgWarn || (!msg && !S.hasTable) ? 'warn' : ''}">${esc(msg || S.note)}</span></div>`;
+        <div class="lb-bar"><button type="button" class="lb-btn primary" data-act="add" ${S.hasTable ? '' : 'disabled'}>+ Книга</button><button type="button" class="lb-btn" data-act="add-cont" ${S.hasTable ? '' : 'disabled'} title="Книга без файла: название, автор, картинка — для тех, что ещё надо найти">+ Контейнер</button><button type="button" class="lb-btn" data-act="add-csv" ${S.hasTable ? '' : 'disabled'} title="Список книг из таблицы CSV (Название, Автор, Мои мысли, Подробности)">Импорт CSV</button><input type="file" class="lb-file" accept=".fb2,.zip,.xml,application/zip" multiple hidden><input type="file" class="lb-csv" accept=".csv,text/csv,text/plain" hidden><input type="file" class="lb-afile" accept=".fb2,.zip,.xml,application/zip" hidden><span class="lb-note ${msgWarn || (!msg && !S.hasTable) ? 'warn' : ''}">${esc(msg || S.note)}</span></div>`;
       if (S.state === 'loading') h += '<div class="lb-empty">Загружаю…</div>';
       else if (S.hasTable) {
+        h += `<div class="lb-flt">${FLT.map(f => `<button type="button" class="lb-btn sm ${ui.flt === f[0] ? 'primary' : ''}" data-act="flt" data-f="${f[0]}">${f[1]}</button>`).join('')}</div>`;
         h += `<div class="lb-h">Мои книги<small>${mine.length}</small></div>` + (mine.length ? `<div class="lb-shelf">${mine.map(cardHtml).join('')}</div>` : '<div class="lb-empty">Пока пусто. Нажмите «+ Книга» или перетащите сюда файл.</div>');
         if (others.length) h += `<div class="lb-h">${S.isMaster ? 'Книги других аккаунтов' : 'Открыто для меня'}<small>${others.length}</small></div><div class="lb-shelf">${others.map(cardHtml).join('')}</div>`;
         h += '<div class="lb-drop">Перетащите сюда файл FB2 или FB2.ZIP</div>';
@@ -6992,6 +7088,77 @@ window.LifeLibCss = `
       } finally { busy = false; }
     }
 
+    /* ---------------- контейнеры, записки, импорт ---------------- */
+    const fmtD = iso => { try { return new Intl.DateTimeFormat('ru-RU', { timeZone: core.TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)); } catch (e) { return ''; } };
+    function closeDlg() { if (dlg) { dlg.remove(); dlg = null; } if (alive && (view === 'shelf')) paintShelf(); }
+    function openDlg(html) { if (dlg) dlg.remove(); dlg = document.createElement('div'); dlg.className = 'lb-ov'; dlg.innerHTML = html; el.appendChild(dlg); return dlg; }
+    /* форма книги-контейнера (id пусто — новая) */
+    function bookForm(id) {
+      const b = id ? S.books.find(x => x.id === id) : null; if (id && !b) return; let cover = b ? b.cover || '' : '', err = '';
+      const paint = () => {
+        const d = openDlg(`<div class="lb-box lb-wide" role="dialog" aria-label="Книга"><h3>${b ? 'Изменить книгу' : 'Новая книга-контейнер'}</h3>
+          <div class="lb-fr"><div class="lb-fcov">${cover ? '<img ' + `${'src'}="` + cover + '" alt="">' : '<span>нет картинки</span>'}<div class="lb-row"><button type="button" class="lb-btn sm" data-f="pickcov">Картинка…</button>${cover ? '<button type="button" class="lb-btn sm" data-f="nocov">Убрать</button>' : ''}</div><input type="file" accept="image/*" data-f="covfile" hidden></div>
+          <div class="lb-ff"><label>Название<input class="lb-in" data-f="title" value="${esc(b ? b.title : '')}" maxlength="300"></label><label>Автор<input class="lb-in" data-f="author" value="${esc(b ? b.author : '')}" maxlength="300"></label>
+          <label>Подробности<textarea class="lb-in" data-f="ann" rows="4" maxlength="4000">${esc(b ? b.annotation || '' : '')}</textarea></label>
+          <label class="lb-chk"><input type="checkbox" data-f="state" ${b && b.state === 'read' ? 'checked' : ''}> Прочитана</label></div></div>
+          ${err ? `<div class="lb-note warn">${esc(err)}</div>` : ''}<div class="lb-row"><button type="button" class="lb-btn" data-f="cancel">Отмена</button><button type="button" class="lb-btn primary" data-f="save">${b ? 'Сохранить' : 'Создать'}</button></div></div>`);
+        d.addEventListener('click', ev => { const t = ev.target.closest('[data-f]'); if (ev.target === d) { closeDlg(); return; } if (!t) return; const k = t.dataset.f;
+          if (k === 'cancel') closeDlg(); else if (k === 'pickcov') d.querySelector('[data-f=covfile]').click(); else if (k === 'nocov') { keep3(); cover = ''; paint(); }
+          else if (k === 'save') { const v = { title: d.querySelector('[data-f=title]').value, author: d.querySelector('[data-f=author]').value.trim(), annotation: d.querySelector('[data-f=ann]').value.trim(), cover, state: d.querySelector('[data-f=state]').checked ? 'read' : '' };
+            const r = b ? S.edit(b.id, Object.assign(v, { title: v.title.trim() })) : S.addContainer(v); if (!r.ok) { err = r.msg; keep3(); paint(); return; } closeDlg(); say(b ? 'Сохранено' : 'Контейнер создан: «' + v.title.trim() + '»'); } });
+        d.addEventListener('change', async ev => { if (ev.target.dataset.f !== 'covfile' || !ev.target.files[0]) return; keep3(); try { cover = await LM.coverFromFile(ev.target.files[0]); err = ''; } catch (e) { err = e.message || String(e); } paint(); });
+        function keep3() { const g = f => d.querySelector('[data-f=' + f + ']'); if (!g('title')) return; formKeep = { title: g('title').value, author: g('author').value, ann: g('ann').value, state: g('state').checked }; }
+        if (formKeep) { const g = f => d.querySelector('[data-f=' + f + ']'); g('title').value = formKeep.title; g('author').value = formKeep.author; g('ann').value = formKeep.ann; g('state').checked = formKeep.state; }
+      };
+      let formKeep = null; paint(); const t0 = dlg.querySelector('[data-f=title]'); if (t0) t0.focus();
+    }
+    /* «Записки»: несколько своих записей о книге */
+    function memoDlg(bookId) {
+      const b = S.books.find(x => x.id === bookId); if (!b) return; let edit = null, askDel = null, err = '', draft = '';
+      const paint = () => {
+        const list = S.memosOf(bookId).slice().sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
+        const d = openDlg(`<div class="lb-box lb-wide lb-memos" role="dialog" aria-label="Записки"><h3>Записки · ${esc(b.title)}<small>${esc(b.author || '')}</small></h3>
+          <div class="lb-note">${S.hasMemos ? 'Видны только вам, другим аккаунтам не показываются.' : 'Записки заработают после SQL 0038_book_memos.sql.'}</div>
+          <textarea class="lb-in" data-m="new" rows="4" placeholder="Мысли о книге…" ${S.hasMemos ? '' : 'disabled'}>${esc(draft)}</textarea>${err ? `<div class="lb-note warn">${esc(err)}</div>` : ''}
+          <div class="lb-row"><button type="button" class="lb-btn primary" data-m="add" ${S.hasMemos ? '' : 'disabled'}>Добавить записку</button></div>
+          <div class="lb-ml">${list.length ? list.map(m => edit === m.id ? `<div class="lb-mi"><textarea class="lb-in" data-m="etext" rows="6">${esc(m.text)}</textarea><div class="lb-row"><button type="button" class="lb-btn sm" data-m="ecancel">Отмена</button><button type="button" class="lb-btn sm primary" data-m="esave" data-id="${esc(m.id)}">Сохранить</button></div></div>`
+            : `<div class="lb-mi"><div class="lb-md">${esc(fmtD(m.created_at))}</div><div class="lb-mt">${esc(m.text)}</div><div class="lb-row"><button type="button" class="lb-btn sm" data-m="edit" data-id="${esc(m.id)}">Изменить</button><button type="button" class="lb-btn sm ${askDel === m.id ? 'warn' : ''}" data-m="del" data-id="${esc(m.id)}">${askDel === m.id ? 'Точно удалить?' : 'Удалить'}</button></div></div>`).join('') : '<div class="lb-empty">Записок пока нет.</div>'}</div>
+          <div class="lb-row"><button type="button" class="lb-btn primary" data-m="close">Закрыть</button></div></div>`);
+        d.addEventListener('click', ev => { const t = ev.target.closest('[data-m]'); if (ev.target === d) { closeDlg(); return; } if (!t) return; const k = t.dataset.m, id = t.dataset.id;
+          const nw = d.querySelector('[data-m=new]'); if (nw) draft = nw.value;
+          if (k === 'close') closeDlg();
+          else if (k === 'add') { const r = S.addMemo(bookId, draft); if (!r.ok) err = r.msg; else { draft = ''; err = ''; } paint(); }
+          else if (k === 'edit') { edit = id; paint(); } else if (k === 'ecancel') { edit = null; paint(); }
+          else if (k === 'esave') { const r = S.editMemo(id, d.querySelector('[data-m=etext]').value); if (!r.ok) err = r.msg; else { edit = null; err = ''; } paint(); }
+          else if (k === 'del') { if (askDel === id) { S.delMemo(id); askDel = null; paint(); } else { askDel = id; paint(); setTimeout(() => { if (askDel === id && dlg === d) { askDel = null; paint(); } }, 4000); } } });
+      };
+      paint(); const nw = dlg.querySelector('[data-m=new]'); if (nw && S.hasMemos) nw.focus();
+    }
+    async function attachFile(id, f) {
+      if (busy) return; busy = true;
+      try {
+        if (f.size > MAX_FILE) { say('«' + f.name + '»: файл слишком большой (больше 40 МБ).', true); return; }
+        say('Читаю «' + f.name + '»…'); const r = await LM.importFile(new Uint8Array(await f.arrayBuffer()));
+        if (r.row.bytes > MAX_GZ) { say('«' + f.name + '»: после сжатия больше 14 МБ, такая книга не поместится в базу.', true); return; }
+        const res = S.attachFile(id, { row: r.row, gz64: r.gz64 }); say(res.ok ? 'Файл добавлен к книге' : res.msg, !res.ok);
+      } catch (e) { say('«' + f.name + '»: ' + (e.message || e), true); } finally { busy = false; }
+    }
+    /* импорт из CSV: Название, Автор, Мои мысли (→ записка), Подробности (→ «Подробности»); «(Прочитал)» в названии → отметка «прочитана»; повторы по названию и автору пропускаются */
+    async function csvImport(f) {
+      try {
+        const list = LM.csvBooks(LM.parseCsv(await f.text())); if (!list.length) { say('В файле «' + f.name + '» не нашёл книг (нужны столбцы «Название», «Автор»).', true); return; }
+        const key = b => (b.title + '|' + (b.author || '')).toLowerCase().replace(/\s+/g, ' '), have = new Set(S.books.map(key)), fresh = list.filter(b => !have.has(key(b)));
+        if (!fresh.length) { say('Все ' + list.length + ' книг из файла уже есть на полке.'); return; }
+        if (!global.confirm('Добавить книг-контейнеров: ' + fresh.length + (list.length > fresh.length ? ' (ещё ' + (list.length - fresh.length) + ' уже есть, пропущу)' : '') + '? Записки: ' + fresh.filter(b => b.memo).length + '.')) return;
+        let n = 0, m = 0, bad = '';
+        for (const b of fresh.slice().reverse()) {   /* первая строка файла окажется на полке выше */
+          const r = S.addContainer({ title: b.title, author: b.author, annotation: b.details, state: b.state }); if (!r.ok) { bad = r.msg; break; } n++;
+          if (b.memo) { const q = S.addMemo(r.id, b.memo); if (q.ok) m++; else bad = q.msg; }
+        }
+        say('Импорт: добавлено книг ' + n + ', записок ' + m + (bad ? '. ' + bad : ''), !!bad);
+      } catch (e) { say('Не удалось прочитать файл: ' + (e.message || e), true); }
+    }
+
     /* ---------------- читалка ---------------- */
     const rdVars = () => 'style="--fs:' + ui.fs + 'px;--lh:' + ui.lh + ';--w:' + ui.w + 'px"';
     const saveUi = () => { try { core.store.set(UIK, ui); } catch (e) { /* настройки читалки не критичны */ } };
@@ -7009,7 +7176,7 @@ window.LifeLibCss = `
       const b = rd.meta;
       root.innerHTML = `<div class="lb-app" data-view="reader"><div class="lb-rd" data-theme="${ui.theme}" data-ff="${ui.ff}" ${rdVars()}>
         <div class="lb-rt"><button type="button" class="lb-btn sm" data-act="back">← Библиотека</button><div class="lb-rtt">${esc(b.title)}<small>${esc(b.author || '')}</small></div><span class="lb-pc" data-pc></span>
-          <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button><button type="button" class="lb-btn sm" data-act="d-notes" title="Выделите текст и нажмите клавишу заметки (по умолчанию N; меняется в настройках Aa) — цветная заметка">Заметки</button>
+          <button type="button" class="lb-btn sm" data-act="d-toc">Содержание</button><button type="button" class="lb-btn sm" data-act="d-search">Поиск</button><button type="button" class="lb-btn sm" data-act="d-marks">Закладки</button><button type="button" class="lb-btn sm" data-act="memos" data-id="${esc(rd.id)}" title="Мои мысли о книге">Записки</button><button type="button" class="lb-btn sm" data-act="d-notes" title="Выделите текст и нажмите клавишу заметки (по умолчанию N; меняется в настройках Aa) — цветная заметка">Заметки</button>
           <button type="button" class="lb-btn sm" data-act="mark" title="Поставить закладку на это место">★</button><button type="button" class="lb-btn sm ${bkOf(rd.id) ? 'on' : ''}" data-act="trk" data-trkbtn title="Что писать в Треки для этой книги: прочитанные страницы или время">${esc(bkLabel(rd.id))}</button><button type="button" class="lb-btn sm" data-act="aa" title="Настройки чтения">Aa</button><span class="lb-tm" data-tm title="Время чтения. Идёт, пока книга открыта и окно в фокусе. Сессия дольше 20 секунд записывается в таймер «Библиотека»">0:00</span></div>
         <div class="lb-prog"><i style="width:0"></i></div>
         <div class="lb-body"><div class="lb-scroll ${ui.mode === 'page' ? 'paged' : ''}" tabindex="0"><div class="lb-text"><div class="lb-cols"></div></div><div class="lb-pgbar"><button type="button" data-act="pg-" aria-label="Назад">‹</button><span data-pgn></span><button type="button" data-act="pg+" aria-label="Вперёд">›</button></div><div class="lb-nav"><button type="button" class="lb-btn" data-act="prev">← Предыдущая глава</button><button type="button" class="lb-btn" data-act="next">Следующая глава →</button></div></div>
@@ -7319,6 +7486,12 @@ window.LifeLibCss = `
       const sb = t.closest('[data-set]'); if (sb && rd) { const k = sb.dataset.set, v = sb.dataset.v; ui[k] = (k === 'ff' || k === 'theme' || k === 'mode') ? v : +v; refreshSet(); applyUi(); return; }
       const b = t.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
       if (a === 'add') { const f = root.querySelector('.lb-file'); if (f) f.click(); }
+      else if (a === 'add-cont') bookForm('');
+      else if (a === 'edit') bookForm(id);
+      else if (a === 'memos') memoDlg(id);
+      else if (a === 'add-csv') { const f = root.querySelector('.lb-csv'); if (f) f.click(); }
+      else if (a === 'attach') { attachId = id; const f = root.querySelector('.lb-afile'); if (f) f.click(); }
+      else if (a === 'flt') { ui.flt = b.dataset.f; saveUi(); paintShelf(); }
       else if (a === 'open') openBook(id);
       else if (a === 'share') { shareId = id; paintShelf(); }
       else if (a === 'share-close') { if (t === b || b.classList.contains('lb-btn')) { shareId = null; paintShelf(); } }
@@ -7340,6 +7513,8 @@ window.LifeLibCss = `
     root.addEventListener('change', e => {
       { const c = e.target.closest && e.target.closest('[data-nc]'); if (c) { clearTimeout(ncT); N.editNote(c.dataset.nc, { comment: c.value }); return; } const g = e.target.closest && e.target.closest('[data-ng]'); if (g && rd) { N.editNote(g.dataset.ng, { group_id: g.value }); paintMarks(); paintDrawer(); return; } }
       const s = e.target.closest('[data-share]'); if (s && shareId) { const r = S.setShare(shareId, s.dataset.share, s.checked); if (!r.ok) say(r.msg, true); return; }
+      if (e.target.classList.contains('lb-csv')) { const f = e.target.files[0]; e.target.value = ''; if (f) csvImport(f); return; }
+      if (e.target.classList.contains('lb-afile')) { const f = e.target.files[0]; e.target.value = ''; if (f && attachId) attachFile(attachId, f); return; }
       if (e.target.classList.contains('lb-file')) { const fl = Array.prototype.slice.call(e.target.files); e.target.value = ''; addFiles(fl); }
     });
     root.addEventListener('keydown', e => {
@@ -7385,7 +7560,7 @@ window.LifeLibCss = `
       if (view === 'resume') { view = 'shelf'; paintShelf(); }
     })();
     return {
-      unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; tmStop(); if (window.LifeSysTimers && window.LifeSysTimers.ctx) window.LifeSysTimers.ctx('library', null); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
+      unmount() { try { track(true); } catch (e) { /* читалка не открыта */ } alive = false; if (dlg) { dlg.remove(); dlg = null; } tmStop(); if (window.LifeSysTimers && window.LifeSysTimers.ctx) window.LifeSysTimers.ctx('library', null); clearInterval(tmTick); clearTimeout(rsT); window.removeEventListener('blur', onFocus); window.removeEventListener('focus', onFocus); window.removeEventListener('pagehide', onFocus); window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onFocus); try { S.flushProgress(); } catch (e) { /* уже ушло */ } closePop(); root.remove(); }
     };
   }
   global.LifeModules = global.LifeModules || {}; global.LifeModules.library = { mount };
