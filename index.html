@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D195_M48_S45";</script>
+<script>window.LIFE_BUILD = "D196_M48_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2194,6 +2194,7 @@
     { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat' },
     { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot' },
     { id: 'album', title: 'Альбом', rail: 'Альбом', icon: 'photo' },
+    { id: 'hobby', title: 'Хобби', rail: 'Хобби', icon: 'play' },
     { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart' }
   ];
   const OV_BLOCKS = [['tiles', 'Плитки сверху'], ['carousel', 'Можно сделать (карусель дел)'], ['sleeping', 'Спящие дела (карусель)'], ['buy', 'Можно купить (карусель вещиц)'], ['spheres', 'Сферы жизни'], ['tracks', 'Треки'], ['diary', 'Дневник'], ['plan', 'Моделирование']];
@@ -9516,6 +9517,445 @@ window.LifeAlbumCss = `
 
 </script>
 <script>
+/* ---- modules/hobby-model.js ---- */
+/* «Хобби» (Кино): чистые функции без обращения к базе. window.LifeHobbyModel.
+   Время: «28:30», «1:02:30», «28м 30с» или просто секунды. Рейтинг: буква+число (W30). Места при вставке сдвигают остальных вниз. */
+(function (global) {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  /* текст → секунды (или null, если непонятно) */
+  function parseTime(s) {
+    s = String(s == null ? '' : s).trim().toLowerCase(); if (!s) return null;
+    let m = s.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2})$/); if (m) return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]);
+    m = s.match(/^(?:(\d+)\s*ч\w*)?\s*(?:(\d+)\s*м\w*)?\s*(?:(\d+)\s*с\w*)?$/); if (m && (m[1] || m[2] || m[3])) return (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0));
+    if (/^\d+$/.test(s)) return +s;
+    return null;
+  }
+  function fmtTime(sec) { sec = Math.max(0, Math.round(+sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s); }
+  /* «W30» → {code, letter, size} или null */
+  function parseCode(s) { const m = String(s || '').trim().toUpperCase().match(/^([A-ZА-ЯЁ])\s*(\d{1,3})$/); if (!m || +m[2] < 1) return null; return { code: m[1] + (+m[2]), letter: m[1], size: +m[2] }; }
+  function fmtDate(d) { const m = String(d || '').match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(d || ''); }
+  /* Поставить фильм на место p в рейтинге размера size.
+     ranks — места ЭТОГО рейтинга [{film_id, place}]. Результат: {set:[{film_id,place}], drop:[film_id]} — что записать и кого убрать из рейтинга.
+     Те, кто на месте p и ниже, сдвигаются на одно вниз (цепочка до первого свободного места); вышедшие за size выпадают. */
+  function placeIn(ranks, filmId, p, size) {
+    p = Math.round(+p); if (!(p >= 1 && p <= size)) return { error: 'Место должно быть от 1 до ' + size };
+    const old = ranks.find(r => r.film_id === filmId);
+    if (old && old.place < p) { /* ниже по списку: те, кто был между, поднимаются на одно место */
+      const set2 = [{ film_id: filmId, place: p }]; ranks.forEach(r => { if (r.film_id !== filmId && r.place > old.place && r.place <= p) set2.push({ film_id: r.film_id, place: r.place - 1 }); }); return { set: set2, drop: [] };
+    }
+    const others = ranks.filter(r => r.film_id !== filmId).sort((a, b) => a.place - b.place), set = [{ film_id: filmId, place: p }], drop = [];
+    let cur = p;
+    for (const o of others) { if (o.place < p) continue; if (o.place === cur) { cur++; if (cur > size) drop.push(o.film_id); else set.push({ film_id: o.film_id, place: cur }); } else break; }
+    return { set, drop };
+  }
+  const ABC = (a, b) => String(a).localeCompare(String(b), 'ru', { sensitivity: 'base' });
+  /* Сортировка и группы. ctx: {views:{filmId:n}, ranks:{filmId:place} для выбранного рейтинга}.
+     Результат: [{head:'А', films:[…]}] (head '' — без заголовка) */
+  function arrange(films, mode, ctx) {
+    ctx = ctx || {}; const v = ctx.views || {}, rk = ctx.ranks || {}, byT = (a, b) => ABC(a.title, b.title), out = [];
+    const grp = (keyf, cmp, headf) => { const m = new Map(); films.slice().sort(cmp).forEach(f => { const k = keyf(f); if (!m.has(k)) m.set(k, []); m.get(k).push(f); }); m.forEach((fs, k) => out.push({ head: headf ? headf(k, fs) : String(k), films: fs.sort(byT) })); };
+    if (mode === 'year') grp(f => f.year || 0, (a, b) => (b.year || 0) - (a.year || 0) || byT(a, b), k => k || 'Год не указан');
+    else if (mode === 'director') grp(f => String(f.director || '').trim() || '', (a, b) => { const x = String(a.director || '').trim(), y = String(b.director || '').trim(); if (!x !== !y) return x ? -1 : 1; return ABC(x, y) || byT(a, b); }, k => k || 'Режиссёр не указан');
+    else if (mode === 'views') grp(f => v[f.id] || 0, (a, b) => (v[b.id] || 0) - (v[a.id] || 0) || byT(a, b), k => k ? 'Смотрел раз: ' + k : 'Не смотрел');
+    else if (mode === 'rating') {
+      const r = films.filter(f => rk[f.id]).sort((a, b) => rk[a.id] - rk[b.id]), n = films.filter(f => !rk[f.id]).sort(byT);
+      if (r.length) out.push({ head: '', films: r }); if (n.length) out.push({ head: r.length ? 'Вне рейтинга' : '', films: n });
+    } else grp(f => { const c = String(f.title || '?').trim().charAt(0).toUpperCase(); return /[A-ZА-ЯЁ0-9]/i.test(c) ? c : '#'; }, byT);
+    return out;
+  }
+  /* ---------- запуск в VLC ---------- */
+  const lines = s => String(s || '').replace(/[\r\n]+/g, ' ');
+  function m3u(path, sec, title) { return '\uFEFF#EXTM3U\r\n#EXTINF:-1,' + lines(title) + '\r\n' + (sec > 0 ? '#EXTVLCOPT:start-time=' + Math.round(sec) + '\r\n' : '') + String(path).trim() + '\r\n'; }
+  function cmd(exe, path, sec) { exe = String(exe || '').trim() || 'vlc'; if (/\s/.test(exe) && !/^"/.test(exe)) exe = '"' + exe + '"'; return exe + (sec > 0 ? ' --start-time=' + Math.round(sec) : '') + ' "' + String(path).trim().replace(/"/g, '') + '"'; }
+  function url(path, sec) { return 'lifevlc://open?path=' + encodeURIComponent(String(path).trim()) + (sec > 0 ? '&t=' + Math.round(sec) : ''); }
+  function fileName(title) { return (String(title || 'film').replace(/[^\wА-Яа-яЁё .-]+/g, '').trim() || 'film').slice(0, 60) + '.m3u8'; }
+  global.LifeHobbyModel = { esc, parseTime, fmtTime, parseCode, fmtDate, placeIn, arrange, m3u, cmd, url, fileName };
+})(window);
+
+</script>
+<script>
+/* ---- modules/hobby-css.js ---- */
+/* «Хобби»: стили (общий стиль интерфейса, светлая и тёмная тема). window.LifeHobbyCss */
+window.LifeHobbyCss = `
+.hb-app{color:var(--ui-text);font:inherit;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:1150px}
+.hb-app *{box-sizing:border-box}.hb-app button,.hb-ov button{font:inherit;color:inherit;cursor:pointer}
+.hb-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hb-mut{font-size:12px;color:var(--ui-mut)}.hb-warn{font-size:13px;color:var(--ui-bad)}
+.hb-btn{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 12px}.hb-btn:hover:not(:disabled){background:var(--ui-soft)}.hb-btn:disabled{opacity:.45;cursor:default}
+.hb-btn.primary{background:var(--ui-main);border-color:var(--ui-main);color:var(--ui-on-main,#fff)}.hb-btn.sm{font-size:12px;padding:3px 9px}.hb-btn.warn{background:var(--ui-bad);border-color:var(--ui-bad);color:#fff}.hb-btn.on{background:var(--ui-soft);border-color:var(--ui-main)}
+.hb-in{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:8px;padding:6px 9px;font:inherit;min-width:0}textarea.hb-in{width:100%;min-height:64px;resize:vertical}
+.hb-tabs{display:flex;gap:6px;border-bottom:1px solid var(--ui-line);padding-bottom:6px}
+.hb-tab{border:1px solid transparent;background:transparent;border-radius:8px;padding:6px 14px}.hb-tab.on{border-color:var(--ui-line);background:var(--ui-card);font-weight:700}
+.hb-h{font-weight:700;font-size:15px;margin:10px 0 4px}.hb-h small{font-weight:400;color:var(--ui-mut);margin-left:6px}
+.hb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.hb-film{display:flex;gap:12px;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:10px;padding:10px;min-width:0}
+.hb-cov{flex:0 0 78px;height:112px;border-radius:5px;background:var(--ui-soft);object-fit:cover;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;color:var(--ui-mut);border:1px solid var(--ui-line)}
+.hb-fi{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.hb-ft{font-weight:700;line-height:1.2;overflow-wrap:anywhere;cursor:pointer}.hb-ft:hover{text-decoration:underline}
+.hb-pl{display:inline-block;min-width:24px;text-align:center;font-weight:700;color:var(--ui-main);margin-right:6px}
+.hb-chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--ui-line);border-radius:10px;padding:1px 8px;font-size:12px;background:var(--ui-soft)}.hb-chips{display:flex;gap:5px;flex-wrap:wrap}
+.hb-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.hb-empty{padding:30px;text-align:center;color:var(--ui-mut)}
+.hb-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.hb-box{background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line,#ccc);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;width:min(94vw,760px);max-height:92vh;overflow:auto}
+.hb-box h3{margin:0;font-size:16px}.hb-box h4{margin:8px 0 0;font-size:14px}
+.hb-form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hb-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ui-mut)}.hb-form .w2{grid-column:1/3}
+.hb-item{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--ui-line);padding:4px 0}.hb-item .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.hb-tc{border:1px solid var(--ui-line);border-radius:6px;padding:1px 8px;background:var(--ui-soft);font-variant-numeric:tabular-nums}.hb-tc:hover{background:var(--ui-main);color:var(--ui-on-main,#fff)}
+.hb-memo{border:1px solid var(--ui-line);border-radius:8px;padding:6px 9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.hb-chk{display:flex;gap:8px;align-items:flex-start}.hb-info{background:var(--ui-soft);border-radius:8px;padding:8px 10px;font-size:12px;white-space:pre-wrap}
+`;
+
+</script>
+<script>
+/* ---- modules/hobby-store.js ---- */
+/* «Хобби»: данные (SQL 0039). LifeHobbyStore.create(core) → S. Фильмы, просмотры, сцены, записки, рейтинги, места в рейтингах.
+   Файлы фильмов не хранятся — только путь (path). Удаление мягкое (deleted_at); удаление фильма убирает и его просмотры, сцены, записки, места. */
+(function (global) {
+  'use strict';
+  const M = global.LifeHobbyModel, MOD = 'hobby';
+  const T = { films: 'hobby_films', views: 'hobby_views', scenes: 'hobby_scenes', memos: 'hobby_memos', ratings: 'hobby_ratings', ranks: 'hobby_ranks' };
+  function create(core) {
+    const S = { films: [], views: [], scenes: [], memos: [], ratings: [], ranks: [], state: 'idle', note: '', hasTable: true, onChange: null };
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const now = () => core.now(), newId = p => p + core.uuid().replace(/-/g, '').slice(0, 12);
+    const strip = r => { const o = Object.assign({}, r); delete o.user_id; return o; };
+    const live = r => !r.deleted_at;
+    const save = (writes, jr) => core.commit({ writes: writes.filter(w => w.rows.length).map(w => ({ table: T[w.k], rows: w.rows.map(strip) })), owner: core.me(), journal: jr ? [Object.assign({ module: MOD }, jr)] : [] });
+    S.load = async function () {
+      if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const rs = await Promise.all(Object.keys(T).map(k => core.select(T[k], { filters: ['deleted_at=is.null'] })));
+        Object.keys(T).forEach((k, i) => { S[k] = rs[i]; });
+        S.hasTable = true; S.state = 'ready'; S.note = '';
+      } catch (e) {
+        if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
+        else if (e.status === 404 || /hobby_|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Хобби заработает после SQL 0039_hobby.sql (папка lifeerp-start-pack/db/migrations): запустите его в Supabase → SQL Editor.'; }
+        else { S.state = 'error'; S.note = e.net ? 'Нет связи с базой.' : (e.message || 'Ошибка чтения'); }
+      }
+      changed();
+    };
+    const film = id => S.films.find(f => f.id === id) || null;
+    S.film = film;
+    S.viewsOf = id => S.views.filter(v => v.film_id === id).sort((a, b) => String(a.viewed_on).localeCompare(String(b.viewed_on)));
+    S.scenesOf = id => S.scenes.filter(s => s.film_id === id).sort((a, b) => a.at_sec - b.at_sec);
+    S.memosOf = id => S.memos.filter(m => m.film_id === id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    S.ranksOf = id => S.ranks.filter(r => r.film_id === id).map(r => ({ r, rating: S.ratings.find(x => x.id === r.rating_id) })).filter(x => x.rating).sort((a, b) => a.rating.code.localeCompare(b.rating.code));
+    S.viewCounts = () => { const o = {}; S.views.forEach(v => { o[v.film_id] = (o[v.film_id] || 0) + 1; }); return o; };
+    S.ranksMap = ratingId => { const o = {}; S.ranks.filter(r => r.rating_id === ratingId).forEach(r => { o[r.film_id] = r.place; }); return o; };
+    const tomb = r => Object.assign({}, r, { deleted_at: now(), updated_at: now() });
+    const drop = (k, id) => { S[k] = S[k].filter(x => x.id !== id); };
+    const fixFilm = p => {
+      const o = {}; if (p.title !== undefined) o.title = String(p.title).trim().slice(0, 300); if (p.director !== undefined) o.director = String(p.director).trim().slice(0, 300);
+      if (p.year !== undefined) { const y = parseInt(p.year, 10); o.year = y >= 1850 && y <= 2200 ? y : null; }
+      if (p.minutes !== undefined) { const m = parseInt(p.minutes, 10); o.minutes = m > 0 && m < 3000 ? m : null; }
+      if (p.cover !== undefined) o.cover = p.cover || ''; if (p.path !== undefined) o.path = String(p.path).trim().slice(0, 1000); if (p.details !== undefined) o.details = String(p.details).slice(0, 4000);
+      return o;
+    };
+    const guard = () => (S.hasTable ? null : { ok: false, msg: S.note });
+    const run = (fn) => { try { fn(); return { ok: true }; } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; } };
+    S.addFilm = function (p) {
+      const g = guard(); if (g) return g; const o = fixFilm(p); if (!o.title) return { ok: false, msg: 'Введите название фильма.' };
+      const t = now(), row = Object.assign({ id: newId('hf_'), title: '', year: null, minutes: null, director: '', cover: '', path: '', details: '', created_at: t, updated_at: t, deleted_at: null }, o);
+      const r = run(() => save([{ k: 'films', rows: [row] }], { op: 'create', entity_kind: 'film', entity_id: row.id, summary: 'Хобби: фильм «' + row.title + '»' })); if (!r.ok) return r;
+      S.films.push(row); changed(); return { ok: true, id: row.id };
+    };
+    S.editFilm = function (id, p) {
+      const f = film(id); if (!f) return { ok: false, msg: 'Фильм не найден' }; const o = fixFilm(p); if (o.title !== undefined && !o.title) return { ok: false, msg: 'Введите название фильма.' };
+      const n = Object.assign({}, f, o, { updated_at: now() });
+      const r = run(() => save([{ k: 'films', rows: [n] }], { op: 'change', entity_kind: 'film', entity_id: id, summary: 'Хобби: фильм «' + n.title + '»: правка' })); if (!r.ok) return r;
+      Object.assign(f, n); changed(); return { ok: true };
+    };
+    S.delFilm = function (id) {
+      const f = film(id); if (!f) return { ok: false }; const ch = k => S[k].filter(x => x.film_id === id);
+      const r = run(() => save([{ k: 'films', rows: [tomb(f)] }, { k: 'views', rows: ch('views').map(tomb) }, { k: 'scenes', rows: ch('scenes').map(tomb) }, { k: 'memos', rows: ch('memos').map(tomb) }, { k: 'ranks', rows: ch('ranks').map(tomb) }], { op: 'delete', entity_kind: 'film', entity_id: id, summary: 'Хобби: удалён фильм «' + f.title + '»' })); if (!r.ok) return r;
+      drop('films', id); ['views', 'scenes', 'memos', 'ranks'].forEach(k => { S[k] = S[k].filter(x => x.film_id !== id); }); changed(); return { ok: true };
+    };
+    /* просмотры: счётчик = число строк */
+    S.addView = function (filmId, day) {
+      if (!film(filmId)) return { ok: false }; if (!/^\d{4}-\d\d-\d\d$/.test(day || '')) return { ok: false, msg: 'Укажите дату просмотра.' };
+      const t = now(), row = { id: newId('hv_'), film_id: filmId, viewed_on: day, created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save([{ k: 'views', rows: [row] }], { op: 'create', entity_kind: 'view', entity_id: row.id, summary: 'Хобби: просмотр «' + film(filmId).title + '» ' + day })); if (!r.ok) return r;
+      S.views.push(row); changed(); return { ok: true };
+    };
+    S.delView = function (id) { const v = S.views.find(x => x.id === id); if (!v) return { ok: false }; const r = run(() => save([{ k: 'views', rows: [tomb(v)] }])); if (r.ok) { drop('views', id); changed(); } return r; };
+    /* сцены */
+    S.addScene = function (filmId, sec, title) {
+      if (!film(filmId)) return { ok: false }; if (sec == null || !(sec >= 0)) return { ok: false, msg: 'Не понял время. Пишите так: 28:30 или 1:02:30.' };
+      const t = now(), row = { id: newId('hs_'), film_id: filmId, at_sec: Math.round(sec), title: String(title || '').trim().slice(0, 300), created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save([{ k: 'scenes', rows: [row] }], { op: 'create', entity_kind: 'scene', entity_id: row.id, summary: 'Хобби: сцена «' + row.title + '» ' + M.fmtTime(sec) })); if (!r.ok) return r;
+      S.scenes.push(row); changed(); return { ok: true };
+    };
+    S.editScene = function (id, sec, title) {
+      const s = S.scenes.find(x => x.id === id); if (!s) return { ok: false }; if (sec == null || !(sec >= 0)) return { ok: false, msg: 'Не понял время. Пишите так: 28:30 или 1:02:30.' };
+      const n = Object.assign({}, s, { at_sec: Math.round(sec), title: String(title || '').trim().slice(0, 300), updated_at: now() }); const r = run(() => save([{ k: 'scenes', rows: [n] }])); if (r.ok) { Object.assign(s, n); changed(); } return r;
+    };
+    S.delScene = function (id) { const s = S.scenes.find(x => x.id === id); if (!s) return { ok: false }; const r = run(() => save([{ k: 'scenes', rows: [tomb(s)] }])); if (r.ok) { drop('scenes', id); changed(); } return r; };
+    /* записки */
+    S.addMemo = function (filmId, text) {
+      text = String(text || '').trim(); if (!text) return { ok: false, msg: 'Записка пустая.' }; if (!film(filmId)) return { ok: false };
+      const t = now(), row = { id: newId('hm_'), film_id: filmId, text: text.slice(0, 8000), created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save([{ k: 'memos', rows: [row] }], { op: 'create', entity_kind: 'memo', entity_id: row.id, summary: 'Хобби: записка к «' + film(filmId).title + '»' })); if (!r.ok) return r;
+      S.memos.push(row); changed(); return { ok: true };
+    };
+    S.editMemo = function (id, text) {
+      const m = S.memos.find(x => x.id === id); text = String(text || '').trim(); if (!m || !text) return { ok: false, msg: 'Записка пустая.' };
+      const n = Object.assign({}, m, { text: text.slice(0, 8000), updated_at: now() }); const r = run(() => save([{ k: 'memos', rows: [n] }])); if (r.ok) { Object.assign(m, n); changed(); } return r;
+    };
+    S.delMemo = function (id) { const m = S.memos.find(x => x.id === id); if (!m) return { ok: false }; const r = run(() => save([{ k: 'memos', rows: [tomb(m)] }])); if (r.ok) { drop('memos', id); changed(); } return r; };
+    /* рейтинги */
+    S.addRating = function (codeText, descr) {
+      const g = guard(); if (g) return g; const c = M.parseCode(codeText); if (!c) return { ok: false, msg: 'Рейтинг пишется буквой и числом мест, например W30 или A10.' };
+      if (S.ratings.some(x => x.code === c.code)) return { ok: false, msg: 'Рейтинг ' + c.code + ' уже есть.' };
+      const t = now(), row = { id: newId('hr_'), code: c.code, letter: c.letter, size: c.size, descr: String(descr || '').trim().slice(0, 1000), created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save([{ k: 'ratings', rows: [row] }], { op: 'create', entity_kind: 'rating', entity_id: row.id, summary: 'Хобби: рейтинг ' + row.code })); if (!r.ok) return r;
+      S.ratings.push(row); changed(); return { ok: true, id: row.id };
+    };
+    S.editRating = function (id, descr) { const x = S.ratings.find(r => r.id === id); if (!x) return { ok: false }; const n = Object.assign({}, x, { descr: String(descr || '').trim().slice(0, 1000), updated_at: now() }); const r = run(() => save([{ k: 'ratings', rows: [n] }])); if (r.ok) { Object.assign(x, n); changed(); } return r; };
+    S.delRating = function (id) {
+      const x = S.ratings.find(r => r.id === id); if (!x) return { ok: false };
+      const r = run(() => save([{ k: 'ratings', rows: [tomb(x)] }, { k: 'ranks', rows: S.ranks.filter(k => k.rating_id === id).map(tomb) }], { op: 'delete', entity_kind: 'rating', entity_id: id, summary: 'Хобби: удалён рейтинг ' + x.code })); if (!r.ok) return r;
+      drop('ratings', id); S.ranks = S.ranks.filter(k => k.rating_id !== id); changed(); return { ok: true };
+    };
+    /* поставить фильм на место в рейтинге; остальные с этого места сдвигаются вниз, вышедшие за предел выпадают */
+    S.setRank = function (filmId, ratingId, place) {
+      const x = S.ratings.find(r => r.id === ratingId); if (!x || !film(filmId)) return { ok: false };
+      const mine = S.ranks.filter(k => k.rating_id === ratingId), p = M.placeIn(mine.map(k => ({ film_id: k.film_id, place: k.place })), filmId, place, x.size);
+      if (p.error) return { ok: false, msg: p.error };
+      const t = now(), rows = [], gone = [], byFilm = id => mine.find(k => k.film_id === id);
+      p.set.forEach(s => { const e = byFilm(s.film_id); if (e) { if (e.place !== s.place) rows.push(Object.assign({}, e, { place: s.place, updated_at: t })); } else rows.push({ id: newId('hk_'), film_id: s.film_id, rating_id: ratingId, place: s.place, created_at: t, updated_at: t, deleted_at: null }); });
+      p.drop.forEach(id => { const e = byFilm(id); if (e) gone.push(tomb(e)); });
+      const r = run(() => save([{ k: 'ranks', rows: rows.concat(gone) }], { op: 'change', entity_kind: 'rank', entity_id: filmId, summary: 'Хобби: «' + film(filmId).title + '» — ' + x.code + ' место ' + place })); if (!r.ok) return r;
+      rows.forEach(n => { const e = S.ranks.find(k => k.id === n.id); if (e) Object.assign(e, n); else S.ranks.push(n); }); gone.forEach(g => drop('ranks', g.id));
+      changed(); return { ok: true, dropped: p.drop.map(id => (film(id) || {}).title).filter(Boolean) };
+    };
+    S.clearRank = function (filmId, ratingId) { const e = S.ranks.find(k => k.film_id === filmId && k.rating_id === ratingId); if (!e) return { ok: false }; const r = run(() => save([{ k: 'ranks', rows: [tomb(e)] }])); if (r.ok) { drop('ranks', e.id); changed(); } return r; };
+    return S;
+  }
+  global.LifeHobbyStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/hobby.js ---- */
+/* «Хобби» (компьютер): раздел «Кино» — фильмы-контейнеры (без файлов, только путь), просмотры с датами, сцены с тайм-кодами,
+   записки, рейтинги с местами, сортировки. «Музыка» и «Retro-Gaming» пока пустые. Запуск в VLC тремя способами (выбор в «Запуск VLC»).
+   Данные — LifeHobbyStore (SQL 0039), чистые функции — LifeHobbyModel. Точка входа: LifeModules.hobby.mount(el, {core}) → {unmount, reload}. */
+(function (global) {
+  'use strict';
+  const M = global.LifeHobbyModel, esc = M.esc, UIK = 'hobby-ui';
+  const SORTS = [['alpha', 'Алфавит'], ['rating', 'Рейтинги'], ['director', 'Режиссёр'], ['year', 'Год'], ['views', 'Сколько раз смотрел']];
+  const TABS = [['film', 'Кино'], ['music', 'Музыка'], ['game', 'Retro-Gaming']];
+  function ensureCss() { if (!document.getElementById('hb-css')) { const s = document.createElement('style'); s.id = 'hb-css'; s.textContent = global.LifeHobbyCss; document.head.appendChild(s); } }
+  function mount(el, ctxIn) {
+    ctxIn = ctxIn || {};
+    const core = ctxIn.core || global.LifeCore, S = global.LifeHobbyStore.create(core); ensureCss();
+    const root = document.createElement('div'); root.className = 'hb-app'; el.appendChild(root);
+    const u0 = core.store.get(UIK, null) || {}, ui = { tab: u0.tab || 'film', sort: u0.sort || 'alpha', rating: u0.rating || '', q: '', vlc: u0.vlc || 'm3u', exe: u0.exe || '' };
+    let alive = true, msg = '', openDlg = null;
+    const saveUi = () => core.store.set(UIK, { tab: ui.tab, sort: ui.sort, rating: ui.rating, vlc: ui.vlc, exe: ui.exe });
+    const today = () => (core.localDate ? core.localDate() : new Date().toISOString().slice(0, 10));
+    const initial = f => esc(String(f.title || '?').trim().charAt(0).toUpperCase());
+    const coverHtml = (f, cls) => f.cover ? `<img class="hb-cov ${cls || ''}" ${'src'}="${f.cover}" alt="">` : `<div class="hb-cov ${cls || ''}">${initial(f)}</div>`;
+
+    /* ---------- запуск в VLC: три способа ---------- */
+    function launch(f, sec, say) {
+      if (!f.path) { say('Сначала укажите путь к файлу (в карточке фильма).'); return; }
+      sec = sec > 0 ? sec : 0;
+      if (ui.vlc === 'cmd') {
+        const c = M.cmd(ui.exe, f.path, sec), done = () => say('Команда скопирована. Вставьте её в командную строку (Win+R или cmd): ' + c);
+        try { navigator.clipboard.writeText(c).then(done, () => say('Не удалось скопировать. Команда: ' + c)); } catch (e) { say('Не удалось скопировать. Команда: ' + c); }
+      } else if (ui.vlc === 'url') {
+        const a = document.createElement('a'); a.href = M.url(f.path, sec); document.body.appendChild(a); a.click(); a.remove();
+        say('Отправлено в VLC' + (sec ? ' (с ' + M.fmtTime(sec) + ')' : '') + '. Если ничего не произошло — не установлен обработчик lifevlc://, см. «Запуск VLC».');
+      } else {
+        const b = new Blob([M.m3u(f.path, sec, f.title)], { type: 'audio/x-mpegurl' }), a = document.createElement('a');
+        a.href = URL.createObjectURL(b); a.download = M.fileName(f.title); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        say('Файл ' + M.fileName(f.title) + ' скачан — откройте его (VLC запустит фильм' + (sec ? ' с ' + M.fmtTime(sec) : '') + ').');
+      }
+    }
+
+    /* ---------- главный экран ---------- */
+    function render() {
+      if (!alive) return;
+      const keepQ = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.f === 'q';
+      let h = `<div class="hb-row"><h2 style="margin:0">Хобби</h2></div><div class="hb-tabs">${TABS.map(t => `<button class="hb-tab ${ui.tab === t[0] ? 'on' : ''}" data-a="tab" data-t="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+      if (S.note) h += `<div class="hb-warn">${esc(S.note)}</div>`;
+      if (msg) h += `<div class="hb-warn">${esc(msg)}</div>`;
+      if (ui.tab !== 'film') h += `<div class="hb-empty">Этот раздел пока пустой.</div>`;
+      else if (S.hasTable) {
+        const sel = S.ratings.find(r => r.id === ui.rating), vc = S.viewCounts(), q = ui.q.trim().toLowerCase();
+        h += `<div class="hb-row"><button class="hb-btn primary" data-a="add">+ Фильм</button><select class="hb-in" data-f="sort" title="Как показывать">${SORTS.map(s => `<option value="${s[0]}" ${ui.sort === s[0] ? 'selected' : ''}>${s[1]}</option>`).join('')}</select>`;
+        if (ui.sort === 'rating') h += `<select class="hb-in" data-f="rsel">${S.ratings.length ? '' : '<option value="">нет рейтингов</option>'}${S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code)).map(r => `<option value="${r.id}" ${sel && sel.id === r.id ? 'selected' : ''}>${esc(r.code)}${r.descr ? ' — ' + esc(r.descr.slice(0, 40)) : ''}</option>`).join('')}</select>`;
+        h += `<input class="hb-in" data-f="q" type="search" placeholder="Поиск: название, режиссёр" value="${esc(ui.q)}"><span style="flex:1"></span><button class="hb-btn" data-a="ratings">Рейтинги</button><button class="hb-btn" data-a="vlcset">Запуск VLC</button></div>`;
+        let films = S.films.filter(f => !q || (f.title + ' ' + f.director).toLowerCase().includes(q));
+        const rkMap = ui.sort === 'rating' && sel ? S.ranksMap(sel.id) : {};
+        if (!S.films.length) h += `<div class="hb-empty">Фильмов пока нет. Нажмите «+ Фильм».</div>`;
+        else if (!films.length) h += `<div class="hb-empty">Ничего не найдено.</div>`;
+        else M.arrange(films, ui.sort, { views: vc, ranks: rkMap }).forEach(g => {
+          if (g.head !== '') h += `<div class="hb-h">${esc(g.head)}<small>${g.films.length}</small></div>`;
+          h += '<div class="hb-grid">' + g.films.map(f => filmCard(f, vc[f.id] || 0, rkMap[f.id], sel)).join('') + '</div>';
+        });
+      }
+      root.innerHTML = h;
+      if (keepQ) { const i = root.querySelector('[data-f=q]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+    }
+    function filmCard(f, n, place, sel) {
+      const rk = S.ranksOf(f.id), meta = [f.year, f.minutes ? f.minutes + ' мин' : '', f.director].filter(Boolean).join(' · ');
+      return `<div class="hb-film" data-id="${f.id}">${coverHtml(f)}<div class="hb-fi"><div class="hb-ft" data-a="open" title="Открыть карточку">${place && sel ? `<span class="hb-pl" title="Место в рейтинге ${esc(sel.code)}">${place}</span>` : ''}${esc(f.title)}</div>
+        <div class="hb-mut">${esc(meta)}</div><div class="hb-mut">${n ? 'Смотрел: ' + n + ' раз' + (n === 1 ? '' : '(а)') : 'Не смотрел'}</div>
+        ${rk.length ? `<div class="hb-chips">${rk.map(x => `<span class="hb-chip" title="${esc(x.rating.descr)}">по рейтингу ${esc(x.rating.code)} на ${x.r.place} месте</span>`).join('')}</div>` : ''}
+        <div class="hb-acts"><button class="hb-btn sm" data-a="play" ${f.path ? '' : 'disabled title="Путь к файлу не указан"'}>▶ Смотреть</button><button class="hb-btn sm" data-a="open">Карточка</button></div></div></div>`;
+    }
+    root.addEventListener('click', ev => {
+      const t = ev.target.closest('[data-a]'); if (!t) return; const a = t.dataset.a, card = t.closest('[data-id]'), id = card && card.dataset.id;
+      if (a === 'tab') { ui.tab = t.dataset.t; saveUi(); render(); }
+      else if (a === 'add') openFilm(null);
+      else if (a === 'open') openFilm(id);
+      else if (a === 'play') { const f = S.film(id); launch(f, 0, say); }
+      else if (a === 'ratings') ratingsDlg();
+      else if (a === 'vlcset') vlcDlg();
+    });
+    root.addEventListener('input', ev => { if (ev.target.dataset.f === 'q') { ui.q = ev.target.value; render(); } });
+    root.addEventListener('change', ev => {
+      const f = ev.target.dataset.f; if (f === 'sort') { ui.sort = ev.target.value; if (ui.sort === 'rating' && !ui.rating && S.ratings[0]) ui.rating = S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code))[0].id; saveUi(); render(); }
+      else if (f === 'rsel') { ui.rating = ev.target.value; saveUi(); render(); }
+    });
+    function say(t) { msg = t; render(); }
+    S.onChange = () => { render(); if (openDlg) openDlg(); };
+
+    /* ---------- окна ---------- */
+    function overlay(draw, onClick, onInput) {
+      const o = document.createElement('div'); o.className = 'hb-ov'; o.setAttribute('data-hb', 'ov'); document.body.appendChild(o);
+      const box = document.createElement('div'); box.className = 'hb-box'; o.appendChild(box);
+      const onKey = e => { if (e.key === 'Escape') close(); };
+      function close() { document.removeEventListener('keydown', onKey, true); o.remove(); if (openDlg === redraw) openDlg = null; }
+      function redraw() { if (!o.isConnected) return; const sc = box.scrollTop; box.innerHTML = draw(close); box.scrollTop = sc; }
+      document.addEventListener('keydown', onKey, true); o.addEventListener('mousedown', e => { if (e.target === o) close(); });
+      box.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) onClick(t.dataset.a, t, close, redraw, e); });
+      if (onInput) box.addEventListener('input', onInput);
+      openDlg = redraw; redraw(); return { close, redraw, box };
+    }
+    const dAsk = {}; /* двойное нажатие «удалить»: первый клик просит подтверждения */
+    const ask = (k, redraw) => { if (dAsk[k]) { delete dAsk[k]; return true; } dAsk[k] = 1; redraw(); setTimeout(() => { if (dAsk[k]) { delete dAsk[k]; if (openDlg) openDlg(); } }, 3500); return false; };
+    const delBtn = (k, a, id, label) => `<button class="hb-btn sm ${dAsk[k] ? 'warn' : ''}" data-a="${a}" data-id="${id}" title="Удалить">${dAsk[k] ? 'Точно?' : (label || '×')}</button>`;
+
+    function openFilm(id) {
+      const isNew = !id; let fid = id, draft = isNew ? { title: '', year: '', minutes: '', director: '', path: '', details: '', cover: '' } : null, dmsg = '', eMemo = null, eScene = null;
+      const f0 = () => S.film(fid), take = box => { box.querySelectorAll('[data-d]').forEach(i => { if (draft) draft[i.dataset.d] = i.value; }); };
+      const D = () => { if (!draft && f0()) draft = { title: f0().title, year: f0().year || '', minutes: f0().minutes || '', director: f0().director || '', path: f0().path || '', details: f0().details || '', cover: f0().cover || '' }; return draft; };
+      const dlg = overlay(close => {
+        const d = D(), f = f0(); if (!d) { close(); return ''; }
+        let h = `<h3>${f ? esc(f.title) : 'Новый фильм'}</h3>`;
+        h += `<div class="hb-form"><label class="w2">Название<input class="hb-in" data-d="title" value="${esc(d.title)}"></label>
+          <label>Год выхода<input class="hb-in" data-d="year" inputmode="numeric" value="${esc(d.year)}"></label><label>Продолжительность, минут<input class="hb-in" data-d="minutes" inputmode="numeric" value="${esc(d.minutes)}"></label>
+          <label class="w2">Режиссёр<input class="hb-in" data-d="director" value="${esc(d.director)}"></label>
+          <label class="w2">Путь к файлу на вашем компьютере (например D:\\Кино\\film.mkv)<input class="hb-in" data-d="path" value="${esc(d.path)}"></label>
+          <label class="w2">Подробности<textarea class="hb-in" data-d="details">${esc(d.details)}</textarea></label></div>
+          <div class="hb-row">${d.cover ? `<img ${'src'}="${d.cover}" style="height:84px;border-radius:5px;border:1px solid var(--ui-line)">` : ''}<label class="hb-btn sm">${d.cover ? 'Сменить обложку' : 'Обложка…'}<input type="file" data-f="cover" accept="image/*" hidden></label>${d.cover ? '<button class="hb-btn sm" data-a="nocover">Убрать обложку</button>' : ''}</div>`;
+        h += `<div class="hb-row"><button class="hb-btn primary" data-a="save">${f ? 'Сохранить' : 'Создать фильм'}</button><button class="hb-btn" data-a="close">${f ? 'Закрыть' : 'Отмена'}</button>${f ? '<span style="flex:1"></span>' + delBtn('film', 'delfilm', f.id, 'Удалить фильм') : ''}</div>`;
+        if (dmsg) h += `<div class="hb-warn">${esc(dmsg)}</div>`;
+        if (!f) return h + '<div class="hb-mut">Просмотры, сцены, записки и рейтинги добавляются после создания фильма.</div>';
+        h += `<div class="hb-row"><button class="hb-btn" data-a="play0" ${f.path ? '' : 'disabled'}>▶ Смотреть с начала</button><span class="hb-mut">Способ запуска: ${ui.vlc === 'm3u' ? 'файл .m3u8' : ui.vlc === 'url' ? 'ссылка lifevlc://' : 'копировать команду'} (меняется в «Запуск VLC»)</span></div>`;
+        /* просмотры */
+        const vs = S.viewsOf(f.id);
+        h += `<h4>Просмотры: ${vs.length}</h4>${vs.map(v => `<div class="hb-item"><span class="t">${M.fmtDate(v.viewed_on)}</span><button class="hb-btn sm" data-a="delview" data-id="${v.id}" title="Убрать этот просмотр">×</button></div>`).join('') || '<div class="hb-mut">Пока не смотрел.</div>'}
+          <div class="hb-row"><button class="hb-btn sm" data-a="viewnow">Посмотрел сегодня</button><input class="hb-in" type="date" data-f="vday" value="${today()}"><button class="hb-btn sm" data-a="viewday">Добавить дату</button></div>`;
+        /* сцены */
+        const sc = S.scenesOf(f.id);
+        h += `<h4>Интересные моменты</h4>${sc.map(s => eScene === s.id
+          ? `<div class="hb-item"><input class="hb-in" style="width:90px" data-f="et" value="${M.fmtTime(s.at_sec)}"><input class="hb-in t" data-f="en" value="${esc(s.title)}"><button class="hb-btn sm primary" data-a="scsave" data-id="${s.id}">Ок</button></div>`
+          : `<div class="hb-item"><button class="hb-tc" data-a="scplay" data-id="${s.id}" title="Открыть фильм в VLC на этом месте">▶ ${M.fmtTime(s.at_sec)}</button><span class="t">${esc(s.title) || '<i class="hb-mut">без названия</i>'}</span><button class="hb-btn sm" data-a="scedit" data-id="${s.id}">✎</button>${delBtn('sc' + s.id, 'scdel', s.id)}</div>`).join('') || '<div class="hb-mut">Моментов пока нет.</div>'}
+          <div class="hb-row"><input class="hb-in" style="width:90px" data-f="sct" placeholder="28:30"><input class="hb-in" style="flex:1" data-f="scn" placeholder="Название сцены"><button class="hb-btn sm" data-a="scadd">Добавить</button></div>`;
+        /* записки */
+        const ms = S.memosOf(f.id);
+        h += `<h4>Записки (${ms.length})</h4>${ms.map(m => eMemo === m.id
+          ? `<div><textarea class="hb-in" data-f="em">${esc(m.text)}</textarea><div class="hb-row"><button class="hb-btn sm primary" data-a="memosave" data-id="${m.id}">Сохранить</button></div></div>`
+          : `<div class="hb-memo">${esc(m.text)}</div><div class="hb-row"><span class="hb-mut">${M.fmtDate(String(m.created_at).slice(0, 10))}</span><button class="hb-btn sm" data-a="memoedit" data-id="${m.id}">Изменить</button>${delBtn('m' + m.id, 'memodel', m.id)}</div>`).join('')}
+          <textarea class="hb-in" data-f="mnew" placeholder="Новая записка"></textarea><div class="hb-row"><button class="hb-btn sm" data-a="memoadd">Добавить записку</button></div>`;
+        /* рейтинги */
+        const rk = S.ranksOf(f.id), free = S.ratings.filter(r => !rk.some(x => x.rating.id === r.id)).sort((a, b) => a.code.localeCompare(b.code));
+        h += `<h4>Рейтинги</h4><div class="hb-chips">${rk.map(x => `<span class="hb-chip">по рейтингу ${esc(x.rating.code)} на ${x.r.place} месте <button class="hb-btn sm" data-a="rkdel" data-id="${x.rating.id}" title="Убрать из рейтинга">×</button></span>`).join('') || '<span class="hb-mut">Ни в одном рейтинге.</span>'}</div>
+          ${S.ratings.length ? `<div class="hb-row"><select class="hb-in" data-f="rsel2">${S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code)).map(r => `<option value="${r.id}">${esc(r.code)}${r.descr ? ' — ' + esc(r.descr.slice(0, 40)) : ''}</option>`).join('')}</select><input class="hb-in" style="width:80px" data-f="rpl" inputmode="numeric" placeholder="место"><button class="hb-btn sm" data-a="rkset">Поставить</button></div><div class="hb-mut">Если место занято, этот фильм встанет на него, а остальные сдвинутся вниз.</div>` : '<div class="hb-mut">Рейтингов ещё нет: создайте их кнопкой «Рейтинги» на главном экране.</div>'}`;
+        return h;
+      }, (a, t, close, redraw) => {
+        const box = t.closest('.hb-box'), q = n => box.querySelector('[data-f=' + n + ']'), f = f0(), id = t.dataset.id; take(box); dmsg = '';
+        const r = x => { if (x && !x.ok && x.msg) dmsg = x.msg; redraw(); return x; };
+        if (a === 'close') close();
+        else if (a === 'nocover') { draft.cover = ''; redraw(); }
+        else if (a === 'save') {
+          if (!f) { const x = S.addFilm(draft); if (!x.ok) { dmsg = x.msg; redraw(); return; } fid = x.id; draft = null; redraw(); return; }
+          const x = S.editFilm(f.id, draft); if (!x.ok) { dmsg = x.msg; redraw(); return; } draft = null; close();
+        }
+        else if (a === 'delfilm') { if (ask('film', redraw)) { S.delFilm(f.id); close(); } }
+        else if (a === 'play0') launch(f, 0, t2 => { dmsg = t2; redraw(); });
+        else if (a === 'viewnow') r(S.addView(f.id, today()));
+        else if (a === 'viewday') r(S.addView(f.id, q('vday').value));
+        else if (a === 'delview') r(S.delView(id));
+        else if (a === 'scadd') { const x = S.addScene(f.id, M.parseTime(q('sct').value), q('scn').value); r(x); }
+        else if (a === 'scplay') { const s = S.scenes.find(z => z.id === id); launch(f, s.at_sec, t2 => { dmsg = t2; redraw(); }); }
+        else if (a === 'scedit') { eScene = id; redraw(); }
+        else if (a === 'scsave') { const x = S.editScene(id, M.parseTime(q('et').value), q('en').value); if (x.ok) eScene = null; r(x); }
+        else if (a === 'scdel') { if (ask('sc' + id, redraw)) r(S.delScene(id)); }
+        else if (a === 'memoadd') { const x = S.addMemo(f.id, q('mnew').value); r(x); }
+        else if (a === 'memoedit') { eMemo = id; redraw(); }
+        else if (a === 'memosave') { const x = S.editMemo(id, q('em').value); if (x.ok) eMemo = null; r(x); }
+        else if (a === 'memodel') { if (ask('m' + id, redraw)) r(S.delMemo(id)); }
+        else if (a === 'rkset') {
+          const rt = q('rsel2'); if (!rt) return; const x = S.setRank(f.id, rt.value, q('rpl').value);
+          if (x.ok && x.dropped && x.dropped.length) dmsg = 'Выпал из рейтинга (не хватило места): ' + x.dropped.join(', ') + '.'; r(x);
+        }
+        else if (a === 'rkdel') r(S.clearRank(f.id, id));
+      });
+      dlg.box.addEventListener('change', async ev => {
+        if (ev.target.dataset.f !== 'cover') return; const file = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!file) return;
+        take(dlg.box); try { draft.cover = await global.LifeLibModel.coverFromFile(file); dmsg = ''; } catch (e) { dmsg = e.message || 'Не удалось прочитать картинку'; } dlg.redraw();
+      });
+      dlg.box.addEventListener('input', ev => { if (ev.target.dataset.d && draft) draft[ev.target.dataset.d] = ev.target.value; });
+    }
+
+    function ratingsDlg() {
+      let rmsg = '';
+      overlay(() => {
+        const list = S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code));
+        return `<h3>Рейтинги</h3><div class="hb-mut">Рейтинг = буква и число мест: W30 — это 30 мест. Фильм может быть в нескольких рейтингах.</div>
+          ${list.map(r => `<div class="hb-item"><b style="min-width:48px">${esc(r.code)}</b><input class="hb-in t" data-f="d" data-id="${r.id}" value="${esc(r.descr)}" placeholder="Описание"><span class="hb-mut">фильмов: ${S.ranks.filter(k => k.rating_id === r.id).length}/${r.size}</span>${delBtn('r' + r.id, 'del', r.id)}</div>`).join('') || '<div class="hb-mut">Рейтингов пока нет.</div>'}
+          <h4>Новый рейтинг</h4><div class="hb-row"><input class="hb-in" style="width:90px" data-f="code" placeholder="W30"><input class="hb-in" style="flex:1" data-f="descr" placeholder="Описание (например: фильмы с очень красивыми женщинами)"><button class="hb-btn primary" data-a="add">Создать</button></div>
+          ${rmsg ? `<div class="hb-warn">${esc(rmsg)}</div>` : ''}<div class="hb-row"><button class="hb-btn" data-a="close">Закрыть</button></div>`;
+      }, (a, t, close, redraw) => {
+        const box = t.closest('.hb-box'), q = n => box.querySelector('[data-f=' + n + ']'); rmsg = '';
+        if (a === 'close') close();
+        else if (a === 'add') { const x = S.addRating(q('code').value, q('descr').value); if (!x.ok) rmsg = x.msg; redraw(); }
+        else if (a === 'del') { if (ask('r' + t.dataset.id, redraw)) { S.delRating(t.dataset.id); if (ui.rating === t.dataset.id) { ui.rating = ''; saveUi(); } } }
+      }, ev => { /* описание сохраняется по уходу из поля */ });
+      /* описание: сохранить при выходе из поля */
+      const ov = [...document.querySelectorAll('.hb-ov')].pop(); if (ov) ov.addEventListener('change', ev => { if (ev.target.dataset.f === 'd') S.editRating(ev.target.dataset.id, ev.target.value); });
+    }
+
+    function vlcDlg() {
+      overlay(() => `<h3>Запуск VLC</h3>
+        <div class="hb-info">Браузер не умеет сам открывать файлы на компьютере, поэтому фильм запускается одним из трёх способов. Выберите удобный:</div>
+        <label class="hb-chk"><input type="radio" name="vlc" data-f="vlc" value="m3u" ${ui.vlc === 'm3u' ? 'checked' : ''}> <b>Файл .m3u8</b> — ничего устанавливать не нужно. Кнопка скачивает маленький файл-плейлист; откройте его (VLC должен быть программой по умолчанию для .m3u8) — фильм запустится с нужной минуты.</label>
+        <label class="hb-chk"><input type="radio" name="vlc" data-f="vlc" value="url" ${ui.vlc === 'url' ? 'checked' : ''}> <b>Ссылка lifevlc://</b> — запуск одним кликом, но один раз нужно установить обработчик на компьютер (файлы в папке lifeerp-start-pack/tools/vlc-handler, инструкция там же).</label>
+        <label class="hb-chk"><input type="radio" name="vlc" data-f="vlc" value="cmd" ${ui.vlc === 'cmd' ? 'checked' : ''}> <b>Копировать команду</b> — кнопка кладёт в буфер строку <code>vlc --start-time=секунды "путь"</code>, вы вставляете её в командную строку.</label>
+        <label class="hb-mut">Путь к программе VLC для команды (если VLC не в PATH), например C:\\Program Files\\VideoLAN\\VLC\\vlc.exe<input class="hb-in" style="width:100%" data-f="exe" value="${esc(ui.exe)}"></label>
+        <div class="hb-mut">Выбор хранится на этом компьютере.</div><div class="hb-row"><button class="hb-btn primary" data-a="close">Готово</button></div>`,
+      (a, t, close) => { if (a === 'close') { close(); render(); } },
+      ev => { const f = ev.target.dataset.f; if (f === 'exe') { ui.exe = ev.target.value; saveUi(); } });
+      const ov = [...document.querySelectorAll('.hb-ov')].pop(); if (ov) ov.addEventListener('change', ev => { if (ev.target.dataset.f === 'vlc') { ui.vlc = ev.target.value; saveUi(); } });
+    }
+
+    S.load();
+    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; document.querySelectorAll('.hb-ov').forEach(o => o.remove()); el.innerHTML = ''; } };
+  }
+  global.LifeModules = global.LifeModules || {};
+  global.LifeModules.hobby = { id: 'hobby', title: 'Хобби', mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/state-model.js ---- */
 /* «Состояние» (компьютер): чистые расчёты без экрана и без базы. window.LifeStateModel.
    Данные те же, что у телефонной вкладки «Эмоции»: отметка (mood_marks) = момент, сила −5…5, комментарий, чувства (mood_tags).
@@ -13042,6 +13482,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
     shelf: svg('<path d="M5 20V6.5a1.500 1.500 0 011.500-1.500H9v15"/><path d="M9 20V5h3.500v15"/><path d="M15.200 20.200l-1-15 3.300-.4 2 15z"/><path d="M4 20h17"/>'),
     book: svg('<path d="M5 4.5h11a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'),
     photo: svg('<rect x="3.500" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.700"/><path d="M4 17l5-4.500 3.500 3 3-2.500 4.500 4"/>'),
+    play: svg('<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M10 9.200v5.600l4.800-2.800z"/>'),
     pot: svg('<path d="M5 10h14v6a4 4 0 01-4 4H9a4 4 0 01-4-4z"/><path d="M3.500 10h17"/><path d="M9 7c0-1.500 1.500-1.500 1.500-3M14 7c0-1.500 1.500-1.500 1.500-3"/>'),
     heart: svg('<path d="M12 20s-7.5-4.500-7.5-10A4.3 4.3 0 0112 7.5 4.3 4.3 0 0119.500 10c0 5.5-7.5 10-7.5 10z"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500V21M3 12h2.5M18.500 12H21M5.600 5.600l1.8 1.8M16.600 16.600l1.8 1.8M5.600 18.400l1.8-1.8M16.600 7.400l1.8-1.8"/>')
@@ -13125,6 +13566,7 @@ html,body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:14px/1.4 va
       { id: 'lang', title: 'Языки', rail: 'Языки', icon: 'chat', mount: (box, ctx) => global.LifeModules.lang.mount(box, ctx) },
       { id: 'kitchen', title: 'Кухня', rail: 'Кухня', icon: 'pot', mount: (box, ctx) => global.LifeModules.kitchen.mount(box, ctx) },
       { id: 'album', title: 'Альбом', rail: 'Альбом', icon: 'photo', mount: (box, ctx) => global.LifeModules.album.mount(box, ctx) },
+      { id: 'hobby', title: 'Хобби', rail: 'Хобби', icon: 'play', mount: (box, ctx) => global.LifeModules.hobby.mount(box, ctx) },
       { id: 'state', title: 'Состояние', rail: 'Состояние', icon: 'heart', mount: (box, ctx) => global.LifeModules.state.mount(box, ctx) },
       { id: 'settings', title: 'Настройки', menu: true, mount: (box, ctx) => global.LifeModules.settings.mount(box, ctx) },
       { id: 'data', title: 'Данные', menu: true, mount: (box, ctx) => global.LifeModules.data.mount(box, ctx) },
