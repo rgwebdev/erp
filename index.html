@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D201_M48_S46";</script>
+<script>window.LIFE_BUILD = "D202_M48_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -9719,7 +9719,24 @@ window.LifeHobbyCss = `
       try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: CFG_ID, scope: 'modules', key: 'hobby.settings', value: n, created_at: cfgCreated || now(), deleted_at: null }] }], owner: core.me() }); } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
       cfgCreated = cfgCreated || now(); S.cfg = n; changed(); return { ok: true };
     };
-    S.delView = function (id) { const v = S.views.find(x => x.id === id); if (!v) return { ok: false }; const r = run(() => save([{ k: 'views', rows: [tomb(v)] }])); if (r.ok) { drop('views', id); changed(); } return r; };
+    /* удаление просмотра; если в треке для этого дня есть название фильма в комментарии — убираем его и одну запись +1 (pending → true, если в треке что-то убрали) */
+    S.delView = function (id) {
+      const v = S.views.find(x => x.id === id); if (!v) return { ok: false }; const f = film(v.film_id);
+      const r = run(() => save([{ k: 'views', rows: [tomb(v)] }])); if (!r.ok) return r; drop('views', id); changed();
+      if (f && S.cfg.trackId) r.pending = S.trackUnmark(f.title, v.viewed_on).catch(() => false);
+      return r;
+    };
+    S.trackUnmark = async function (title, day) {
+      const tid = S.cfg.trackId; if (!tid) return false;
+      const notes = await core.select('track_day_notes', { filters: ['track_id=eq.' + tid, 'day=eq.' + day, 'deleted_at=is.null'] }), cur = notes[0]; if (!cur || !cur.note) return false;
+      const parts = String(cur.note).split('; '), i = parts.indexOf(title); if (i < 0) return false; parts.splice(i, 1);
+      const ents = (await core.select('track_entries', { filters: ['track_id=eq.' + tid, 'day=eq.' + day, 'deleted_at=is.null'] })).filter(e => +e.value === 1).sort((a, b) => String(b.created_at || b.id).localeCompare(String(a.created_at || a.id)));
+      const rows = [{ table: 'track_day_notes', rows: [parts.length ? { id: cur.id, track_id: tid, day, note: parts.join('; '), deleted_at: null } : { id: cur.id, track_id: tid, day, note: cur.note, deleted_at: now() }] }];
+      if (ents[0]) rows.push({ table: 'track_entries', rows: [{ id: ents[0].id, track_id: tid, day, value: ents[0].value, deleted_at: now() }] });
+      core.commit({ writes: rows, owner: core.me(), journal: [{ module: MOD, op: 'change', entity_kind: 'cell', entity_id: tid + '@' + day, summary: 'Хобби: просмотр «' + title + '» удалён, запись в треке «' + (S.cfg.trackName || '') + '» ' + day + ' убрана' }] });
+      return true;
+    };
+
     /* сцены */
     S.addScene = function (filmId, sec, title) {
       if (!film(filmId)) return { ok: false }; if (sec == null || !(sec >= 0)) return { ok: false, msg: 'Не понял время. Пишите так: 28:30 или 1:02:30.' };
@@ -9971,7 +9988,7 @@ window.LifeHobbyCss = `
         else if (a === 'play0') launch(f, 0, t2 => { dmsg = t2; redraw(); });
         else if (a === 'viewnow') r(S.addView(f.id, today(), { track: S.cfg.manual }));
         else if (a === 'viewday') r(S.addView(f.id, q('vday').value, { track: S.cfg.manual }));
-        else if (a === 'delview') r(S.delView(id));
+        else if (a === 'delview') { const x = S.delView(id); r(x); if (x.pending) x.pending.then(ok => { if (ok) { dmsg = 'Просмотр удалён, запись в треке тоже убрана.'; if (openDlg) openDlg(); } }); }
         else if (a === 'scadd') { const x = S.addScene(f.id, M.parseTime(q('sct').value), q('scn').value); r(x); }
         else if (a === 'scplay') { const s = S.scenes.find(z => z.id === id); launch(f, s.at_sec, t2 => { dmsg = t2; redraw(); }); }
         else if (a === 'scedit') { eScene = id; redraw(); }
@@ -10037,7 +10054,7 @@ window.LifeHobbyCss = `
           <label class="hb-chk"><input type="checkbox" data-f="trackOn" ${c.trackOn ? 'checked' : ''}> Записывать просмотр в трек: +1 в клетку дня и название фильма в комментарий дня</label>
           <div class="hb-row"><select class="hb-in" data-f="trackId" ${c.trackOn ? '' : 'disabled'}>${tracks ? '<option value="">— выберите трек —</option>' + tracks.map(t => `<option value="${esc(t.id)}" ${t.id === c.trackId ? 'selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>загрузка…</option>'}</select></div>
           <label class="hb-chk"><input type="checkbox" data-f="manual" ${c.manual ? 'checked' : ''} ${c.trackOn ? '' : 'disabled'}> Писать в трек и ручные отметки («Посмотрел сегодня», «Добавить дату»)</label>
-          <div class="hb-mut">Удаление просмотра в Хобби запись в треке не убирает — её правят в Треках.</div>
+          <div class="hb-mut">Если удалить просмотр в Хобби, из трека убирается +1 за этот день и название фильма в комментарии (если оно там есть).</div>
           ${wmsg ? `<div class="hb-warn">${esc(wmsg)}</div>` : ''}<div class="hb-row"><button class="hb-btn primary" data-a="close">Готово</button></div>`;
       }, (a, t, close) => { if (a === 'close') { close(); render(); } });
       dlg.box.addEventListener('change', ev => {
