@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D198_M48_S46";</script>
+<script>window.LIFE_BUILD = "D201_M48_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -3936,7 +3936,8 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
 
 .tk-c.dbtd:not(.rcd)::before{content:"✓";position:absolute;left:3px;top:1px;font-size:10px;font-weight:700;color:#1d7a43;pointer-events:none;z-index:1}.tk-c.rpy{box-shadow:inset 0 -3px 0 #3b82c4}
 .tk-dbt-closed{font-size:11px;padding:1px 8px;border-radius:999px;background:#2d9f5a;color:#fff}.tk-debt{align-items:center}
-.tk-g th[data-wx]::before{content:attr(data-ic);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;opacity:.3;pointer-events:none;z-index:0}
+.tk-g th[data-d]{text-align:right;padding:5px 4px 5px 2px;line-height:1.15}
+.tk-g th[data-wx]::before{content:attr(data-ic);position:absolute;left:3px;bottom:2px;font-size:16px;line-height:1;white-space:pre;text-align:left;opacity:.85;pointer-events:none;z-index:0}
 .tk-g th[data-wx="snow"]{background-image:linear-gradient(color-mix(in srgb,#8ecbff 40%,transparent),color-mix(in srgb,#8ecbff 40%,transparent))}
 .tk-g th[data-wx="sun"]{background-image:linear-gradient(color-mix(in srgb,#ffd24a 45%,transparent),color-mix(in srgb,#ffd24a 45%,transparent))}
 .tk-g th[data-wx="rain"]{background-image:linear-gradient(color-mix(in srgb,#6f8fb8 45%,transparent),color-mix(in srgb,#6f8fb8 45%,transparent))}
@@ -3945,7 +3946,8 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
 .tk-g th[data-wx="sun2"]{background-image:linear-gradient(color-mix(in srgb,#ffd24a 55%,transparent),color-mix(in srgb,#ffd24a 55%,transparent))}
 .tk-g th[data-wx="sun2"]::before{color:#e01010;opacity:.85}
 .tk-g th[data-wx="rain2"]{background-image:linear-gradient(color-mix(in srgb,#6f8fb8 60%,transparent),color-mix(in srgb,#6f8fb8 60%,transparent))}
-.tk-g th[data-wx="rain2"]::before{color:#000;opacity:.8}
+.tk-g th[data-wx="rain2"]::before{content:none}
+.tk-g th[data-wx="rain2"]::after{content:"";position:absolute;left:3px;bottom:2px;width:20px;height:20px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path d='M5 11.200a3.500 3.500 0 0 1 .5-6.900 4.800 4.800 0 0 1 9.200.9A3 3 0 0 1 14.800 11.200z' fill='%23000'/><g stroke='%23000' stroke-width='1.300' stroke-linecap='round'><path d='M5.600 13.300l-1 2M10.100 13.300l-1 2M14.600 13.300l-1 2M7.800 16.600l-1 2M12.300 16.600l-1 2'/></g></svg>") no-repeat center/contain;opacity:.85;pointer-events:none}
 .tk-g th[data-wx="cloud"]{background-image:linear-gradient(color-mix(in srgb,#b8bec6 45%,transparent),color-mix(in srgb,#b8bec6 45%,transparent))}
 .tk-g th[data-wx="cloud"]::before{color:#7c828a;opacity:.6}
 `;
@@ -4462,7 +4464,7 @@ input.tk-ci:focus{outline:none;background:color-mix(in srgb,var(--ui-card) 70%,t
 (function (global) {
   'use strict';
   /* виды дня на заголовке даты: [значок, подпись] */
-  const WXI = { snow: ['❄', 'СНЕГ'], snow2: ['❄', 'СИЛЬНЫЙ СНЕГ'], sun: ['☀', 'ЖАРКО'], sun2: ['☀', 'ОЧЕНЬ ЖАРКО'], rain: ['🌧', 'ДОЖДЬ'], rain2: ['☁💧', 'СИЛЬНЫЙ ДОЖДЬ'], cloud: ['☁', 'ПАСМУРНО'] };
+  const WXI = { snow: ['❄', 'СНЕГ'], snow2: ['❄', 'СИЛЬНЫЙ СНЕГ'], sun: ['☀', 'ЖАРКО'], sun2: ['☀', 'ОЧЕНЬ ЖАРКО'], rain: ['🌧', 'ДОЖДЬ'], rain2: ['☁', 'СИЛЬНЫЙ ДОЖДЬ'], cloud: ['☁', 'ПАСМУРНО'] };
   const M = global.LifeTracksModel;
   global.LifeModules = global.LifeModules || {};
   const UI_KEY = 'lifeerp-tracks-ui';
