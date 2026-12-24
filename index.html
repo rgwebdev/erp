@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D197_M48_S46";</script>
+<script>window.LIFE_BUILD = "D198_M48_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -9618,6 +9618,10 @@ window.LifeHobbyCss = `
   const T = { films: 'hobby_films', views: 'hobby_views', scenes: 'hobby_scenes', memos: 'hobby_memos', ratings: 'hobby_ratings', ranks: 'hobby_ranks' };
   function create(core) {
     const S = { films: [], views: [], scenes: [], memos: [], ratings: [], ranks: [], state: 'idle', note: '', hasTable: true, onChange: null };
+    /* настройки учёта просмотров (общие для устройств, app_settings): отмечать ли просмотр после запуска из приложения, сколько минут вне приложения,
+       запись в трек (счётчик +1 и название фильма в комментарии дня) */
+    const CFG_ID = 'modules.hobby.settings'; let cfgCreated = null;
+    S.cfg = { autoView: true, minutes: 20, trackOn: false, trackId: '', trackName: '', manual: false };
     const changed = () => { if (S.onChange) S.onChange(); };
     const now = () => core.now(), newId = p => p + core.uuid().replace(/-/g, '').slice(0, 12);
     const strip = r => { const o = Object.assign({}, r); delete o.user_id; return o; };
@@ -9629,6 +9633,7 @@ window.LifeHobbyCss = `
       try {
         const rs = await Promise.all(Object.keys(T).map(k => core.select(T[k], { filters: ['deleted_at=is.null'] })));
         Object.keys(T).forEach((k, i) => { S[k] = rs[i]; });
+        try { const c = await core.select('app_settings', { filters: ['id=eq.' + CFG_ID, 'deleted_at=is.null'] }); if (c[0]) { cfgCreated = c[0].created_at; Object.assign(S.cfg, c[0].value || {}); } } catch (e) { /* настройки необязательны */ }
         S.hasTable = true; S.state = 'ready'; S.note = '';
       } catch (e) {
         if (e.auth) { S.state = 'error'; S.note = 'нужно войти'; S.authLost = true; }
@@ -9673,26 +9678,44 @@ window.LifeHobbyCss = `
       const r = run(() => save([{ k: 'films', rows: [tomb(f)] }, { k: 'views', rows: ch('views').map(tomb) }, { k: 'scenes', rows: ch('scenes').map(tomb) }, { k: 'memos', rows: ch('memos').map(tomb) }, { k: 'ranks', rows: ch('ranks').map(tomb) }], { op: 'delete', entity_kind: 'film', entity_id: id, summary: 'Хобби: удалён фильм «' + f.title + '»' })); if (!r.ok) return r;
       drop('films', id); ['views', 'scenes', 'memos', 'ranks'].forEach(k => { S[k] = S[k].filter(x => x.film_id !== id); }); changed(); return { ok: true };
     };
-    /* импорт списка фильмов одной записью; дубли (тот же путь или то же название+год) пропускаются */
+    /* импорт списка фильмов одной записью: тот же путь → данные фильма обновляются (просмотры, записки, места остаются), то же название+год → пропуск */
     S.importFilms = function (list) {
-      const g = guard(); if (g) return g; const key = f => String(f.title || '').trim().toLowerCase() + '|' + (f.year || ''), have = new Set(S.films.map(key)), paths = new Set(S.films.filter(f => f.path).map(f => f.path.toLowerCase()));
-      const t = now(), rows = []; let skipped = 0, bad = 0;
+      const g = guard(); if (g) return g; const key = f => String(f.title || '').trim().toLowerCase() + '|' + (f.year || ''), have = new Set(S.films.map(key)), byPath = new Map(S.films.filter(f => f.path).map(f => [f.path.toLowerCase(), f]));
+      const t = now(), add = [], upd = new Map(); let skipped = 0, bad = 0;
       list.forEach(x => {
         const o = fixFilm(x); if (!o.title) { bad++; return; }
+        const ex = o.path ? byPath.get(o.path.toLowerCase()) : null;
+        if (ex) { const cur = upd.get(ex.id) || Object.assign({}, ex); ['title', 'year', 'minutes', 'director'].forEach(k => { if (o[k] != null && o[k] !== '') cur[k] = o[k]; }); cur.updated_at = t; upd.set(ex.id, cur); return; }
         const row = Object.assign({ id: newId('hf_'), title: '', year: null, minutes: null, director: '', cover: '', path: '', details: '', created_at: t, updated_at: t, deleted_at: null }, o);
-        if ((row.path && paths.has(row.path.toLowerCase())) || have.has(key(row))) { skipped++; return; }
-        have.add(key(row)); if (row.path) paths.add(row.path.toLowerCase()); rows.push(row);
+        if (have.has(key(row))) { skipped++; return; }
+        have.add(key(row)); if (row.path) byPath.set(row.path.toLowerCase(), row); add.push(row);
       });
-      if (!rows.length) return { ok: true, added: 0, skipped, bad };
-      const r = run(() => save([{ k: 'films', rows }], { op: 'create', entity_kind: 'film', entity_id: rows[0].id, summary: 'Хобби: импорт CSV, фильмов: ' + rows.length })); if (!r.ok) return r;
-      rows.forEach(x => S.films.push(x)); changed(); return { ok: true, added: rows.length, skipped, bad };
+      const changedRows = [...upd.values()].filter(n => { const e = film(n.id); return ['title', 'year', 'minutes', 'director'].some(k => (e[k] || '') !== (n[k] || '')); });
+      if (!add.length && !changedRows.length) return { ok: true, added: 0, updated: 0, skipped, bad };
+      const r = run(() => save([{ k: 'films', rows: add.concat(changedRows) }], { op: 'create', entity_kind: 'film', entity_id: (add[0] || changedRows[0]).id, summary: 'Хобби: импорт CSV, добавлено ' + add.length + ', обновлено ' + changedRows.length })); if (!r.ok) return r;
+      add.forEach(x => S.films.push(x)); changedRows.forEach(n => Object.assign(film(n.id), n)); changed(); return { ok: true, added: add.length, updated: changedRows.length, skipped, bad };
     };
     /* просмотры: счётчик = число строк */
-    S.addView = function (filmId, day) {
-      if (!film(filmId)) return { ok: false }; if (!/^\d{4}-\d\d-\d\d$/.test(day || '')) return { ok: false, msg: 'Укажите дату просмотра.' };
+    S.addView = function (filmId, day, opts) {
+      const f = film(filmId); if (!f) return { ok: false }; if (!/^\d{4}-\d\d-\d\d$/.test(day || '')) return { ok: false, msg: 'Укажите дату просмотра.' };
       const t = now(), row = { id: newId('hv_'), film_id: filmId, viewed_on: day, created_at: t, updated_at: t, deleted_at: null };
-      const r = run(() => save([{ k: 'views', rows: [row] }], { op: 'create', entity_kind: 'view', entity_id: row.id, summary: 'Хобби: просмотр «' + film(filmId).title + '» ' + day })); if (!r.ok) return r;
-      S.views.push(row); changed(); return { ok: true };
+      const r = run(() => save([{ k: 'views', rows: [row] }], { op: 'create', entity_kind: 'view', entity_id: row.id, summary: 'Хобби: просмотр «' + f.title + '» ' + day })); if (!r.ok) return r;
+      S.views.push(row); changed();
+      const tr = !!(opts && opts.track && S.cfg.trackOn && S.cfg.trackId); if (tr) S.trackMark(f.title, day).catch(e => { S.note = 'В трек не записано: ' + (e.message || e); changed(); });
+      return { ok: true, track: tr ? S.cfg.trackName || 'трек' : '' };
+    };
+    /* запись в трек: +1 в клетку дня и название фильма в комментарий дня (через «; »). Пишем в таблицы Треков напрямую */
+    S.trackMark = async function (title, day) {
+      const tid = S.cfg.trackId; if (!tid) return;
+      const notes = await core.select('track_day_notes', { filters: ['track_id=eq.' + tid, 'day=eq.' + day, 'deleted_at=is.null'] }), cur = notes[0];
+      const text = cur && cur.note ? cur.note + '; ' + title : title, id = cur ? cur.id : 'tn_' + tid + '_' + day;
+      core.commit({ writes: [{ table: 'track_day_notes', rows: [{ id, track_id: tid, day, note: text.slice(0, 2000), deleted_at: null }] }, { table: 'track_entries', rows: [{ id: 'te' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), track_id: tid, day, value: 1, deleted_at: null }] }], owner: core.me(), journal: [{ module: MOD, op: 'change', entity_kind: 'cell', entity_id: tid + '@' + day, summary: 'Хобби: просмотр «' + title + '» записан в трек «' + (S.cfg.trackName || '') + '» ' + day }] });
+    };
+    S.trackList = async function () { const r = await core.select('tracks', { filters: ['deleted_at=is.null'], columns: 'id,name,kind' }); return r.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru')); };
+    S.saveCfg = function (patch) {
+      const n = Object.assign({}, S.cfg, patch); n.minutes = Math.max(1, Math.min(600, parseInt(n.minutes, 10) || 20));
+      try { core.commit({ writes: [{ table: 'app_settings', rows: [{ id: CFG_ID, scope: 'modules', key: 'hobby.settings', value: n, created_at: cfgCreated || now(), deleted_at: null }] }], owner: core.me() }); } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; }
+      cfgCreated = cfgCreated || now(); S.cfg = n; changed(); return { ok: true };
     };
     S.delView = function (id) { const v = S.views.find(x => x.id === id); if (!v) return { ok: false }; const r = run(() => save([{ k: 'views', rows: [tomb(v)] }])); if (r.ok) { drop('views', id); changed(); } return r; };
     /* сцены */
@@ -9763,12 +9786,34 @@ window.LifeHobbyCss = `
   const SORTS = [['alpha', 'Алфавит'], ['rating', 'Рейтинги'], ['director', 'Режиссёр'], ['year', 'Год'], ['views', 'Сколько раз смотрел']];
   const TABS = [['film', 'Кино'], ['music', 'Музыка'], ['game', 'Retro-Gaming']];
   function ensureCss() { if (!document.getElementById('hb-css')) { const s = document.createElement('style'); s.id = 'hb-css'; s.textContent = global.LifeHobbyCss; document.head.appendChild(s); } }
+  /* ---------- отметка просмотра после запуска из приложения ----------
+     Запуск запоминается на устройстве (hobby-watch). Когда окно теряет фокус — запоминаем время; вернулся раньше N минут (по умолчанию 20) —
+     «включил, промотал, выключил», отметки нет. Вернулся не раньше N минут — просмотр считается состоявшимся (ready) и записывается, как только
+     модуль загружен. Не вернулся — ничего не записывается. Запуск без возврата дольше 12 часов сбрасывается. */
+  const WK = 'hobby-watch', W = { core: null, cb: null, min: 20, on: false };
+  const wget = () => (W.core && W.core.store.get(WK, null)) || null, wset = v => { if (W.core) W.core.store.set(WK, v); };
+  function wAway() { const p = wget(); if (p && !p.ready && !p.blurAt) { p.blurAt = Date.now(); wset(p); } }
+  function wBack() {
+    const p = wget();
+    if (p && !p.ready) {
+      if (Date.now() - p.at > 12 * 3600e3) wset(null);
+      else if (p.blurAt) { if (Date.now() - p.blurAt >= W.min * 60e3) { p.ready = true; wset(p); } else wset(null); }
+    }
+    if (W.cb) W.cb();
+  }
+  function wInstall() {
+    if (W.on) return; W.on = true;
+    window.addEventListener('blur', wAway); window.addEventListener('focus', wBack);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) wAway(); else wBack(); });
+  }
+  global.LifeHobbyWatch = { away: wAway, back: wBack, state: wget };
   function mount(el, ctxIn) {
     ctxIn = ctxIn || {};
     const core = ctxIn.core || global.LifeCore, S = global.LifeHobbyStore.create(core); ensureCss();
     const root = document.createElement('div'); root.className = 'hb-app'; el.appendChild(root);
     const u0 = core.store.get(UIK, null) || {}, ui = { tab: u0.tab || 'film', sort: u0.sort || 'alpha', rating: u0.rating || '', q: '', vlc: u0.vlc || 'm3u', exe: u0.exe || '' };
     let alive = true, msg = '', openDlg = null;
+    W.core = core; wInstall();
     const saveUi = () => core.store.set(UIK, { tab: ui.tab, sort: ui.sort, rating: ui.rating, vlc: ui.vlc, exe: ui.exe });
     const today = () => (core.localDate ? core.localDate() : new Date().toISOString().slice(0, 10));
     const initial = f => esc(String(f.title || '?').trim().charAt(0).toUpperCase());
@@ -9777,7 +9822,7 @@ window.LifeHobbyCss = `
     /* ---------- запуск в VLC: три способа ---------- */
     function launch(f, sec, say) {
       if (!f.path) { say('Сначала укажите путь к файлу (в карточке фильма).'); return; }
-      sec = sec > 0 ? sec : 0;
+      sec = sec > 0 ? sec : 0; W.min = S.cfg.minutes || 20; if (S.cfg.autoView) wset({ film: f.id, day: today(), at: Date.now(), blurAt: null, ready: false });
       if (ui.vlc === 'cmd') {
         const c = M.cmd(ui.exe, f.path, sec), done = () => say('Команда скопирована. Вставьте её в командную строку (Win+R или cmd): ' + c);
         try { navigator.clipboard.writeText(c).then(done, () => say('Не удалось скопировать. Команда: ' + c)); } catch (e) { say('Не удалось скопировать. Команда: ' + c); }
@@ -9803,7 +9848,7 @@ window.LifeHobbyCss = `
         const sel = S.ratings.find(r => r.id === ui.rating), vc = S.viewCounts(), q = ui.q.trim().toLowerCase();
         h += `<div class="hb-row"><button class="hb-btn primary" data-a="add">+ Фильм</button><select class="hb-in" data-f="sort" title="Как показывать">${SORTS.map(s => `<option value="${s[0]}" ${ui.sort === s[0] ? 'selected' : ''}>${s[1]}</option>`).join('')}</select>`;
         if (ui.sort === 'rating') h += `<select class="hb-in" data-f="rsel">${S.ratings.length ? '' : '<option value="">нет рейтингов</option>'}${S.ratings.slice().sort((a, b) => a.code.localeCompare(b.code)).map(r => `<option value="${r.id}" ${sel && sel.id === r.id ? 'selected' : ''}>${esc(r.code)}${r.descr ? ' — ' + esc(r.descr.slice(0, 40)) : ''}</option>`).join('')}</select>`;
-        h += `<input class="hb-in" data-f="q" type="search" placeholder="Поиск: название, режиссёр" value="${esc(ui.q)}"><span style="flex:1"></span><label class="hb-btn" title="Колонки: title, year, director, minutes, path (также: название, год, режиссёр, минуты, путь)">Импорт CSV<input type="file" data-f="csv" accept=".csv,text/csv" hidden></label><button class="hb-btn" data-a="ratings">Рейтинги</button><button class="hb-btn" data-a="vlcset">Запуск VLC</button></div>`;
+        h += `<input class="hb-in" data-f="q" type="search" placeholder="Поиск: название, режиссёр" value="${esc(ui.q)}"><span style="flex:1"></span><label class="hb-btn" title="Колонки: title, year, director, minutes, path (также: название, год, режиссёр, минуты, путь)">Импорт CSV<input type="file" data-f="csv" accept=".csv,text/csv" hidden></label><button class="hb-btn" data-a="ratings">Рейтинги</button><button class="hb-btn" data-a="vlcset">Запуск VLC</button><button class="hb-btn" data-a="watchset">Учёт просмотров</button></div>`;
         let films = S.films.filter(f => !q || (f.title + ' ' + f.director).toLowerCase().includes(q));
         const rkMap = ui.sort === 'rating' && sel ? S.ranksMap(sel.id) : {};
         if (!S.films.length) h += `<div class="hb-empty">Фильмов пока нет. Нажмите «+ Фильм».</div>`;
@@ -9818,10 +9863,10 @@ window.LifeHobbyCss = `
     }
     function filmCard(f, n, place, sel) {
       const rk = S.ranksOf(f.id), meta = [f.year, f.minutes ? f.minutes + ' мин' : '', f.director].filter(Boolean).join(' · ');
-      return `<div class="hb-film" data-id="${f.id}">${coverHtml(f)}<div class="hb-fi"><div class="hb-ft" data-a="open" title="Открыть карточку">${place && sel ? `<span class="hb-pl" title="Место в рейтинге ${esc(sel.code)}">${place}</span>` : ''}${esc(f.title)}</div>
+      return `<div class="hb-film" data-id="${f.id}">${coverHtml(f)}<div class="hb-fi"><div class="hb-ft" data-a="open" title="Подробнее">${place && sel ? `<span class="hb-pl" title="Место в рейтинге ${esc(sel.code)}">${place}</span>` : ''}${esc(f.title)}</div>
         <div class="hb-mut">${esc(meta)}</div><div class="hb-mut">${n ? 'Смотрел: ' + n + ' раз' + (n === 1 ? '' : '(а)') : 'Не смотрел'}</div>
         ${rk.length ? `<div class="hb-chips">${rk.map(x => `<span class="hb-chip" title="${esc(x.rating.descr)}">по рейтингу ${esc(x.rating.code)} на ${x.r.place} месте</span>`).join('')}</div>` : ''}
-        <div class="hb-acts"><button class="hb-btn sm" data-a="play" ${f.path ? '' : 'disabled title="Путь к файлу не указан"'}>▶ Смотреть</button><button class="hb-btn sm" data-a="open">Карточка</button></div></div></div>`;
+        <div class="hb-acts"><button class="hb-btn sm" data-a="play" ${f.path ? '' : 'disabled title="Путь к файлу не указан"'}>▶ Смотреть</button><button class="hb-btn sm" data-a="open">Подробнее</button></div></div></div>`;
     }
     root.addEventListener('click', ev => {
       const t = ev.target.closest('[data-a]'); if (!t) return; const a = t.dataset.a, card = t.closest('[data-id]'), id = card && card.dataset.id;
@@ -9831,6 +9876,7 @@ window.LifeHobbyCss = `
       else if (a === 'play') { const f = S.film(id); launch(f, 0, say); }
       else if (a === 'ratings') ratingsDlg();
       else if (a === 'vlcset') vlcDlg();
+      else if (a === 'watchset') watchDlg();
     });
     root.addEventListener('input', ev => { if (ev.target.dataset.f === 'q') { ui.q = ev.target.value; render(); } });
     root.addEventListener('change', ev => {
@@ -9845,10 +9891,16 @@ window.LifeHobbyCss = `
       const head = rows[0].map(x => String(x).trim().toLowerCase()), col = names => head.findIndex(h => names.includes(h)), c = { title: col(['title', 'название']), year: col(['year', 'год']), director: col(['director', 'режиссёр', 'режиссер']), minutes: col(['minutes', 'минуты', 'продолжительность']), path: col(['path', 'путь']) };
       if (c.title < 0) { say('В первой строке нужна колонка title (или «название»).'); return; }
       const g = (r, k) => (c[k] >= 0 ? r[c[k]] || '' : ''), list = rows.slice(1).filter(r => r.some(x => String(x).trim())).map(r => ({ title: g(r, 'title'), year: g(r, 'year'), director: g(r, 'director'), minutes: g(r, 'minutes'), path: g(r, 'path') }));
-      const x = S.importFilms(list); say(x.ok ? 'Импорт: добавлено ' + x.added + ', пропущено как дубли ' + x.skipped + (x.bad ? ', без названия ' + x.bad : '') + '.' : x.msg);
+      const x = S.importFilms(list); say(x.ok ? 'Импорт: добавлено ' + x.added + ', обновлено ' + (x.updated || 0) + ', пропущено как дубли ' + x.skipped + (x.bad ? ', без названия ' + x.bad : '') + '.' : x.msg);
     }
     function say(t) { msg = t; render(); }
-    S.onChange = () => { render(); if (openDlg) openDlg(); };
+    function applyWatch() {
+      const p = wget(); W.min = S.cfg.minutes || 20; if (!p || !p.ready || S.state !== 'ready' || !S.hasTable) return; wset(null);
+      const f = S.film(p.film); if (!f || !S.cfg.autoView) return;
+      const x = S.addView(p.film, p.day, { track: true }); msg = x.ok ? 'Отмечен просмотр: «' + f.title + '», ' + M.fmtDate(p.day) + (x.track ? '; записано в трек «' + x.track + '»' : '') + '.' : (x.msg || ''); render();
+    }
+    W.cb = applyWatch;
+    S.onChange = () => { render(); if (openDlg) openDlg(); applyWatch(); };
 
     /* ---------- окна ---------- */
     function overlay(draw, onClick, onInput) {
@@ -9915,8 +9967,8 @@ window.LifeHobbyCss = `
         }
         else if (a === 'delfilm') { if (ask('film', redraw)) { S.delFilm(f.id); close(); } }
         else if (a === 'play0') launch(f, 0, t2 => { dmsg = t2; redraw(); });
-        else if (a === 'viewnow') r(S.addView(f.id, today()));
-        else if (a === 'viewday') r(S.addView(f.id, q('vday').value));
+        else if (a === 'viewnow') r(S.addView(f.id, today(), { track: S.cfg.manual }));
+        else if (a === 'viewday') r(S.addView(f.id, q('vday').value, { track: S.cfg.manual }));
         else if (a === 'delview') r(S.delView(id));
         else if (a === 'scadd') { const x = S.addScene(f.id, M.parseTime(q('sct').value), q('scn').value); r(x); }
         else if (a === 'scplay') { const s = S.scenes.find(z => z.id === id); launch(f, s.at_sec, t2 => { dmsg = t2; redraw(); }); }
@@ -9971,8 +10023,32 @@ window.LifeHobbyCss = `
       const ov = [...document.querySelectorAll('.hb-ov')].pop(); if (ov) ov.addEventListener('change', ev => { if (ev.target.dataset.f === 'vlc') { ui.vlc = ev.target.value; saveUi(); } });
     }
 
+    function watchDlg() {
+      let tracks = null, wmsg = '';
+      const dlg = overlay(() => {
+        const c = S.cfg;
+        return `<h3>Учёт просмотров</h3>
+          <div class="hb-info">Когда вы запускаете фильм из приложения, окно теряет фокус (вы смотрите в VLC). Если вы вернулись раньше чем через указанное время — считается, что включили, промотали и выключили, отметки нет. Если вернулись позже — просмотр записывается в таблицу просмотров фильма (датой запуска). Если вы вообще не вернулись — ничего не записывается. Отметка делается при возврате в приложение (окно LifeERP должно быть открыто).</div>
+          <label class="hb-chk"><input type="checkbox" data-f="autoView" ${c.autoView ? 'checked' : ''}> Отмечать просмотр после запуска из приложения</label>
+          <label class="hb-row">Минут вне приложения, чтобы засчитать просмотр: <input class="hb-in" style="width:70px" data-f="minutes" inputmode="numeric" value="${c.minutes}"></label>
+          <h4>Запись в трек</h4>
+          <label class="hb-chk"><input type="checkbox" data-f="trackOn" ${c.trackOn ? 'checked' : ''}> Записывать просмотр в трек: +1 в клетку дня и название фильма в комментарий дня</label>
+          <div class="hb-row"><select class="hb-in" data-f="trackId" ${c.trackOn ? '' : 'disabled'}>${tracks ? '<option value="">— выберите трек —</option>' + tracks.map(t => `<option value="${esc(t.id)}" ${t.id === c.trackId ? 'selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>загрузка…</option>'}</select></div>
+          <label class="hb-chk"><input type="checkbox" data-f="manual" ${c.manual ? 'checked' : ''} ${c.trackOn ? '' : 'disabled'}> Писать в трек и ручные отметки («Посмотрел сегодня», «Добавить дату»)</label>
+          <div class="hb-mut">Удаление просмотра в Хобби запись в треке не убирает — её правят в Треках.</div>
+          ${wmsg ? `<div class="hb-warn">${esc(wmsg)}</div>` : ''}<div class="hb-row"><button class="hb-btn primary" data-a="close">Готово</button></div>`;
+      }, (a, t, close) => { if (a === 'close') { close(); render(); } });
+      dlg.box.addEventListener('change', ev => {
+        const f = ev.target.dataset.f; if (!f) return; const patch = {}; if (ev.target.type === 'checkbox') patch[f] = ev.target.checked; else patch[f] = ev.target.value;
+        if (f === 'trackId') patch.trackName = (tracks.find(t => t.id === ev.target.value) || {}).name || '';
+        if (f === 'trackOn' && ev.target.checked && !patch.trackId && !S.cfg.trackId) wmsg = 'Выберите трек.';
+        const x = S.saveCfg(patch); wmsg = x.ok ? (f === 'trackOn' && ev.target.checked && !S.cfg.trackId ? 'Выберите трек.' : '') : x.msg; W.min = S.cfg.minutes; dlg.redraw();
+      });
+      S.trackList().then(r => { tracks = r; dlg.redraw(); }, () => { tracks = []; wmsg = 'Не удалось прочитать список треков.'; dlg.redraw(); });
+    }
+
     S.load();
-    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; document.querySelectorAll('.hb-ov').forEach(o => o.remove()); el.innerHTML = ''; } };
+    return { reload: () => S.load(), unmount() { alive = false; S.onChange = null; if (W.cb === applyWatch) W.cb = null; document.querySelectorAll('.hb-ov').forEach(o => o.remove()); el.innerHTML = ''; } };
   }
   global.LifeModules = global.LifeModules || {};
   global.LifeModules.hobby = { id: 'hobby', title: 'Хобби', mount };
