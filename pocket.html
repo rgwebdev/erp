@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D186_M48_S43";</script>
+<script>window.LIFE_BUILD = "D203_M49_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -1304,6 +1304,62 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
 
 </script>
 <script>
+/* ---- modules/timer-guard.js ---- */
+/* «Один таймер или два»: при запуске таймера, пока уже идёт другой (карточка таймера или дело в Сферах), спрашиваем:
+   остановить прежний и запустить новый / идти параллельно / отмена. Общий для компьютера и телефона. window.LifeTimerGuard.
+   gate(core, {title, exceptItem, runs, items, stopRun, stopItem}) → Promise<boolean> (true — можно запускать).
+   runs/items — известные вызывающему идущие таймеры (иначе читаются из базы); stopRun(id)/stopItem(id) — как остановить. */
+(function (global) {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' ч ' + m + ' м' : m + ' м'; };
+  const q = async (core, t, o) => { try { return await core.select(t, o); } catch (e) { return []; } };
+  async function running(core, o) {
+    const out = [];
+    const runs = o.runs || await q(core, 'timer_runs', { filters: ['deleted_at=is.null'] });
+    if (runs.length && !o.runs) { const cs = await q(core, 'timer_cards', { filters: ['deleted_at=is.null'], columns: 'id,name' }); const nm = {}; cs.forEach(c => { nm[c.id] = c.name; }); runs.forEach(r => { r.name = nm[r.card_id] || 'Таймер'; }); }
+    runs.filter(r => !r.deleted_at).forEach(r => out.push({ kind: 'run', id: r.id, title: r.name || 'Таймер', since: Date.parse(r.started_at) || Date.now() }));
+    const its = o.items || (await q(core, 'sphere_items', { filters: ['timer_start=not.is.null', 'deleted_at=is.null'], columns: 'id,title,timer_start' }));
+    its.filter(i => i.timer_start && i.id !== o.exceptItem).forEach(i => out.push({ kind: 'item', id: i.id, title: i.title || 'Дело', since: Date.parse(i.timer_start) || Date.now() }));
+    return out;
+  }
+  function ask(title, list) {
+    return new Promise(res => {
+      const o = document.createElement('div'); o.setAttribute('data-tg', 'ov');
+      o.style.cssText = 'position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px';
+      o.innerHTML = '<div style="background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line,#ccc);border-radius:12px;padding:16px;max-width:420px;width:100%;display:flex;flex-direction:column;gap:10px;font:inherit">' +
+        '<b style="font-size:16px">Уже идёт таймер</b><div style="font-size:14px">' + list.map(r => '«' + esc(r.title) + '» — ' + clock(Date.now() - r.since)).join('<br>') + '</div>' +
+        '<div style="font-size:13px;opacity:.8">Запускаем «' + esc(title) + '». Что делать с прежним?</div>' +
+        ['stop|Остановить прежний и запустить', 'parallel|Идти параллельно', 'cancel|Отмена'].map((x, i) => { const [k, t] = x.split('|'); return '<button data-k="' + k + '" style="font:inherit;padding:9px 12px;border-radius:9px;border:1px solid var(--ui-line,#ccc);background:' + (i === 0 ? 'var(--ui-main,#3b6fb6);color:#fff;border-color:transparent' : 'var(--ui-card,#fff);color:inherit') + ';cursor:pointer">' + t + '</button>'; }).join('') + '</div>';
+      const done = k => { o.remove(); document.removeEventListener('keydown', key, true); res(k); }, key = e => { if (e.key === 'Escape') { e.preventDefault(); done('cancel'); } };
+      o.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) done(b.dataset.k); else if (e.target === o) done('cancel'); });
+      document.addEventListener('keydown', key, true); document.body.appendChild(o);
+    });
+  }
+  async function gate(core, o) {
+    o = o || {}; let list; try { list = await running(core, o); } catch (e) { return true; }
+    if (!list.length) return true;
+    const k = await ask(o.title || 'новый таймер', list);
+    if (k === 'cancel') return false; if (k === 'parallel') return true;
+    for (const r of list) { try { if (r.kind === 'run') await (o.stopRun ? o.stopRun(r.id) : stopRun(core, r.id)); else await (o.stopItem ? o.stopItem(r.id) : stopItem(core, r.id)); } catch (e) { console.error(e); } }
+    return true;
+  }
+  /* остановка по умолчанию, если вызывающий свою не передал */
+  async function stopRun(core, id) { const S = global.LifeTimersStore.create(core); await S.load(); return S.stop(id); }
+  /* дело из Сфер: записываем сессию (без комментария) и снимаем timer_start — теми же полями, что пишут Сферы */
+  async function stopItem(core, id) {
+    const rows = await core.select('sphere_items', { filters: ['id=eq.' + id, 'deleted_at=is.null'] }), it = rows[0]; if (!it || !it.timer_start) return;
+    const st = Date.parse(it.timer_start), en = Date.now(), sec = Math.max(0, Math.round((en - st) / 1000)), iso = ms => new Date(ms).toISOString();
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: core.TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(st));
+    const entry = { id: core.uuid(), subject_module: 'spheres', subject_kind: 'item', subject_id: id, kind: 'session', duration_sec: sec, started_at: iso(st), ended_at: iso(en), local_date: day, tz: core.TZ, comment: '', tags: [], meta: {}, source_device: (core.config && core.config.device) || 'desktop', created_at: iso(en), updated_at: core.now(), deleted_at: null };
+    const row = Object.assign({}, it, { timer_start: null }); delete row.user_id; const w = [{ table: 'sphere_items', rows: [row] }]; if (sec >= 1) w.push({ table: 'time_entries', rows: [entry] });
+    core.commit({ writes: w, owner: core.me(), journal: [{ module: 'spheres', op: 'change', entity_kind: 'item', entity_id: id, summary: 'Таймер остановлен (запущен другой): ' + (it.title || '') }] });
+  }
+  global.LifeTimerGuard = { gate, ask, stopRun, stopItem };
+})(window);
+
+</script>
+<script>
 /* ---- modules/timers-tools.js ---- */
 /* «Таймеры»: вспомогательные окна под списком — запись за прошлое, объединение таймеров, выгрузка для анализа, перенос из старого приложения,
    и выбор дела из «Сфер и дел» для карточки. window.LifeTimersTools: build(env, box), refresh(env), pickItem(env, cardId, box) */
@@ -1572,7 +1628,10 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
       if (!isToday()) return;
       const run = M.runOf(D, cid);
       if (run) { S.stop(run.id); return; }
-      const r = S.start(cid); if (r.msg) toast(r.msg); else if (r.second) toast('Второй таймер запущен.');
+      const go = () => { const r = S.start(cid); if (r.msg) toast(r.msg); else if (r.second) toast('Второй таймер запущен.'); };
+      /* идёт другой таймер — спрашиваем: остановить прежний / параллельно / отмена */
+      if (global.LifeTimerGuard) { const c0 = M.cardOf(D, cid); global.LifeTimerGuard.gate(core, { title: c0 ? c0.name : 'таймер', runs: D.runs.map(r => ({ id: r.id, name: (M.cardOf(D, r.card_id) || {}).name, started_at: r.started_at })), stopRun: id => S.stop(id) }).then(ok => { if (ok) go(); }); return; }
+      go();
     }
     function toggleLock() { if (!isToday() || !D.runs.length) return; const r = S.toggleLock(); toast(r.msg || (r.locked ? 'Таймер на замке. Другие запустить нельзя.' : 'Замок снят. Можно запустить второй таймер нажатием.')); }
     function adjust(cid, sign, ten) {
@@ -1740,7 +1799,7 @@ input[type="date"].field, input[type="time"].field{ min-height: 44px; }
     $('[data-act=next]').addEventListener('click', () => { if (!isToday()) { viewDay = M.shiftDay(viewDay, 1); openMenu = null; render(false); } });
     $('[data-act=today]').addEventListener('click', () => { viewDay = S.today(); render(false); });
     $('.tm-refresh').addEventListener('click', () => S.load());
-    $('.sph-btn').addEventListener('click', () => { if (!isToday()) return; global.LifeTimersTools.pickItem(env, null, $('.sph-box'), i => { const r = S.startItem(i.id, i.title, i.kind); if (r.msg) toast(r.msg); else if (r.ok) toast(r.created ? 'Запущено: ' + r.name + '. Временный таймер, «Закрепить» — в его меню •••.' : 'Запущено: ' + r.name + '.'); }); });
+    $('.sph-btn').addEventListener('click', () => { if (!isToday()) return; global.LifeTimersTools.pickItem(env, null, $('.sph-box'), i => { const run = () => { const r = S.startItem(i.id, i.title, i.kind); if (r.msg) toast(r.msg); else if (r.ok) toast(r.created ? 'Запущено: ' + r.name + '. Временный таймер, «Закрепить» — в его меню •••.' : 'Запущено: ' + r.name + '.'); }; if (global.LifeTimerGuard) global.LifeTimerGuard.gate(core, { title: i.title, exceptItem: i.id, runs: D.runs.map(r => ({ id: r.id, name: (M.cardOf(D, r.card_id) || {}).name, started_at: r.started_at })), stopRun: id => S.stop(id) }).then(ok => { if (ok) run(); }); else run(); }); });
     const addBtn = $('[data-act=add]'), addForm = $('.addform');
     addBtn.addEventListener('click', () => { addBtn.hidden = true; addForm.hidden = false; addForm.elements.name.focus(); });
     $('[data-act=add-cancel]').addEventListener('click', () => { addForm.elements.name.value = ''; addForm.hidden = true; addBtn.hidden = false; });
