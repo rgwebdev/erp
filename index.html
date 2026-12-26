@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D203_M49_S46";</script>
+<script>window.LIFE_BUILD = "D204_M49_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -5738,6 +5738,12 @@ window.LifePlanCss = `
 .tq-tb{height:6px;border-radius:3px;background:var(--ui-soft);overflow:hidden}.tq-tb s{display:block;height:100%;background:var(--ui-main,#3b6fb6);border-radius:3px}
 .tq-tv{text-align:right;font-variant-numeric:tabular-nums;font-weight:650}.tq-to{font-size:11px;color:var(--ui-mut);white-space:nowrap}
 .tq-hint{font-size:11px;color:var(--ui-mut);margin-top:6px}
+.tq-nb .tq-tn{font-style:italic}.tq-bd{font-size:11px;padding:2px 8px;white-space:nowrap}
+.tq-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
+.tq-box{background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line,#ccc);border-radius:10px;padding:14px;width:min(94vw,560px);max-height:86vh;display:flex;flex-direction:column;gap:8px}
+.tq-q{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:8px;padding:7px 9px;font:inherit}
+.tq-ls{overflow:auto;display:flex;flex-direction:column;gap:2px;min-height:120px}.tq-li{text-align:left;border:0;background:none;color:inherit;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;cursor:pointer}.tq-li:hover{background:var(--ui-soft)}
+.tq-r{display:flex;justify-content:flex-end}
 `;
 })(window);
 
@@ -5748,21 +5754,22 @@ window.LifePlanCss = `
 (function (global) {
   'use strict';
   function create(core) {
-    const S = { D: { cards: [], targets: [], items: {} }, E: [], P: { items: [], groups: [], spheres: [], times: [] }, state: 'idle', note: '', onChange: null };
+    const S = { D: { cards: [], targets: [], items: {} }, E: [], P: { items: [], groups: [], spheres: [], times: [], binds: [] }, state: 'idle', note: '', onChange: null };
     S.load = async function () {
       S.state = S.state === 'ready' ? 'ready' : 'loading'; S.note = ''; if (S.onChange) S.onChange();
       try {
         const nd = ['deleted_at=is.null'];
-        const [cards, targets, entries, sysEntries, items, groups, spheres, times] = await Promise.all([
+        const [cards, targets, entries, sysEntries, items, groups, spheres, times, bset] = await Promise.all([
           core.select('timer_cards', { filters: nd }), core.select('timer_targets'),
           core.select('time_entries', { filters: ['meta->>card=not.is.null', 'deleted_at=is.null'] }),
           core.select('time_entries', { filters: ['meta->>sys=not.is.null', 'deleted_at=is.null'] }),   /* системные таймеры модулей */
           core.select('sphere_items', { filters: nd, columns: 'id,title,kind,parent_id,group_id,sphere_id,done' }).catch(() => []),
           core.select('sphere_groups', { filters: nd, columns: 'id,name,sphere_id' }).catch(() => []), core.select('spheres', { filters: nd, columns: 'id,name' }).catch(() => []),
-          core.select('time_entries', { filters: ['subject_module=eq.spheres', 'subject_kind=eq.item', 'deleted_at=is.null'], columns: 'id,subject_id,kind,duration_sec,local_date' }).catch(() => [])   /* время дел из Сфер (в т.ч. с карточек таймеров) для дерева */
+          core.select('time_entries', { filters: ['subject_module=eq.spheres', 'subject_kind=eq.item', 'deleted_at=is.null'], columns: 'id,subject_id,kind,duration_sec,local_date' }).catch(() => []),   /* время дел из Сфер (в т.ч. с карточек таймеров) для дерева */
+          core.select('app_settings', { filters: ['id=eq.modules.timers.binds', 'deleted_at=is.null'] }).catch(() => [])   /* какие метки таймеров привязаны к делам (для отмены) */
         ]);
         const map = {}; items.forEach(i => { map[i.id] = { title: i.title }; });
-        S.D = { cards, targets, items: map }; S.P = { items, groups, spheres, times }; S.E = global.LifeTReportModel.normalize(entries.concat(sysEntries)); S.state = 'ready';
+        S.D = { cards, targets, items: map }; S.P = { items, groups, spheres, times, binds: (bset[0] && Array.isArray(bset[0].value)) ? bset[0].value : [] }; S.bindsAt = bset[0] ? bset[0].created_at : null; S.E = global.LifeTReportModel.normalize(entries.concat(sysEntries)); S.state = 'ready';
       } catch (e) { if (e && e.auth) throw e; S.state = S.state === 'ready' ? 'ready' : 'error'; S.note = (e && e.message) || 'Не удалось загрузить время'; }
       if (S.onChange) S.onChange();
     };
@@ -6054,13 +6061,68 @@ window.LifePlanCss = `
       if (!any) h += '<div class="tq-empty">' + (S.state === 'ready' ? 'За выбранный период времени нет (проверьте включённые таймеры и тэги).' : '') + '</div>';
       return h + '</div>';
     }
+    /* время таймеров, не привязанных к делу из Сфер: [{card, name, tags:[{id, name, sec, bindable}]}] */
+    function unbound(a, b) {
+      const m = new Map();
+      S.E.forEach(e => {
+        if (e.sys || e.day < a || e.day > b || e.kind === 'plan') return;
+        const t = S.D.targets.find(x => x.id === e.tag); if (t && t.kind === 'item') return;
+        const c = S.D.cards.find(x => x.id === e.card); if (!c) return;
+        const k = m.get(c.id) || { card: c.id, name: c.name, tags: new Map() }, tg = k.tags.get(e.tag) || { id: e.tag, name: t ? (t.label || c.name) : c.name, sec: 0, bindable: !!t && !t.deleted_at };
+        tg.sec += e.sec; k.tags.set(e.tag, tg); m.set(c.id, k);
+      });
+      return [...m.values()].map(k => ({ card: k.card, name: k.name, tags: [...k.tags.values()].filter(t => t.sec !== 0) })).filter(k => k.tags.length).sort((x, y) => x.name.localeCompare(y.name, 'ru'));
+    }
+    const itemPath = i => {
+      const P = S.P, parts = []; let cur = i, root = i, g = 0;
+      while (cur && g++ < 30) { parts.unshift(cur.title || '—'); root = cur; cur = cur.parent_id ? P.items.find(x => x.id === cur.parent_id) : null; }
+      const gr = P.groups.find(x => x.id === root.group_id), sp = P.spheres.find(x => x.id === i.sphere_id);
+      return [sp && sp.name, gr && gr.name].filter(Boolean).concat(parts).join(' › ');
+    };
+    function pickItem(onPick) {
+      const o = document.createElement('div'); o.className = 'tq-ov'; document.body.appendChild(o);
+      const all = S.P.items.filter(i => !i.deleted_at).map(i => ({ i, p: itemPath(i) })).sort((x, y) => x.p.localeCompare(y.p, 'ru'));
+      o.innerHTML = '<div class="tq-box"><b>Выберите дело из Сфер</b><input type="search" placeholder="Поиск по названию" class="tq-q"><div class="tq-ls"></div><div class="tq-r"><button type="button" class="ui-btn" data-x="1">Отмена</button></div></div>';
+      const ls = o.querySelector('.tq-ls'), q = o.querySelector('.tq-q');
+      const draw = () => { const w = q.value.trim().toLowerCase(), r = all.filter(x => !w || x.p.toLowerCase().includes(w)).slice(0, 80); ls.innerHTML = r.map(x => '<button type="button" class="tq-li" data-id="' + esc(x.i.id) + '">' + esc(x.p) + '</button>').join('') || '<div class="tq-empty">Ничего не найдено</div>'; };
+      q.addEventListener('input', draw); draw(); q.focus();
+      o.addEventListener('click', ev => { const li = ev.target.closest('.tq-li'); if (li) { const it = S.P.items.find(x => x.id === li.dataset.id); o.remove(); if (it) onPick(it); } else if (ev.target === o || ev.target.closest('[data-x]')) o.remove(); });
+    }
+    let bmsg = '';
+    async function doBind(tid, item) {
+      const t = S.D.targets.find(x => x.id === tid); if (!t) return; bmsg = 'Переношу записи…'; render();
+      try {
+        const ents = await core.select('time_entries', { filters: ['meta->>target=eq.' + tid, 'deleted_at=is.null'] }), now = core.now();
+        const rows = ents.map(e => { const r = Object.assign({}, e, { subject_module: 'spheres', subject_kind: 'item', subject_id: item.id, updated_at: now }); delete r.user_id; return r; });
+        const tr = Object.assign({}, t, { kind: 'item', item_id: item.id, updated_at: now }); delete tr.user_id;
+        const binds = (S.P.binds || []).filter(x => x.target !== tid).concat([{ target: tid, item: item.id, card: t.card_id, label: t.label || '', at: now }]), cname = (S.D.cards.find(c => c.id === t.card_id) || {}).name || '';
+        core.commit({ writes: [{ table: 'timer_targets', rows: [tr] }, { table: 'time_entries', rows }, { table: 'app_settings', rows: [{ id: 'modules.timers.binds', scope: 'modules', key: 'timers.binds', value: binds, created_at: S.bindsAt || now, deleted_at: null }] }], owner: core.me(),
+          journal: [{ module: 'timers', op: 'change', entity_kind: 'target', entity_id: tid, summary: 'Время: таймер «' + cname + (t.label ? ' · ' + t.label : '') + '» привязан к делу «' + item.title + '», записей: ' + rows.length }] });
+        bmsg = 'Привязано к «' + item.title + '», записей перенесено: ' + rows.length + '.';
+      } catch (e) { bmsg = 'Не удалось привязать: ' + (e.message || e); }
+      await S.load();
+    }
+    async function doUnbind(tid) {
+      const t = S.D.targets.find(x => x.id === tid); if (!t) return; bmsg = 'Возвращаю записи…'; render();
+      try {
+        const ents = await core.select('time_entries', { filters: ['meta->>target=eq.' + tid, 'deleted_at=is.null'] }), now = core.now();
+        const rows = ents.map(e => { const r = Object.assign({}, e, { subject_module: 'timers', subject_kind: 'target', subject_id: tid, updated_at: now }); delete r.user_id; return r; });
+        const tr = Object.assign({}, t, { kind: 'label', item_id: null, updated_at: now }); delete tr.user_id;
+        const binds = (S.P.binds || []).filter(x => x.target !== tid);
+        core.commit({ writes: [{ table: 'timer_targets', rows: [tr] }, { table: 'time_entries', rows }, { table: 'app_settings', rows: [{ id: 'modules.timers.binds', scope: 'modules', key: 'timers.binds', value: binds, created_at: S.bindsAt || now, deleted_at: null }] }], owner: core.me(), journal: [{ module: 'timers', op: 'change', entity_kind: 'target', entity_id: tid, summary: 'Время: привязка таймера к делу отменена, записей: ' + rows.length }] });
+        bmsg = 'Привязка отменена, записей возвращено: ' + rows.length + '.';
+      } catch (e) { bmsg = 'Не удалось отменить: ' + (e.message || e); }
+      await S.load();
+    }
     /* дерево времени: сфера → группа → проект → задача, «свои» и «со вложенными» за выбранный период (фильтры таймеров не действуют) */
     function tree() {
       if (!global.LifeProjTime) return '';
       const [a, b] = range(), F = global.LifeProjTime.build(S.P, a, b, ui.tall), tot = global.LifeProjTime.grand(F);
       const ico = { sphere: '◼', group: '▣', project: '▸', task: '·' }, lab = { sphere: 'сфера', group: 'группа', project: 'проект', task: 'задача' };
       let h = '<div class="ui-card tq-pn"><h3><span>Дерево времени: ' + T.rangeLabel(a, b) + '</span><button class="ui-btn" data-a="tall" title="Показать и дела без времени">' + (ui.tall ? 'Только с временем' : 'Все дела') + '</button></h3>';
-      if (!F.length) return h + '<div class="tq-empty">' + (S.state === 'ready' ? 'За период по делам из Сфер времени нет.' : '') + '</div></div>';
+      const UB = unbound(a, b), ubTot = UB.reduce((x, c) => x + c.tags.reduce((y, t) => y + t.sec, 0), 0);
+      h += bmsg ? '<div class="tq-hint">' + esc(bmsg) + '</div>' : '';
+      if (!F.length && !UB.length) return h + '<div class="tq-empty">' + (S.state === 'ready' ? 'За период по делам из Сфер времени нет.' : '') + '</div></div>';
       h += '<div class="tq-tr-h"><span>всего по делам Сфер</span><b>' + T.fmt(tot) + '</b></div>';
       const walk = (n, d) => {
         const has = n.children.length > 0, open = has && !ui.tc.has(n.id), pc = tot > 0 ? Math.max(0, Math.min(100, n.total / tot * 100)) : 0;
@@ -6070,6 +6132,14 @@ window.LifePlanCss = `
         if (open) n.children.forEach(c => walk(c, d + 1));
       };
       F.forEach(n => walk(n, 0));
+      if (UB.length) {
+        h += '<div class="tq-tr k-sphere tq-nb" style="--d:0"><span></span><span class="tq-tn" title="Таймеры, не привязанные к делу из Сфер"><i>◻</i>Без проекта</span><span></span><span class="tq-tv">' + T.fmt(ubTot) + '</span><span class="tq-to"></span></div>';
+        UB.forEach(c => c.tags.forEach(t => {
+          h += '<div class="tq-tr k-task" style="--d:1"><span></span><span class="tq-tn" title="Таймер">' + esc(c.name) + (t.name && t.name !== c.name ? ' · ' + esc(t.name) : '') + '</span><span></span><span class="tq-tv">' + T.fmt(t.sec) + '</span><span class="tq-to">' + (t.bindable ? '<button type="button" class="ui-btn tq-bd" data-a="bind" data-id="' + esc(t.id) + '" title="Перенести все записи этого таймера на дело из Сфер">Привязать к делу…</button>' : '') + '</span></div>';
+        }));
+      }
+      const bl = (S.P.binds || []).filter(x => S.D.targets.some(t => t.id === x.target && t.kind === 'item'));
+      if (bl.length) { h += '<div class="tq-hint"><b>Привязано:</b> ' + bl.map(x => { const c = S.D.cards.find(k => k.id === x.card), it = S.P.items.find(i => i.id === x.item); return esc((c ? c.name : '?') + (x.label && c && x.label !== c.name ? ' · ' + x.label : '')) + ' → ' + esc(it ? it.title : 'дело удалено') + ' <button type="button" class="ui-btn tq-bd" data-a="unbind" data-id="' + esc(x.target) + '">Отменить</button>'; }).join('; ') + '</div>'; }
       return h + '<div class="tq-hint">Считаются таймеры на делах Сфер с любого устройства и из любого места запуска (карточка, дело в Сферах), и поправки. Идущий таймер входит после остановки.</div></div>';
     }
     function details(cards) {
@@ -6130,6 +6200,8 @@ window.LifePlanCss = `
         if (ui.mode === 'period') { if (ui.pick === 0) { ui.from = d; ui.to = d; ui.pick = 1; } else { ui.to = d; if (ui.to < ui.from) { const x = ui.from; ui.from = ui.to; ui.to = x; } ui.pick = 0; } } else ui.day = d;
       }
       else if (a === 'tc') { const id = b.dataset.id; if (ui.tc.has(id)) ui.tc.delete(id); else ui.tc.add(id); save(); }
+      else if (a === 'bind') { bmsg = ''; pickItem(it => doBind(b.dataset.id, it).catch(e => { bmsg = String(e); render(); })); return; }
+      else if (a === 'unbind') { doUnbind(b.dataset.id).catch(e => { bmsg = String(e); render(); }); return; }
       else if (a === 'tall') { ui.tall = !ui.tall; save(); }
       else if (a === 'tg') { ui.tag = ui.tag === b.dataset.id ? null : b.dataset.id; }
       else if (a === 'close-tag') { ui.tag = null; }
