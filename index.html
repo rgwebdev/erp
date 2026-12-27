@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D204_M49_S46";</script>
+<script>window.LIFE_BUILD = "D205_M49_S46";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -11807,11 +11807,25 @@ window.LifeStateCss = `
     if (!model) return []; const c = SM.buildCtx(model, now), col = {}, nm = {}; model.spheres.forEach(x => { col[x.id] = x.color; nm[x.id] = x.name; });
     const idx = indexOf(model); return model.items.filter(i => !i.done && col[i.sphereId] && c.status(i).k === 'gray').map(i => ({ id: i.id, title: i.title, type: i.type, color: col[i.sphereId], sphere: nm[i.sphereId], parent: parentName(model, idx, i) }));
   }
-  /* вещицы со статусом «купить», попадающие в ценовой интервал {from, to} (пустое значение — без границы); группа — подпись рядом с названием */
-  function buyList(things, groupNames, range) {
-    const lo = range && range.from !== '' && range.from != null ? +range.from : -Infinity, hi = range && range.to !== '' && range.to != null ? +range.to : Infinity;
-    return (things || []).filter(t => !t.have && !t.deleted_at && (+t.cost || 0) >= lo && (+t.cost || 0) <= hi)
-      .map(t => ({ id: t.id, title: t.name, type: 'thing', color: '#c9a227', sphere: '', cost: +t.cost || 0, parent: (t.group_id && groupNames && groupNames[t.group_id]) || '' }));
+  /* стоимость вещицы в базовой валюте (тенге): по последнему курсу валюты вещицы; нет курса → null.
+     fx: [{currency, on_date, rate}], cur: [{code, is_base}] — как в «Вещицах» (rateOf/toBase) */
+  const baseOf = cur => { const b = (cur || []).find(c => c.is_base && !c.deleted_at); return b ? b.code : 'KZT'; };
+  function toBase(t, fx, cur) {
+    const amount = +t.cost || 0, base = baseOf(cur), code = t.cost_currency || base; if (code === base) return amount;
+    let best = null; (fx || []).forEach(r => { if (r.currency === code && !r.deleted_at && (!best || r.on_date > best.on_date)) best = r; });
+    return best ? amount * (+best.rate) : null;
+  }
+  /* вещицы со статусом «купить», попадающие в ценовой интервал {from, to} (пустое значение — без границы) уже в тенге: доллары переводятся по курсу;
+     без курса вещица видна только когда интервал не задан. env = {fx, cur, sym} (необязательно — без него считаем всё в базовой валюте) */
+  function buyList(things, groupNames, range, env) {
+    env = env || {}; const lo = range && range.from !== '' && range.from != null ? +range.from : -Infinity, hi = range && range.to !== '' && range.to != null ? +range.to : Infinity, open = lo === -Infinity && hi === Infinity, base = baseOf(env.cur);
+    const out = [];
+    (things || []).forEach(t => {
+      if (t.have || t.deleted_at) return; const v = toBase(t, env.fx, env.cur); if (v == null ? !open : (v < lo || v > hi)) return;
+      const foreign = (t.cost_currency || base) !== base, src = foreign ? String(+t.cost || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ' + ((env.sym && env.sym[t.cost_currency]) || t.cost_currency) : '';
+      out.push({ id: t.id, title: t.name, type: 'thing', color: '#c9a227', sphere: '', cost: v == null ? 0 : v, costText: v == null ? src + ' (курс не задан)' : (foreign ? src + ' ≈ ' : '') + spc(Math.round(v)) + ' ₸', parent: (t.group_id && groupNames && groupNames[t.group_id]) || '' });
+    });
+    return out;
   }
   global.LifeOverviewModel = { mtFilter, buyList, sleeping, carousel, pad, clock, spc, hmin, hours, r1, dec, plural, timersToday, moneyPeriod, moodDays, spheres, sphereTotals, shop };
 })(window);
@@ -12817,9 +12831,9 @@ window.LifePageStyleCss = `
     async function loadSpheres() {
       try {
         const nd = ['deleted_at=is.null'], sub = ['subject_module=eq.spheres', 'deleted_at=is.null'];
-        const [spheres, groups, items, times, moneys, links, things] = await Promise.all([core.select('spheres', { filters: nd }), core.select('sphere_groups', { filters: nd }), core.select('sphere_items', { filters: nd }),
-          core.select('time_entries', { filters: sub }), core.select('money_entries', { filters: sub }), core.select('entity_links', { filters: ['from_module=eq.spheres', 'deleted_at=is.null'] }), core.select('things_view')]);
-        SP.raw = { spheres, groups, items, times, moneys, links, things }; SP.state = 'ready'; SP.note = '';
+        const [spheres, groups, items, times, moneys, links, things, fx, currencies] = await Promise.all([core.select('spheres', { filters: nd }), core.select('sphere_groups', { filters: nd }), core.select('sphere_items', { filters: nd }),
+          core.select('time_entries', { filters: sub }), core.select('money_entries', { filters: sub }), core.select('entity_links', { filters: ['from_module=eq.spheres', 'deleted_at=is.null'] }), core.select('things_view'), core.select('fx_rates', { filters: nd }).catch(() => []), core.select('currencies', { filters: nd }).catch(() => [])]);
+        SP.raw = { spheres, groups, items, times, moneys, links, things, fx, currencies }; SP.state = 'ready'; SP.note = '';
       } catch (e) {
         if (e.auth) { if (ctxIn.onAuthLost) ctxIn.onAuthLost(); return; }
         const c = core.cache.get('spheres');
@@ -12921,7 +12935,7 @@ window.LifePageStyleCss = `
     function crSync(c) {
       if (!SP.raw) return; const kc = c === CR ? cfg('crKind') : '', kind = kc + '#' + EXCL[c.key].map(x => x.id).join(',') + (c === CR ? '#' + CMI + '|' + CTI + JSON.stringify(RG.money) + JSON.stringify(RG.time) : '') + (c === BY ? '#' + BYI + '|' + JSON.stringify(BUYR.list) + '|' + (SP.tg ? 1 : 0) : '');
       if (c.raw === SP.raw && c.kind === kind) return; c.raw = SP.raw; c.kind = kind;
-      const list = (c === CR ? O.mtFilter(O.carousel(spModel(), kc, SM, Date.now()), CMI === 0 ? null : CMI === 1 ? 'zero' : RG.money[CMI - 2], CTI === 0 ? null : CTI === 1 ? 'zero' : RG.time[CTI - 2]) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null) : O.sleeping(SM, spModel(), Date.now())).filter(x => !isExcl(c, x.id)), map = {}; list.forEach(x => { map[x.id] = x; });
+      const list = (c === CR ? O.mtFilter(O.carousel(spModel(), kc, SM, Date.now()), CMI === 0 ? null : CMI === 1 ? 'zero' : RG.money[CMI - 2], CTI === 0 ? null : CTI === 1 ? 'zero' : RG.time[CTI - 2]) : c === BY ? O.buyList(SP.raw.things, SP.tg, BYI > 0 ? BUYR.list[BYI - 1] : null, { fx: SP.raw.fx, cur: SP.raw.currencies, sym: { USD: '$' } }) : O.sleeping(SM, spModel(), Date.now())).filter(x => !isExcl(c, x.id)), map = {}; list.forEach(x => { map[x.id] = x; });
       const keep = c.ids.filter(id => map[id]), have = new Set(keep);
       list.forEach(x => { if (!have.has(x.id)) keep.splice(Math.floor(Math.random() * (keep.length + 1)), 0, x.id); });   /* новые дела — в случайное место: при загрузке получается случайный порядок */
       c.ids = keep; c.map = map; if (c.pos >= keep.length) c.pos = 0;
@@ -12929,7 +12943,7 @@ window.LifePageStyleCss = `
     const crRows = () => Math.max(3, Math.min(8, +cfg('crRows') || 5));
     function crRowHtml(c, id) {
       const x = c.map[id]; if (!x) return '';
-      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${c === BY ? esc(O.spc(x.cost)) + ' ₸ · 2 клика — открыть в «Вещицах»' : esc(x.sphere) + ' · 2 клика — запустить таймер, 1 клик — открыть дело'}"><button type="button" class="ov-crx" data-act="crx" data-car="${c.key}" data-id="${esc(id)}" title="Убрать из карусели (вернуть можно в «Настройки → Обзор»)">✕</button><span>${esc(x.title)}${x.parent ? `<em class="ov-crp">${esc(x.parent)}</em>` : ''}</span></div>`;
+      return `<div class="ov-cri" data-act="cr" data-car="${c.key}" data-id="${esc(id)}" style="--c:${esc(x.color)}" title="${c === BY ? esc(x.costText) + ' · 2 клика — открыть в «Вещицах»' : esc(x.sphere) + ' · 2 клика — запустить таймер, 1 клик — открыть дело'}"><button type="button" class="ov-crx" data-act="crx" data-car="${c.key}" data-id="${esc(id)}" title="Убрать из карусели (вернуть можно в «Настройки → Обзор»)">✕</button><span>${esc(x.title)}${x.parent ? `<em class="ov-crp">${esc(x.parent)}</em>` : ''}</span></div>`;
     }
     function crWindow(c) { const n = c.ids.length, r = crRows(), cnt = n <= r ? n : r + 1; let h = ''; for (let i = 0; i < cnt; i++) h += crRowHtml(c, c.ids[(c.pos + i) % n]); return h; }
     function carouselCard(c, title, empty, extra) {
