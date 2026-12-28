@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D206_M49_S47";</script>
+<script>window.LIFE_BUILD = "D207_M49_S48";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -485,7 +485,7 @@
     };
     /* перемещение: moves [{id, x, y}]; top — карточка, которую подняли наверх (получает z = max+1) */
     S.moveCards = function (moves, topIds) {
-      const rows = [], t = now(); let z = 0; const bid = (S.cards.find(c => c.id === (moves[0] || {}).id) || {}).board_id; if (bid) z = S.maxZ(bid);
+      const rows = [], t = now(); let z = 0; const bid = (S.cards.find(c => c.id === (moves[0] || { id: (topIds || [])[0] }).id) || {}).board_id; if (bid) z = S.maxZ(bid);
       const top = new Set(topIds || []);
       moves.forEach(m => { const c = S.cards.find(k => k.id === m.id); if (!c) return; const n = Object.assign({}, c, { x: Math.round(m.x), y: Math.round(m.y), updated_at: t }); rows.push(n); });
       [...top].forEach(id => { const n = rows.find(r => r.id === id) || Object.assign({}, S.cards.find(k => k.id === id), { updated_at: t }); if (!n.id) return; n.z = ++z; if (!rows.includes(n)) rows.push(n); });
@@ -522,6 +522,12 @@
       const g = S.groups.find(x => x.id === id); name = String(name || '').trim().slice(0, 100); if (!g || !name) return { ok: false, msg: 'Введите название.' };
       const n = Object.assign({}, g, { name, updated_at: now() }); const r = run(() => save({ groups: [n] })); if (r.ok) { Object.assign(g, n); changed(); } return r;
     };
+    /* зафиксировать / отпустить группу (нужен SQL 0041: колонка locked) */
+    S.lockGroup = function (id, on) {
+      const g = S.groups.find(x => x.id === id); if (!g) return { ok: false };
+      const n = Object.assign({}, g, { locked: !!on, updated_at: now() }); const r = run(() => save({ groups: [n] }));
+      if (r.ok) { Object.assign(g, n); changed(); } else r.msg = 'Не сохранено. Запущен ли SQL 0041_things_board_lock.sql?'; return r;
+    };
     return S;
   }
   global.LifeTBoardStore = { create };
@@ -544,7 +550,7 @@
 .tb-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 8px}
 .tb-b{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:4px 10px}.tb-b:hover:not(:disabled){background:var(--ui-soft)}.tb-b:disabled{opacity:.4;cursor:default}
 .tb-b.green{background:#2e9e4f;border-color:#2e9e4f;color:#fff}.tb-b.warn{background:var(--ui-bad,#c33);border-color:var(--ui-bad,#c33);color:#fff}
-.tb-sum{font-variant-numeric:tabular-nums;font-weight:700;min-width:90px;padding:0 6px}.tb-sum i{font-style:normal;color:#2e9e4f}.tb-sum small{font-weight:400;opacity:.6;margin-right:4px}
+.tb-sum{cursor:pointer;border-radius:6px;user-select:none}.tb-sum:hover{background:var(--ui-soft)}.tb-sum{font-variant-numeric:tabular-nums;font-weight:700;min-width:90px;padding:0 6px}.tb-sum i{font-style:normal;color:#2e9e4f}.tb-sum small{font-weight:400;opacity:.6;margin-right:4px}
 .tb-in{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:5px 8px;font:inherit;min-width:200px;flex:1;max-width:340px}
 .tb-sel,.tb-nm{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:4px 6px;font:inherit}
 .tb-acw{position:relative;flex:1;min-width:200px;max-width:340px}.tb-acw .tb-in{width:100%;max-width:none}
@@ -553,8 +559,8 @@
 .tb-msg{font-size:12px;opacity:.8;margin-left:4px}
 .tb-scroll{position:relative;overflow:auto;border:1px solid var(--ui-line);border-radius:8px;height:calc(100vh - 210px);min-height:360px;background:var(--ui-soft)}
 .tb-field{position:relative;width:${FIELD_W}px;height:${FIELD_H}px;background-image:radial-gradient(var(--ui-line) 1px,transparent 1px);background-size:24px 24px;user-select:none;touch-action:none}
-.tb-c{position:absolute;width:calc(120px*var(--s));border:2px solid #2f6fe0;background:var(--ui-card);border-radius:6px;overflow:hidden;cursor:grab;font-size:calc(12px*var(--s))}
-.tb-c.sel{box-shadow:0 0 0 3px #ffb020}.tb-c.bw{filter:grayscale(1)}.tb-c.drag{cursor:grabbing}
+.tb-c{position:absolute;width:calc(120px*var(--s));border:2px solid #2f6fe0;background:var(--ui-card);border-radius:6px;overflow:hidden;cursor:grab;font-size:12px}
+.tb-c.sel{box-shadow:0 0 0 3px #ffb020}.tb-c.bw{filter:grayscale(1)}.tb-c.pale{opacity:.5}.tb-c.drag{cursor:grabbing}
 .tb-i{height:calc(84px*var(--s));background:var(--ui-soft);display:flex;align-items:center;justify-content:center;font-size:calc(30px*var(--s));font-weight:700;color:var(--ui-mut)}.tb-i img{width:100%;height:100%;object-fit:cover;pointer-events:none}
 .tb-p{padding:2px 5px 0;font-weight:700;font-variant-numeric:tabular-nums}.tb-n{padding:0 5px 4px;line-height:1.15;overflow-wrap:anywhere}
 .tb-ol{position:absolute;left:0;top:0;width:${FIELD_W}px;height:${FIELD_H}px;pointer-events:none;z-index:100000}
@@ -587,12 +593,13 @@
       let h = `<div class="tb-bar"><button class="tb-b" data-a="list" title="Вернуться к списку вещиц">‹ Список</button>
         <select class="tb-sel" data-a="board">${S.boards.map(x => `<option value="${esc(x.id)}" ${cur && x.id === cur.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('') || '<option value="">нет досок</option>'}</select>
         <button class="tb-b" data-a="newboard" title="Новая доска">+ Доска</button>${cur ? '<button class="tb-b" data-a="renboard" title="Переименовать доску">✎</button><button class="tb-b" data-a="delboard" title="Удалить доску вместе с карточками (вещицы останутся)">🗑</button>' : ''}
-        <span class="tb-sum" title="${ui.have ? 'Осталось купить / уже есть' : 'Сумма всех карточек на доске'}"><small>Σ</small>${fmtSum(tot, ui.have)}</span>`;
+        <span class="tb-sum" data-a="cur" title="${ui.have ? 'Осталось купить / уже есть' : 'Сумма всех карточек на доске'}. Клик — переключить тенге/доллары"><small>Σ</small>${fmtSum(tot, ui.have)}</span>`;
       if (cur) h += `<div class="tb-acw"><input class="tb-in" placeholder="Вещица: начните вводить название, Enter — на доску" autocomplete="off"><div class="tb-ac" hidden></div></div>
         <button class="tb-b" data-a="smaller" title="Мельче" ${hasSel ? '' : 'disabled'}>−</button><button class="tb-b" data-a="bigger" title="Крупнее" ${hasSel ? '' : 'disabled'}>+</button>
         <button class="tb-b" data-a="del" title="Убрать выделенные карточки с доски (вещицы останутся)" ${hasSel ? '' : 'disabled'}>Удалить</button>
         <button class="tb-b" data-a="group" title="Объединить выделенные карточки в группу" ${sel.size > 1 ? '' : 'disabled'}>В группу</button>
         <button class="tb-b" data-a="ungroup" title="Убрать выделенные карточки из группы" ${inGroup ? '' : 'disabled'}>Разгруппировать</button>
+        <button class="tb-b" data-a="lock" title="Зафиксировать группу: её карточки выделяются и двигаются все вместе" ${inGroup ? '' : 'disabled'}>${selGroups().some(g => !g.locked) || !inGroup ? 'Зафиксировать' : 'Отпустить'}</button>
         <button class="tb-b ${ui.have ? 'green' : ''}" data-a="have" title="Имеющиеся вещицы — цветные, остальные чёрно-белые">${ui.have ? 'Уже есть' : 'Показать что есть'}</button>`;
       h += `<span class="tb-msg">${esc(S.note || msg)}</span></div>`;
       if (!cur) h += `<div class="tb-empty">${S.state === 'loading' ? 'Загрузка…' : (S.hasTable ? 'Досок пока нет. Нажмите «+ Доска».' : '')}</div>`;
@@ -600,9 +607,12 @@
       root.innerHTML = h;
       if (cur) { decorate(); if (hadFocus) { const i = root.querySelector('.tb-in'); i.value = q; i.focus(); drawAc(); } if (!box.__scrolled) { const sc = root.querySelector('.tb-scroll'); sc.scrollLeft = u0.sx || 0; sc.scrollTop = u0.sy || 0; box.__scrolled = 1; } }
     }
+    const selGroups = () => { const ids = new Set([...sel].map(id => (S.cards.find(c => c.id === id) || {}).group_id).filter(Boolean)); return S.groups.filter(g => ids.has(g.id)); };
+    /* выделение карточки: если она в зафиксированной группе — выделяется вся группа */
+    const withLocked = ids => { const out = new Set(ids); ids.forEach(id => { const c = S.cards.find(k => k.id === id), g = c && c.group_id && S.groups.find(x => x.id === c.group_id); if (g && g.locked) S.cards.filter(k => k.group_id === g.id).forEach(k => out.add(k.id)); }); return out; };
     function cardHtml(c) {
       const t = thingOf(c.thing_id), s = M.SCALES[M.clampSize(c.size)], img = t ? env.imageOf(t.id) : '', bw = ui.have && !(t && t.have);
-      return `<div class="tb-c ${sel.has(c.id) ? 'sel' : ''} ${bw || !t ? 'bw' : ''}" data-id="${esc(c.id)}" style="left:${c.x}px;top:${c.y}px;--s:${s};z-index:${Math.min(99999, Math.max(1, c.z))}">
+      return `<div class="tb-c ${sel.has(c.id) ? 'sel' : ''} ${bw || !t ? 'bw' : ''} ${bw ? 'pale' : ''}" data-id="${esc(c.id)}" style="left:${c.x}px;top:${c.y}px;--s:${s};z-index:${Math.min(99999, Math.max(1, c.z))}">
         <div class="tb-i">${img ? `<img ${'src'}="${img}" alt="">` : esc(String((t && t.name) || '?').trim().charAt(0).toUpperCase())}</div><div class="tb-p">${t ? esc(env.costText(t)) : '—'}</div><div class="tb-n">${t ? esc(t.name) : '(вещица удалена)'}</div></div>`;
     }
     /* контуры и подписи групп по текущим положениям карточек (вызывается и во время перетаскивания) */
@@ -613,7 +623,7 @@
         const cs = S.cardsOf(cur.id).filter(c => c.group_id === g.id), rects = cs.map(c => { const e = field.querySelector('[data-id="' + c.id + '"]'); return e ? { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight } : null; }).filter(Boolean); if (!rects.length) return;
         M.outline(rects).forEach(sg => { path += 'M' + sg[0] + ' ' + sg[1] + 'L' + sg[2] + ' ' + sg[3]; });
         const bb = M.bbox(rects), s = sumOf(cs), lab = document.createElement('div'); lab.className = 'tb-gl'; lab.dataset.g = g.id; lab.style.left = bb.x + 'px'; lab.style.top = (bb.y - 24) + 'px'; lab.title = 'Клик — выделить группу, двойной клик — переименовать';
-        lab.innerHTML = esc(g.name) + (ui.have ? '<b>' + esc(env.money(s.buy)) + '</b><i>' + esc(env.money(s.have)) + '</i>' : '<i>' + esc(env.money(s.buy + s.have)) + '</i>'); field.appendChild(lab);
+        lab.innerHTML = (g.locked ? '🔒 ' : '') + esc(g.name) + (ui.have ? '<b>' + esc(env.money(s.buy)) + '</b><i>' + esc(env.money(s.have)) + '</i>' : '<i>' + esc(env.money(s.buy + s.have)) + '</i>'); field.appendChild(lab);
       });
       svg.innerHTML = '<path d="' + path + '" fill="none" stroke="#2e9e4f" stroke-width="3" stroke-linecap="square"/>';
     }
@@ -624,8 +634,8 @@
       const lab = ev.target.closest('.tb-gl'); if (lab) return; const el = ev.target.closest('.tb-c'), cur = board(), P = e => { const r = field.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       if (el) {
-        const id = el.dataset.id; if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); render(); return; }
-        if (!sel.has(id)) { sel.clear(); sel.add(id); [...field.querySelectorAll('.tb-c.sel')].forEach(e => e.classList.remove('sel')); el.classList.add('sel'); syncBar(); }
+        const id = el.dataset.id; if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { const grp = [...withLocked([id])]; if (sel.has(id)) grp.forEach(i => sel.delete(i)); else grp.forEach(i => sel.add(i)); S.moveCards([], [id]); render(); return; }
+        if (!sel.has(id)) { sel.clear(); withLocked([id]).forEach(i => sel.add(i)); [...field.querySelectorAll('.tb-c.sel')].forEach(e => e.classList.remove('sel')); el.classList.add('sel'); syncBar(); }
         const start = P(ev), orig = [...sel].map(i => { const e = field.querySelector('[data-id="' + i + '"]'); return e ? { id: i, e, x: e.offsetLeft, y: e.offsetTop } : null; }).filter(Boolean); let moved = false;
         el.classList.add('drag'); el.style.zIndex = 99999;
         const mv = e => { const p = P(e), dx = p.x - start.x, dy = p.y - start.y; if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return; moved = true; orig.forEach(o => { o.e.style.left = Math.max(0, o.x + dx) + 'px'; o.e.style.top = Math.max(0, o.y + dy) + 'px'; }); decorate(); };
@@ -653,6 +663,7 @@
     function act(a) {
       const cur = board(); msg = '';
       if (a === 'list') { env.onList(); return; }
+      if (a === 'cur') { env.toggleCur(); render(); return; }
       if (a === 'newboard') return ask('Название новой доски', '', v => { const r = S.addBoard(v); if (r.ok) { ui.board = r.id; saveUi(); sel.clear(); } else msg = r.msg; render(); });
       if (!cur) return;
       if (a === 'renboard') return ask('Название доски', cur.name, v => { const r = S.renameBoard(cur.id, v); if (!r.ok) msg = r.msg; render(); });
@@ -660,6 +671,7 @@
       if (a === 'bigger' || a === 'smaller') { const r = S.sizeCards([...sel], a === 'bigger' ? 1 : -1); if (!r.ok) msg = r.msg; render(); }
       else if (a === 'del') { const r = S.delCards([...sel]); sel.clear(); if (!r.ok) msg = r.msg; render(); }
       else if (a === 'group') ask('Название группы', 'Группа', v => { const r = S.group([...sel], v); if (!r.ok) msg = r.msg; render(); });
+      else if (a === 'lock') { const gs = selGroups(), on = gs.some(g => !g.locked); gs.forEach(g => { const r = S.lockGroup(g.id, on); if (!r.ok) msg = r.msg || ''; }); if (on) withLocked([...sel]).forEach(i => sel.add(i)); render(); }
       else if (a === 'ungroup') { const r = S.ungroup([...sel]); if (!r.ok) msg = r.msg; render(); }
       else if (a === 'have') { ui.have = !ui.have; saveUi(); render(); }
     }
@@ -873,7 +885,7 @@
       if (m === 'board' && !bd) {
         bx.hidden = false; card.hidden = true; root.classList.add('th-wide');
         const imageOf = id => { if (!AL) return ''; const im = AL.imagesOf('things', id).find(x => !x.deleted_at && x.thumb); return im ? im.thumb : ''; };
-        bd = global.LifeTBoard.mount(bx, { core, things: () => things, toBase, money, costText, imageOf, onList: () => setMode('list') });
+        bd = global.LifeTBoard.mount(bx, { core, things: () => things, toBase, money, costText, imageOf, onList: () => setMode('list'), toggleCur: () => { if (!ui.usd && !usdRate()) { note = 'Курс доллара не задан (таблица fx_rates).'; render(); return; } ui.usd = !ui.usd; uiSave(); render(); } });
       } else if (m !== 'board' && bd) { bd.destroy(); bd = null; bx.hidden = true; card.hidden = false; root.classList.remove('th-wide'); }
       ui.mode = m; uiSave();
     }
