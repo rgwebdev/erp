@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<script>window.LIFE_BUILD = "D205_M49_S46";</script>
+<script>window.LIFE_BUILD = "D206_M49_S47";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -406,6 +406,306 @@
 
 </script>
 <script>
+/* ---- modules/thingsboard-model.js ---- */
+/* Доска вещиц: чистые функции (геометрия контура группы, суммы). window.LifeTBoardModel. */
+(function (global) {
+  'use strict';
+  const SCALES = [0.6, 0.8, 1, 1.25, 1.6, 2, 2.5], BASE_W = 120;
+  const clampSize = n => Math.max(0, Math.min(SCALES.length - 1, Math.round(+n) || 0));
+  /* внешняя граница объединения прямоугольников [{x,y,w,h}] → отрезки [x1,y1,x2,y2] (склеенные) */
+  function outline(rects) {
+    if (!rects.length) return [];
+    const xs = [...new Set(rects.flatMap(r => [r.x, r.x + r.w]))].sort((a, b) => a - b), ys = [...new Set(rects.flatMap(r => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+    const cov = (i, j) => { if (i < 0 || j < 0 || i >= xs.length - 1 || j >= ys.length - 1) return false; const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2; return rects.some(r => cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.h); };
+    const H = [], V = [];
+    for (let j = 0; j < ys.length; j++) for (let i = 0; i < xs.length - 1; i++) if (cov(i, j - 1) !== cov(i, j)) H.push([xs[i], ys[j], xs[i + 1], ys[j]]);
+    for (let i = 0; i < xs.length; i++) for (let j = 0; j < ys.length - 1; j++) if (cov(i - 1, j) !== cov(i, j)) V.push([xs[i], ys[j], xs[i], ys[j + 1]]);
+    const merge = (list, a, b) => { const out = []; list.sort((p, q) => p[b] - q[b] || p[a] - q[a]); list.forEach(s => { const l = out[out.length - 1]; if (l && l[b] === s[b] && l[a + 2] === s[a]) l[a + 2] = s[a + 2]; else out.push(s.slice()); }); return out; };
+    return merge(H, 0, 1).concat(merge(V, 1, 0));
+  }
+  const bbox = rects => ({ x: Math.min(...rects.map(r => r.x)), y: Math.min(...rects.map(r => r.y)), x2: Math.max(...rects.map(r => r.x + r.w)), y2: Math.max(...rects.map(r => r.y + r.h)) });
+  /* суммы по списку вещиц [{have, v}] → {buy, have, nb, nh} */
+  function sums(list) { const r = { buy: 0, have: 0, nb: 0, nh: 0 }; list.forEach(x => { if (x.have) { r.have += x.v; r.nh++; } else { r.buy += x.v; r.nb++; } }); return r; }
+  global.LifeTBoardModel = { SCALES, BASE_W, clampSize, outline, bbox, sums };
+})(window);
+
+</script>
+<script>
+/* ---- modules/thingsboard-store.js ---- */
+/* Доска вещиц: данные (SQL 0040). LifeTBoardStore.create(core) → S. Доски, карточки (положение, порядок наложения z, размер, группа), группы.
+   Вещицы, цены и картинки здесь не хранятся — только ссылка thing_id. Удаление мягкое (deleted_at). */
+(function (global) {
+  'use strict';
+  const M = global.LifeTBoardModel, MOD = 'things';
+  const T = { boards: 'things_boards', cards: 'things_board_cards', groups: 'things_board_groups' };
+  function create(core) {
+    const S = { boards: [], cards: [], groups: [], state: 'idle', note: '', hasTable: true, onChange: null };
+    const changed = () => { if (S.onChange) S.onChange(); };
+    const now = () => core.now(), newId = p => p + core.uuid().replace(/-/g, '').slice(0, 12);
+    const strip = r => { const o = Object.assign({}, r); delete o.user_id; return o; };
+    const save = (w, jr) => core.commit({ writes: Object.keys(w).filter(k => w[k].length).map(k => ({ table: T[k], rows: w[k].map(strip) })), owner: core.me(), journal: jr ? [Object.assign({ module: MOD }, jr)] : [] });
+    const tomb = r => Object.assign({}, r, { deleted_at: now(), updated_at: now() });
+    const run = fn => { try { fn(); return { ok: true }; } catch (e) { return { ok: false, msg: 'Не сохранено: ' + (e.message || e) }; } };
+    S.load = async function () {
+      if (S.state !== 'ready') S.state = 'loading'; changed();
+      try { await core.flush(); } catch (e) { /* очередь повторит */ }
+      try {
+        const rs = await Promise.all(Object.keys(T).map(k => core.select(T[k], { filters: ['deleted_at=is.null'] })));
+        Object.keys(T).forEach((k, i) => { S[k] = rs[i]; }); S.boards.sort((a, b) => (a.sort - b.sort) || String(a.created_at).localeCompare(String(b.created_at)));
+        S.hasTable = true; S.state = 'ready'; S.note = '';
+      } catch (e) {
+        if (e.status === 404 || /things_board|PGRST205|relation/i.test(String(e.message || ''))) { S.hasTable = false; S.state = 'ready'; S.note = 'Доски заработают после SQL 0040_things_board.sql (папка lifeerp-start-pack/db/migrations): запустите его в Supabase → SQL Editor.'; }
+        else { S.state = 'error'; S.note = e.net ? 'Нет связи с базой.' : (e.message || 'Ошибка чтения'); }
+      }
+      changed();
+    };
+    S.cardsOf = bid => S.cards.filter(c => c.board_id === bid).sort((a, b) => (a.z - b.z) || String(a.created_at).localeCompare(String(b.created_at)));
+    S.groupsOf = bid => S.groups.filter(g => g.board_id === bid);
+    S.maxZ = bid => S.cardsOf(bid).reduce((m, c) => Math.max(m, c.z), 0);
+    /* доски */
+    S.addBoard = function (name) {
+      name = String(name || '').trim().slice(0, 100); if (!name) return { ok: false, msg: 'Введите название доски.' }; if (!S.hasTable) return { ok: false, msg: S.note };
+      const t = now(), row = { id: newId('tb_'), name, sort: S.boards.reduce((m, b) => Math.max(m, b.sort), 0) + 1, created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save({ boards: [row] }, { op: 'create', entity_kind: 'board', entity_id: row.id, summary: 'Вещицы: доска «' + name + '»' })); if (!r.ok) return r;
+      S.boards.push(row); changed(); return { ok: true, id: row.id };
+    };
+    S.renameBoard = function (id, name) {
+      const b = S.boards.find(x => x.id === id); name = String(name || '').trim().slice(0, 100); if (!b || !name) return { ok: false, msg: 'Введите название.' };
+      const n = Object.assign({}, b, { name, updated_at: now() }); const r = run(() => save({ boards: [n] })); if (r.ok) { Object.assign(b, n); changed(); } return r;
+    };
+    S.delBoard = function (id) {
+      const b = S.boards.find(x => x.id === id); if (!b) return { ok: false };
+      const r = run(() => save({ boards: [tomb(b)], cards: S.cards.filter(c => c.board_id === id).map(tomb), groups: S.groups.filter(g => g.board_id === id).map(tomb) }, { op: 'delete', entity_kind: 'board', entity_id: id, summary: 'Вещицы: удалена доска «' + b.name + '»' })); if (!r.ok) return r;
+      S.boards = S.boards.filter(x => x.id !== id); S.cards = S.cards.filter(c => c.board_id !== id); S.groups = S.groups.filter(g => g.board_id !== id); changed(); return { ok: true };
+    };
+    /* карточки */
+    S.addCard = function (bid, thingId, x, y) {
+      if (!S.boards.some(b => b.id === bid)) return { ok: false }; const t = now(), row = { id: newId('tc_'), board_id: bid, thing_id: thingId, x: Math.round(x), y: Math.round(y), z: S.maxZ(bid) + 1, size: 2, group_id: null, created_at: t, updated_at: t, deleted_at: null };
+      const r = run(() => save({ cards: [row] })); if (!r.ok) return r; S.cards.push(row); changed(); return { ok: true, id: row.id };
+    };
+    /* перемещение: moves [{id, x, y}]; top — карточка, которую подняли наверх (получает z = max+1) */
+    S.moveCards = function (moves, topIds) {
+      const rows = [], t = now(); let z = 0; const bid = (S.cards.find(c => c.id === (moves[0] || {}).id) || {}).board_id; if (bid) z = S.maxZ(bid);
+      const top = new Set(topIds || []);
+      moves.forEach(m => { const c = S.cards.find(k => k.id === m.id); if (!c) return; const n = Object.assign({}, c, { x: Math.round(m.x), y: Math.round(m.y), updated_at: t }); rows.push(n); });
+      [...top].forEach(id => { const n = rows.find(r => r.id === id) || Object.assign({}, S.cards.find(k => k.id === id), { updated_at: t }); if (!n.id) return; n.z = ++z; if (!rows.includes(n)) rows.push(n); });
+      if (!rows.length) return { ok: true }; const r = run(() => save({ cards: rows })); if (!r.ok) return r;
+      rows.forEach(n => Object.assign(S.cards.find(k => k.id === n.id), n)); changed(); return { ok: true };
+    };
+    S.sizeCards = function (ids, delta) {
+      const t = now(), rows = ids.map(id => S.cards.find(c => c.id === id)).filter(Boolean).map(c => Object.assign({}, c, { size: M.clampSize(c.size + delta), updated_at: t })).filter(n => n.size !== S.cards.find(c => c.id === n.id).size);
+      if (!rows.length) return { ok: true }; const r = run(() => save({ cards: rows })); if (r.ok) { rows.forEach(n => Object.assign(S.cards.find(k => k.id === n.id), n)); changed(); } return r;
+    };
+    S.delCards = function (ids) {
+      const cs = ids.map(id => S.cards.find(c => c.id === id)).filter(Boolean); if (!cs.length) return { ok: true };
+      const del = new Set(cs.map(c => c.id)), gone = [];
+      const gids = new Set(cs.map(c => c.group_id).filter(Boolean)); gids.forEach(g => { if (!S.cards.some(c => c.group_id === g && !del.has(c.id))) { const gr = S.groups.find(x => x.id === g); if (gr) gone.push(tomb(gr)); } });
+      const r = run(() => save({ cards: cs.map(tomb), groups: gone }, { op: 'delete', entity_kind: 'card', entity_id: cs[0].id, summary: 'Вещицы: с доски убрано карточек: ' + cs.length })); if (!r.ok) return r;
+      S.cards = S.cards.filter(c => !del.has(c.id)); const gg = new Set(gone.map(g => g.id)); S.groups = S.groups.filter(g => !gg.has(g.id)); changed(); return { ok: true };
+    };
+    /* группы: объединить выбранные (карточки из других групп переходят в новую; опустевшие группы удаляются) */
+    S.group = function (ids, name) {
+      name = String(name || '').trim().slice(0, 100); if (!name) return { ok: false, msg: 'Введите название группы.' };
+      const cs = ids.map(id => S.cards.find(c => c.id === id)).filter(Boolean); if (cs.length < 2) return { ok: false, msg: 'Выделите хотя бы две карточки.' };
+      const t = now(), g = { id: newId('tg_'), board_id: cs[0].board_id, name, created_at: t, updated_at: t, deleted_at: null }, upd = cs.map(c => Object.assign({}, c, { group_id: g.id, updated_at: t })), moved = new Set(cs.map(c => c.id));
+      const old = new Set(cs.map(c => c.group_id).filter(Boolean)), gone = [...old].filter(o => !S.cards.some(c => c.group_id === o && !moved.has(c.id))).map(o => S.groups.find(x => x.id === o)).filter(Boolean).map(tomb);
+      const r = run(() => save({ groups: [g].concat(gone), cards: upd }, { op: 'create', entity_kind: 'group', entity_id: g.id, summary: 'Вещицы: группа на доске «' + name + '»' })); if (!r.ok) return r;
+      S.groups.push(g); upd.forEach(n => Object.assign(S.cards.find(k => k.id === n.id), n)); const gg = new Set(gone.map(x => x.id)); S.groups = S.groups.filter(x => !gg.has(x.id)); changed(); return { ok: true, id: g.id };
+    };
+    S.ungroup = function (ids) {
+      const t = now(), cs = ids.map(id => S.cards.find(c => c.id === id)).filter(c => c && c.group_id); if (!cs.length) return { ok: true };
+      const out = new Set(cs.map(c => c.id)), upd = cs.map(c => Object.assign({}, c, { group_id: null, updated_at: t })), gone = [...new Set(cs.map(c => c.group_id))].filter(g => !S.cards.some(c => c.group_id === g && !out.has(c.id))).map(g => S.groups.find(x => x.id === g)).filter(Boolean).map(tomb);
+      const r = run(() => save({ cards: upd, groups: gone })); if (!r.ok) return r;
+      upd.forEach(n => Object.assign(S.cards.find(k => k.id === n.id), n)); const gg = new Set(gone.map(x => x.id)); S.groups = S.groups.filter(x => !gg.has(x.id)); changed(); return { ok: true };
+    };
+    S.renameGroup = function (id, name) {
+      const g = S.groups.find(x => x.id === id); name = String(name || '').trim().slice(0, 100); if (!g || !name) return { ok: false, msg: 'Введите название.' };
+      const n = Object.assign({}, g, { name, updated_at: now() }); const r = run(() => save({ groups: [n] })); if (r.ok) { Object.assign(g, n); changed(); } return r;
+    };
+    return S;
+  }
+  global.LifeTBoardStore = { create };
+})(window);
+
+</script>
+<script>
+/* ---- modules/thingsboard.js ---- */
+/* Доска вещиц (внутри модуля «Вещицы»): свободное поле, на которое выносят карточки вещиц.
+   LifeTBoard.mount(box, env) → {refresh, destroy}. env: {core, things(), toBase(t), money(x), costText(t), imageOf(id), onList()}.
+   Карточка — картинка (первая из Альбома), цена, название; синяя рамка. Двигать мышью, несколько выделенных двигаются вместе (Shift/Ctrl+клик или рамка по пустому месту),
+   последняя тронутая — сверху. Размер кнопками + и −. Группа — зелёный контур по внешней границе карточек, название и суммы. «Показать что есть / Уже есть»:
+   имеющиеся вещицы цветные, остальные чёрно-белые, суммы — две цифры (купить / есть). Добавление: поле на панели → Enter → карточка в центр видимой части доски. */
+(function (global) {
+  'use strict';
+  const M = global.LifeTBoardModel, esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const FIELD_W = 3600, FIELD_H = 2400, UIK = 'lifeerp-things-board-ui';
+  const CSS = `
+.tb{display:flex;flex-direction:column;gap:8px;color:var(--ui-text);font:inherit}.tb *{box-sizing:border-box}.tb button{font:inherit;color:inherit;cursor:pointer}
+.tb-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border:1px solid var(--ui-line);background:var(--ui-card);border-radius:8px;padding:6px 8px}
+.tb-b{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:4px 10px}.tb-b:hover:not(:disabled){background:var(--ui-soft)}.tb-b:disabled{opacity:.4;cursor:default}
+.tb-b.green{background:#2e9e4f;border-color:#2e9e4f;color:#fff}.tb-b.warn{background:var(--ui-bad,#c33);border-color:var(--ui-bad,#c33);color:#fff}
+.tb-sum{font-variant-numeric:tabular-nums;font-weight:700;min-width:90px;padding:0 6px}.tb-sum i{font-style:normal;color:#2e9e4f}.tb-sum small{font-weight:400;opacity:.6;margin-right:4px}
+.tb-in{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:5px 8px;font:inherit;min-width:200px;flex:1;max-width:340px}
+.tb-sel,.tb-nm{border:1px solid var(--ui-line);background:var(--ui-card);color:inherit;border-radius:6px;padding:4px 6px;font:inherit}
+.tb-acw{position:relative;flex:1;min-width:200px;max-width:340px}.tb-acw .tb-in{width:100%;max-width:none}
+.tb-ac{position:absolute;left:0;right:0;top:100%;z-index:200000;background:var(--ui-card);border:1px solid var(--ui-line);border-radius:6px;max-height:300px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.tb-ac div{padding:5px 9px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;font-size:13px}.tb-ac div.on,.tb-ac div:hover{background:var(--ui-soft)}.tb-ac span{opacity:.65;white-space:nowrap}
+.tb-msg{font-size:12px;opacity:.8;margin-left:4px}
+.tb-scroll{position:relative;overflow:auto;border:1px solid var(--ui-line);border-radius:8px;height:calc(100vh - 210px);min-height:360px;background:var(--ui-soft)}
+.tb-field{position:relative;width:${FIELD_W}px;height:${FIELD_H}px;background-image:radial-gradient(var(--ui-line) 1px,transparent 1px);background-size:24px 24px;user-select:none;touch-action:none}
+.tb-c{position:absolute;width:calc(120px*var(--s));border:2px solid #2f6fe0;background:var(--ui-card);border-radius:6px;overflow:hidden;cursor:grab;font-size:calc(12px*var(--s))}
+.tb-c.sel{box-shadow:0 0 0 3px #ffb020}.tb-c.bw{filter:grayscale(1)}.tb-c.drag{cursor:grabbing}
+.tb-i{height:calc(84px*var(--s));background:var(--ui-soft);display:flex;align-items:center;justify-content:center;font-size:calc(30px*var(--s));font-weight:700;color:var(--ui-mut)}.tb-i img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.tb-p{padding:2px 5px 0;font-weight:700;font-variant-numeric:tabular-nums}.tb-n{padding:0 5px 4px;line-height:1.15;overflow-wrap:anywhere}
+.tb-ol{position:absolute;left:0;top:0;width:${FIELD_W}px;height:${FIELD_H}px;pointer-events:none;z-index:100000}
+.tb-gl{position:absolute;z-index:100001;background:#2e9e4f;color:#fff;border-radius:6px 6px 6px 0;padding:2px 8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;line-height:1.3}.tb-gl i{font-style:normal;margin-left:6px;background:#fff;color:#1c6b35;border-radius:4px;padding:0 4px}.tb-gl b{margin-left:6px;background:#111;color:#fff;border-radius:4px;padding:0 4px;font-weight:600}
+.tb-rb{position:absolute;border:1px dashed #2f6fe0;background:rgba(47,111,224,.12);z-index:100002;pointer-events:none}
+.tb-ov{position:fixed;inset:0;z-index:300000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
+.tb-box{background:var(--ui-card,#fff);color:var(--ui-text,#222);border:1px solid var(--ui-line,#ccc);border-radius:10px;padding:14px;width:min(94vw,380px);display:flex;flex-direction:column;gap:10px}
+.tb-empty{padding:40px;text-align:center;opacity:.75}`;
+  function ensureCss() { if (!document.getElementById('tb-css')) { const s = document.createElement('style'); s.id = 'tb-css'; s.textContent = CSS; document.head.appendChild(s); } }
+
+  function mount(box, env) {
+    ensureCss(); const core = env.core, S = global.LifeTBoardStore.create(core);
+    const u0 = core.store.get(UIK, null) || {}, ui = { board: u0.board || '', have: !!u0.have }, sel = new Set(); let msg = '', alive = true, acItems = [], acPos = 0;
+    const saveUi = () => core.store.set(UIK, { board: ui.board, have: ui.have });
+    box.innerHTML = '<div class="tb"></div>'; const root = box.firstElementChild;
+    const thingOf = id => env.things().find(t => t.id === id) || null;
+    const board = () => S.boards.find(b => b.id === ui.board) || null;
+
+    /* ---------- суммы ---------- */
+    const val = c => { const t = thingOf(c.thing_id); return t ? { have: !!t.have, v: env.toBase(t) } : null; };
+    const sumOf = cards => M.sums(cards.map(val).filter(Boolean));
+    const fmtSum = (s, two) => two ? '<b style="font-weight:700">' + esc(env.money(s.buy)) + '</b> / <i>' + esc(env.money(s.have)) + '</i>' : '<b>' + esc(env.money(s.buy + s.have)) + '</b>';
+
+    /* ---------- рисование ---------- */
+    function render() {
+      if (!alive) return; const b = board(), hadFocus = root.contains(document.activeElement) && document.activeElement.classList.contains('tb-in'), q = hadFocus ? document.activeElement.value : '';
+      if (ui.board && !b && S.boards.length) { ui.board = S.boards[0].id; saveUi(); }
+      const cur = board(), cards = cur ? S.cardsOf(cur.id) : []; [...sel].forEach(id => { if (!cards.some(c => c.id === id)) sel.delete(id); });
+      const tot = sumOf(cards), hasSel = sel.size > 0, inGroup = [...sel].some(id => (cards.find(c => c.id === id) || {}).group_id);
+      let h = `<div class="tb-bar"><button class="tb-b" data-a="list" title="Вернуться к списку вещиц">‹ Список</button>
+        <select class="tb-sel" data-a="board">${S.boards.map(x => `<option value="${esc(x.id)}" ${cur && x.id === cur.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('') || '<option value="">нет досок</option>'}</select>
+        <button class="tb-b" data-a="newboard" title="Новая доска">+ Доска</button>${cur ? '<button class="tb-b" data-a="renboard" title="Переименовать доску">✎</button><button class="tb-b" data-a="delboard" title="Удалить доску вместе с карточками (вещицы останутся)">🗑</button>' : ''}
+        <span class="tb-sum" title="${ui.have ? 'Осталось купить / уже есть' : 'Сумма всех карточек на доске'}"><small>Σ</small>${fmtSum(tot, ui.have)}</span>`;
+      if (cur) h += `<div class="tb-acw"><input class="tb-in" placeholder="Вещица: начните вводить название, Enter — на доску" autocomplete="off"><div class="tb-ac" hidden></div></div>
+        <button class="tb-b" data-a="smaller" title="Мельче" ${hasSel ? '' : 'disabled'}>−</button><button class="tb-b" data-a="bigger" title="Крупнее" ${hasSel ? '' : 'disabled'}>+</button>
+        <button class="tb-b" data-a="del" title="Убрать выделенные карточки с доски (вещицы останутся)" ${hasSel ? '' : 'disabled'}>Удалить</button>
+        <button class="tb-b" data-a="group" title="Объединить выделенные карточки в группу" ${sel.size > 1 ? '' : 'disabled'}>В группу</button>
+        <button class="tb-b" data-a="ungroup" title="Убрать выделенные карточки из группы" ${inGroup ? '' : 'disabled'}>Разгруппировать</button>
+        <button class="tb-b ${ui.have ? 'green' : ''}" data-a="have" title="Имеющиеся вещицы — цветные, остальные чёрно-белые">${ui.have ? 'Уже есть' : 'Показать что есть'}</button>`;
+      h += `<span class="tb-msg">${esc(S.note || msg)}</span></div>`;
+      if (!cur) h += `<div class="tb-empty">${S.state === 'loading' ? 'Загрузка…' : (S.hasTable ? 'Досок пока нет. Нажмите «+ Доска».' : '')}</div>`;
+      else h += `<div class="tb-scroll"><div class="tb-field"><svg class="tb-ol" width="${FIELD_W}" height="${FIELD_H}"></svg>${cards.map(c => cardHtml(c)).join('')}</div></div>`;
+      root.innerHTML = h;
+      if (cur) { decorate(); if (hadFocus) { const i = root.querySelector('.tb-in'); i.value = q; i.focus(); drawAc(); } if (!box.__scrolled) { const sc = root.querySelector('.tb-scroll'); sc.scrollLeft = u0.sx || 0; sc.scrollTop = u0.sy || 0; box.__scrolled = 1; } }
+    }
+    function cardHtml(c) {
+      const t = thingOf(c.thing_id), s = M.SCALES[M.clampSize(c.size)], img = t ? env.imageOf(t.id) : '', bw = ui.have && !(t && t.have);
+      return `<div class="tb-c ${sel.has(c.id) ? 'sel' : ''} ${bw || !t ? 'bw' : ''}" data-id="${esc(c.id)}" style="left:${c.x}px;top:${c.y}px;--s:${s};z-index:${Math.min(99999, Math.max(1, c.z))}">
+        <div class="tb-i">${img ? `<img ${'src'}="${img}" alt="">` : esc(String((t && t.name) || '?').trim().charAt(0).toUpperCase())}</div><div class="tb-p">${t ? esc(env.costText(t)) : '—'}</div><div class="tb-n">${t ? esc(t.name) : '(вещица удалена)'}</div></div>`;
+    }
+    /* контуры и подписи групп по текущим положениям карточек (вызывается и во время перетаскивания) */
+    function decorate() {
+      const cur = board(); if (!cur) return; const field = root.querySelector('.tb-field'), svg = root.querySelector('.tb-ol'); if (!field) return;
+      field.querySelectorAll('.tb-gl').forEach(e => e.remove()); let path = '';
+      S.groupsOf(cur.id).forEach(g => {
+        const cs = S.cardsOf(cur.id).filter(c => c.group_id === g.id), rects = cs.map(c => { const e = field.querySelector('[data-id="' + c.id + '"]'); return e ? { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight } : null; }).filter(Boolean); if (!rects.length) return;
+        M.outline(rects).forEach(sg => { path += 'M' + sg[0] + ' ' + sg[1] + 'L' + sg[2] + ' ' + sg[3]; });
+        const bb = M.bbox(rects), s = sumOf(cs), lab = document.createElement('div'); lab.className = 'tb-gl'; lab.dataset.g = g.id; lab.style.left = bb.x + 'px'; lab.style.top = (bb.y - 24) + 'px'; lab.title = 'Клик — выделить группу, двойной клик — переименовать';
+        lab.innerHTML = esc(g.name) + (ui.have ? '<b>' + esc(env.money(s.buy)) + '</b><i>' + esc(env.money(s.have)) + '</i>' : '<i>' + esc(env.money(s.buy + s.have)) + '</i>'); field.appendChild(lab);
+      });
+      svg.innerHTML = '<path d="' + path + '" fill="none" stroke="#2e9e4f" stroke-width="3" stroke-linecap="square"/>';
+    }
+
+    /* ---------- мышь ---------- */
+    root.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0) return; const field = root.querySelector('.tb-field'); if (!field || !field.contains(ev.target)) return;
+      const lab = ev.target.closest('.tb-gl'); if (lab) return; const el = ev.target.closest('.tb-c'), cur = board(), P = e => { const r = field.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (el) {
+        const id = el.dataset.id; if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); render(); return; }
+        if (!sel.has(id)) { sel.clear(); sel.add(id); [...field.querySelectorAll('.tb-c.sel')].forEach(e => e.classList.remove('sel')); el.classList.add('sel'); syncBar(); }
+        const start = P(ev), orig = [...sel].map(i => { const e = field.querySelector('[data-id="' + i + '"]'); return e ? { id: i, e, x: e.offsetLeft, y: e.offsetTop } : null; }).filter(Boolean); let moved = false;
+        el.classList.add('drag'); el.style.zIndex = 99999;
+        const mv = e => { const p = P(e), dx = p.x - start.x, dy = p.y - start.y; if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return; moved = true; orig.forEach(o => { o.e.style.left = Math.max(0, o.x + dx) + 'px'; o.e.style.top = Math.max(0, o.y + dy) + 'px'; }); decorate(); };
+        const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); el.classList.remove('drag');
+          const moves = moved ? orig.map(o => ({ id: o.id, x: o.e.offsetLeft, y: o.e.offsetTop })) : [], cards = S.cardsOf(cur.id), c = cards.find(k => k.id === id), top = c && (c.z < S.maxZ(cur.id) || cards.filter(k => k.z === c.z).length > 1) ? [id] : [];
+          const r = (moves.length || top.length) ? S.moveCards(moves, top) : { ok: true }; if (!r.ok) msg = r.msg; render(); };
+        document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); ev.preventDefault(); return;
+      }
+      /* пустое место: рамка выделения */
+      const start = P(ev), add = ev.shiftKey || ev.ctrlKey || ev.metaKey, base = new Set(add ? sel : []); let rb = null;
+      const mv = e => { const p = P(e); if (!rb && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) < 4) return; if (!rb) { rb = document.createElement('div'); rb.className = 'tb-rb'; field.appendChild(rb); }
+        const x = Math.min(p.x, start.x), y = Math.min(p.y, start.y), w = Math.abs(p.x - start.x), h = Math.abs(p.y - start.y); rb.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px';
+        sel.clear(); base.forEach(i => sel.add(i)); field.querySelectorAll('.tb-c').forEach(c => { const hit = c.offsetLeft < x + w && c.offsetLeft + c.offsetWidth > x && c.offsetTop < y + h && c.offsetTop + c.offsetHeight > y; if (hit) sel.add(c.dataset.id); c.classList.toggle('sel', sel.has(c.dataset.id)); }); };
+      const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); if (!rb && !add) sel.clear(); render(); };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); ev.preventDefault();
+    });
+    function syncBar() { const hs = sel.size > 0; ['smaller', 'bigger', 'del'].forEach(a => { const b = root.querySelector('[data-a=' + a + ']'); if (b) b.disabled = !hs; }); const g = root.querySelector('[data-a=group]'); if (g) g.disabled = sel.size < 2; const cur = board(), ug = root.querySelector('[data-a=ungroup]'); if (ug && cur) ug.disabled = ![...sel].some(id => (S.cards.find(c => c.id === id) || {}).group_id); }
+    root.addEventListener('click', ev => {
+      const lab = ev.target.closest('.tb-gl'); if (lab) { const cur = board(); sel.clear(); S.cardsOf(cur.id).filter(c => c.group_id === lab.dataset.g).forEach(c => sel.add(c.id)); render(); return; }
+      const t = ev.target.closest('[data-a]'); if (!t || t.tagName === 'SELECT') return; act(t.dataset.a);
+    });
+    root.addEventListener('dblclick', ev => { const lab = ev.target.closest('.tb-gl'); if (lab) { const g = S.groups.find(x => x.id === lab.dataset.g); if (g) ask('Название группы', g.name, v => { const r = S.renameGroup(g.id, v); if (!r.ok) msg = r.msg; render(); }); } });
+    root.addEventListener('change', ev => { if (ev.target.dataset.a === 'board') { ui.board = ev.target.value; saveUi(); sel.clear(); render(); } });
+
+    function act(a) {
+      const cur = board(); msg = '';
+      if (a === 'list') { env.onList(); return; }
+      if (a === 'newboard') return ask('Название новой доски', '', v => { const r = S.addBoard(v); if (r.ok) { ui.board = r.id; saveUi(); sel.clear(); } else msg = r.msg; render(); });
+      if (!cur) return;
+      if (a === 'renboard') return ask('Название доски', cur.name, v => { const r = S.renameBoard(cur.id, v); if (!r.ok) msg = r.msg; render(); });
+      if (a === 'delboard') return ask('Удалить доску «' + cur.name + '» вместе с карточками? Вещицы останутся. Введите «да»', '', v => { if (String(v).trim().toLowerCase() === 'да') { S.delBoard(cur.id); ui.board = (S.boards[0] || {}).id || ''; saveUi(); sel.clear(); } render(); });
+      if (a === 'bigger' || a === 'smaller') { const r = S.sizeCards([...sel], a === 'bigger' ? 1 : -1); if (!r.ok) msg = r.msg; render(); }
+      else if (a === 'del') { const r = S.delCards([...sel]); sel.clear(); if (!r.ok) msg = r.msg; render(); }
+      else if (a === 'group') ask('Название группы', 'Группа', v => { const r = S.group([...sel], v); if (!r.ok) msg = r.msg; render(); });
+      else if (a === 'ungroup') { const r = S.ungroup([...sel]); if (!r.ok) msg = r.msg; render(); }
+      else if (a === 'have') { ui.have = !ui.have; saveUi(); render(); }
+    }
+    function ask(title, value, cb) {
+      const o = document.createElement('div'); o.className = 'tb-ov'; o.innerHTML = `<div class="tb-box"><b>${esc(title)}</b><input class="tb-nm" value="${esc(value)}"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="tb-b" data-x="0">Отмена</button><button class="tb-b green" data-x="1">Ок</button></div></div>`;
+      document.body.appendChild(o); const i = o.querySelector('input'); i.focus(); i.select();
+      const done = ok => { o.remove(); if (ok) cb(i.value); }; o.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x === '1'); else if (e.target === o) done(false); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); });
+    }
+
+    /* ---------- поле добавления ---------- */
+    const matches = q => { q = q.trim().toLowerCase(); if (!q) return []; const all = env.things().filter(t => String(t.name).toLowerCase().includes(q)); return all.sort((a, b) => (String(a.name).toLowerCase().startsWith(q) ? 0 : 1) - (String(b.name).toLowerCase().startsWith(q) ? 0 : 1) || String(a.name).localeCompare(String(b.name), 'ru')).slice(0, 12); };
+    function drawAc() {
+      const i = root.querySelector('.tb-in'), ac = root.querySelector('.tb-ac'); if (!i || !ac) return; acItems = matches(i.value); if (acPos >= acItems.length) acPos = 0;
+      ac.hidden = !acItems.length; ac.innerHTML = acItems.map((t, k) => `<div class="${k === acPos ? 'on' : ''}" data-k="${k}">${esc(t.name)}<span>${esc(env.costText(t))}${t.have ? ' · есть' : ''}</span></div>`).join('');
+    }
+    function addThing(t) {
+      const cur = board(), sc = root.querySelector('.tb-scroll'); if (!cur || !t) return;
+      const ex = S.cardsOf(cur.id).find(c => c.thing_id === t.id); if (ex) { sel.clear(); sel.add(ex.id); msg = 'Вещица «' + t.name + '» уже на доске.'; render(); const e = root.querySelector('[data-id="' + ex.id + '"]'); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); return; }
+      let x = sc.scrollLeft + sc.clientWidth / 2 - 60, y = sc.scrollTop + sc.clientHeight / 2 - 70, k = 0; const taken = () => S.cardsOf(cur.id).some(c => Math.abs(c.x - x) < 12 && Math.abs(c.y - y) < 12);
+      while (taken() && k++ < 30) { x += 26; y += 26; }
+      const r = S.addCard(cur.id, t.id, Math.max(0, x), Math.max(0, y)); if (!r.ok) msg = r.msg || ''; else { sel.clear(); sel.add(r.id); msg = ''; }
+      const i = root.querySelector('.tb-in'); render(); const n = root.querySelector('.tb-in'); if (n) { n.value = ''; n.focus(); drawAc(); }
+    }
+    root.addEventListener('input', ev => { if (ev.target.classList.contains('tb-in')) { acPos = 0; drawAc(); } });
+    root.addEventListener('keydown', ev => {
+      if (!ev.target.classList.contains('tb-in')) return;
+      if (ev.key === 'ArrowDown') { acPos = Math.min(acItems.length - 1, acPos + 1); drawAc(); ev.preventDefault(); } else if (ev.key === 'ArrowUp') { acPos = Math.max(0, acPos - 1); drawAc(); ev.preventDefault(); }
+      else if (ev.key === 'Escape') { ev.target.value = ''; drawAc(); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); const t = acItems[acPos]; if (t) addThing(t); else { msg = 'Такой вещицы нет в списке.'; render(); const n = root.querySelector('.tb-in'); if (n) n.focus(); } }
+    });
+    root.addEventListener('mousedown', ev => { const d = ev.target.closest('.tb-ac div'); if (d) { ev.preventDefault(); addThing(acItems[+d.dataset.k]); } });
+    root.addEventListener('focusout', ev => { if (ev.target.classList && ev.target.classList.contains('tb-in')) setTimeout(() => { const ac = root.querySelector('.tb-ac'); if (ac && !(document.activeElement && document.activeElement.classList.contains('tb-in'))) ac.hidden = true; }, 120); });
+    root.addEventListener('focusin', ev => { if (ev.target.classList && ev.target.classList.contains('tb-in')) drawAc(); });
+    root.addEventListener('scroll', ev => { if (ev.target.classList && ev.target.classList.contains('tb-scroll')) { u0.sx = ev.target.scrollLeft; u0.sy = ev.target.scrollTop; } }, true);
+
+    S.onChange = () => { if (alive && !dragging()) render(); };
+    const dragging = () => !!root.querySelector('.tb-c.drag');
+    S.load().then(() => { if (!ui.board && S.boards[0]) ui.board = S.boards[0].id; render(); });
+    render();
+    return { refresh: () => { if (alive) render(); }, destroy() { alive = false; S.onChange = null; box.innerHTML = ''; document.querySelectorAll('.tb-ov').forEach(o => o.remove()); } };
+  }
+  global.LifeTBoard = { mount };
+})(window);
+
+</script>
+<script>
 /* ---- modules/things.js ---- */
 /* Модуль «Вещицы»: дерево групп и вещицы (есть / купить). Данные в Supabase через LifeCore.
    Точка входа: LifeModules.things.mount(элемент, {core}). Возвращает {unmount, reload}.
@@ -426,7 +726,7 @@
 .th-app{--line:var(--ui-line);font:inherit;color:var(--ui-text);padding:0;display:flex;flex-direction:column;gap:var(--ui-gap);max-width:920px}
 .th-app>*{margin:0!important}
 .th-app *{box-sizing:border-box}.th-app button{font:inherit;color:inherit;cursor:pointer}
-.th-card{display:flex;flex-direction:column}.th-card>*{margin:0}.th-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.th-app.th-wide{max-width:none}.th-card[hidden]{display:none}.th-card{display:flex;flex-direction:column}.th-card>*{margin:0}.th-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .th-btn{border:1px solid var(--ui-line);background:var(--ui-card);border-radius:6px;padding:5px 10px}.th-btn:hover{background:var(--ui-soft)}
 .th-btn.primary{background:var(--ui-main);border-color:var(--ui-text);color:var(--ui-on-main)}
 .th-sum{flex:1;min-width:150px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;justify-content:center;font-size:11.5px;line-height:1.15;opacity:.5;white-space:nowrap}
@@ -476,8 +776,9 @@
         <button class="th-btn primary" data-act="g-new">+ Группа</button><button class="th-btn primary" data-act="t-new">+ Вещица</button>
         <button class="th-btn" data-act="f-status"></button><button class="th-btn" data-act="f-review"></button>
         <button class="th-btn" data-act="expand"></button><button class="th-btn" data-act="cur" title="Показывать суммы в тенге или в долларах"></button><button class="th-btn" data-act="rate" title="Курс доллара: сколько тенге в одном $"></button>
+        <button class="th-btn" data-act="board" title="Доска: свободное поле для карточек вещиц">Доска</button>
         <span class="th-sum"></span><span class="th-sync"></span></div>
-      <div class="th-note" hidden></div><div class="th-list"></div></section></div>`;
+      <div class="th-note" hidden></div><div class="th-list"></div></section><div class="th-boardbox" hidden></div></div>`;
     const root = el.firstElementChild, $ = s => root.querySelector(s);
     /* Альбом (SQL 0037): картинки, прикреплённые к вещице; без SQL просто ничего не показываем */
     const AU = global.LifeAlbumUi, AL = global.LifeAlbumStore ? global.LifeAlbumStore.create(core) : null; let alSec = null;
@@ -562,6 +863,19 @@
       { const r = usdRate(); $('[data-act="rate"]').textContent = 'Курс $' + (r ? ': ' + (+r).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : ' не задан'); }
       const n = $('.th-note'); n.hidden = !note; n.textContent = note;
       syncBadge(); if (state === 'ready') applyFocus();
+      if (state === 'ready' && ui.mode === 'board' && !bd && global.LifeTBoard) setMode('board'); else if (bd) bd.refresh();
+    }
+    /* Доска (SQL 0040): режим «Список / Доска» внутри Вещиц */
+    let bd = null;
+    function setMode(m) {
+      const bx = $('.th-boardbox'), card = $('.th-card'), app = root.firstElementChild ? root : null;
+      if (m === 'board' && !global.LifeTBoard) { note = 'Модуль доски не загружен.'; render(); return; }
+      if (m === 'board' && !bd) {
+        bx.hidden = false; card.hidden = true; root.classList.add('th-wide');
+        const imageOf = id => { if (!AL) return ''; const im = AL.imagesOf('things', id).find(x => !x.deleted_at && x.thumb); return im ? im.thumb : ''; };
+        bd = global.LifeTBoard.mount(bx, { core, things: () => things, toBase, money, costText, imageOf, onList: () => setMode('list') });
+      } else if (m !== 'board' && bd) { bd.destroy(); bd = null; bx.hidden = true; card.hidden = false; root.classList.remove('th-wide'); }
+      ui.mode = m; uiSave();
     }
     /* Переход из «Обзора» (двойной клик по вещице в карусели «Можно купить»): раскрыть группы, снять фильтры, прокрутить и мигнуть красным 3×0,5 с */
     let flash = null;
@@ -835,6 +1149,7 @@
         case 'f-review': ui.thr = (ui.thr + 1) % 3; uiSave(); render(); break;
         case 'expand': { const open = groups.some(g => !isCol(g)); groups.forEach(g => { ui.col[g.id] = open; }); uiSave(); render(); break; }
         case 'rate': rateForm(); break;
+        case 'board': setMode('board'); break;
         case 'cur': if (!ui.usd && !usdRate()) { note = 'Курс доллара не задан (таблица fx_rates).'; render(); break; } ui.usd = !ui.usd; uiSave(); render(); break;
         case 'reload': load(); break;
       }
@@ -854,7 +1169,7 @@
     load(); if (AL) AL.load();
     return {
       reload: load,
-      unmount() { alive = false; offs.forEach(f => f()); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); clearTimeout(clickTimer); el.innerHTML = ''; }
+      unmount() { alive = false; if (bd) { bd.destroy(); bd = null; } offs.forEach(f => f()); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); clearTimeout(clickTimer); el.innerHTML = ''; }
     };
   }
 
