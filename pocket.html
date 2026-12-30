@@ -11,7 +11,7 @@
 <title>LifeERP: телефон</title>
 </head>
 <body>
-<script>window.LIFE_BUILD = "D203_M49_S46";</script>
+<script>window.LIFE_BUILD = "D208_M50_S48";</script>
 <div id="app"></div>
 <script>
 /* ---- core/core.js ---- */
@@ -2490,6 +2490,15 @@ window.LifeShopCss = `
       S.rcSync(T, l.receipt_id);
       T.log('delete', 'purchase', lineId, `Строка чека удалена: ${l.name}, ${M.money(+l.amount)} (${l.local_date})`); T.commit(); return true;
     };
+    /* удалить чек целиком (товары, пакеты, расходы в деньгах, запись «в базу»); карточки в списке не меняются */
+    S.deleteReceipt = function (rid) {
+      const ls = D.lines.filter(x => x.receipt_id === rid), r = D.receipts.find(x => x.id === rid); if (!r && !ls.length) return { ok: false, msg: 'Чек не найден.' };
+      const T = tx(), sum = M.round2(ls.reduce((a, l) => a + (+l.amount || 0), 0)), date = r ? r.local_date : (ls[0] && ls[0].local_date);
+      ls.forEach(l => { T.del('shop_purchases', l); T.putMoney(money(l, { deleted_at: core.now() })); });
+      if (r) T.del('shop_receipts', r);
+      S.rcSync(T, rid);
+      T.log('delete', 'receipt', rid, `Чек удалён целиком: ${date}, ${M.money(sum)}, строк: ${ls.length}`); T.commit(); return { ok: true, n: ls.length, amount: sum };
+    };
     /* перенос строки чека в «Вещицы»: одна транзакция в базе, нужна связь; повтор безопасен */
     S.moveToThing = async function (lineId) {
       const l = D.lines.find(x => x.id === lineId); if (!l || l.kind !== 'goods') return { ok: false, msg: 'Переносятся только товары.' };
@@ -2686,7 +2695,10 @@ window.LifeShopCss = `
         li.append(mv, del); ul.appendChild(li);
       });
       if (g.bagS || g.bagL) { const li = document.createElement('li'), tx = document.createElement('span'); tx.textContent = 'Пакеты: ' + (g.bagS ? 'М' + g.bagS : '') + (g.bagS && g.bagL ? ' ' : '') + (g.bagL ? 'Б' + g.bagL : '') + ' · ' + M.money(g.bagsAmount); li.appendChild(tx); ul.appendChild(li); }
-      b.appendChild(ul); box.appendChild(b);
+      b.appendChild(ul);
+      const dr = document.createElement('button'); dr.type = 'button'; dr.className = 'btn danger small rcp-delall'; dr.textContent = 'Удалить чек целиком'; dr.title = 'Удалить все строки чека, включая пакеты';
+      dr.addEventListener('click', () => { if (!dr.dataset.confirm) { dr.dataset.confirm = '1'; dr.textContent = 'Точно удалить весь чек?'; return; } const r = S.deleteReceipt(g.id); env.toast(r.ok ? 'Чек удалён: ' + r.n + ' строк, ' + M.money(r.amount) : r.msg); });
+      b.appendChild(dr); box.appendChild(b);
     });
   }
   function refresh(env) {
